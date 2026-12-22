@@ -213,6 +213,11 @@ export global Sys {
     in property <bool> lock-notifs: true;
     // the PIN or pattern typed on the lock screen: true when it is right
     pure callback lock-check(string) -> bool;
+    // Fingerprint sensor (Fplus T800): ready when a template is enrolled.
+    // Scan state: 0 idle, 1 scanning, 2 match, 3 no match, 4 poor placement, 5 error
+    in property <bool> fp-ready: false;
+    in property <int> fp-state: 0;
+    callback fp-scan();
     // one icon per app with notifications, for the status bar and lock screen
     in property <[string]> notif-icons;
     in property <[string]> notif-apps;
@@ -1053,6 +1058,11 @@ export global Settings {
     in-out property <bool> lock-verify: false;
     callback lock-set(int, string);
     callback lock-verified();
+    // Fingerprint enrollment wizard (Fplus T800)
+    in-out property <bool> fp-enroll-open: false;
+    in-out property <int> fp-enroll-step: 1;
+    in-out property <int> fp-enroll-total: 15;
+    callback fp-enroll-cancel();
     in property <bool> wifi-on: true;
     in property <[WifiRow]> networks;
     in property <bool> wifi-busy: false;

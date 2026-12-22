@@ -20,7 +20,8 @@
     "charging",
     "battery",
     "backlight",
-    "usb"
+    "usb",
+    "fingerprint"
   ],
   "missing": [
     "suspend",
@@ -31,5 +32,5 @@
     "video-decode"
   ],
   "install": "fastboot",
-  "notes": "Fplus T800 (O621PQ, tb8788p1_64_bsp): MT6771V/C, 4 GB RAM, 1200x1920 HX8279 DSI panel, Silead gslX680 touch on bit-banged I2C, MT6358/MT6370 charger and gauge, MT6631 Wi-Fi/BT. Mainline Linux 7.3.6-wifi1 with the T800 patches from the t800-linux port. Cheip OS boots from a microSD card and boot.img goes to boot_a via fastboot; the internal rootfs is kept but restore the boot_a backup to boot the internal system again. Vendor Wi-Fi/BT firmware and modules are not in git: install the optional fplus-t800-firmware package built from the tablet's own stock blobs, or put them under /lib/firmware and /lib/modules/7.3.6-wifi1/updates/wifi (see README)."
+  "notes": "Fplus T800 (O621PQ, tb8788p1_64_bsp): MT6771V/C, 4 GB RAM, 1200x1920 HX8279 DSI panel, Silead gslX680 touch on bit-banged I2C, MT6358/MT6370 charger and gauge, MT6631 Wi-Fi/BT. Mainline Linux 7.3.6-wifi1 with the T800 patches from the t800-linux port. Cheip OS boots from a microSD card and boot.img goes to boot_a via fastboot; the internal rootfs is kept but restore the boot_a backup to boot the internal system again. Vendor Wi-Fi/BT firmware and modules are not in git: install the optional fplus-t800-firmware package built from the tablet's own stock blobs, or put them under /lib/firmware and /lib/modules/7.3.6-wifi1/updates/wifi (see README). The same optional package carries the FocalTech FT9348/FT9391 fingerprint runtime (vendor HAL, TA and the bionic libraries) used by cheip-fingerprint and the lock screen; without it fingerprint is unavailable while everything else still boots."
 }

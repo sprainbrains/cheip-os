@@ -880,6 +880,12 @@ case "${1:-}" in
 		# ten minutes up with the device tree settings on: they are kept
 		rm -f /var/lib/cheip/ds-testing /var/lib/cheip/ds-booted /var/lib/cheip/oc-gpu-testing /var/lib/cheip/oc-gpu-booted
 		;;
+	fingerprint)
+		# FocalTech sensor on the Fplus T800 (absent on other phones)
+		[ -x /usr/bin/cheip-fingerprint ] || { echo "unavailable" >&2; exit 5; }
+		shift
+		/usr/bin/cheip-fingerprint "$@" || exit $?
+		;;
 	i2cscan)
 		# read only: which addresses answer on every I2C bus (finding the
 		# light sensor); kept for the phone report

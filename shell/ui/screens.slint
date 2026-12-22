@@ -499,9 +499,29 @@ export component LockScreen inherits Rectangle {
             Icon { d: Sys.lock-type == 0 ? Icons.lockopen : Icons.lock; size: 28px; tint: #ffffff; }
             lk := TouchArea { clicked => { root.unlock(); } }
         }
+        // fingerprint: tap to scan instead of the PIN or pattern
+        if Sys.lock-type != 0 && Sys.fp-ready: Rectangle {
+            x: root.rx + root.rw / 2 + 38px; y: root.height - 116px; width: 48px; height: 48px; border-radius: 24px;
+            background: Sys.fp-state == 1 ? Theme.primary.with-alpha(0.75) : fp.pressed ? #ffffff26 : #00000055;
+            animate background { duration: 180ms; }
+            Icon {
+                d: Sys.fp-state == 2 ? Icons.fingerprint-f : Icons.fingerprint; size: 24px;
+                tint: Sys.fp-state == 3 || Sys.fp-state == 4 || Sys.fp-state == 5 ? Theme.error : #ffffff;
+            }
+            fp := TouchArea {
+                enabled: Sys.fp-state != 1;
+                pointer-event(ev) => { if (ev.kind == PointerEventKind.down) { Shell.haptic(); } }
+                clicked => { Sys.fp-scan(); }
+            }
+        }
         Text {
             x: root.rx; y: parent.height - 44px; width: root.rw;
-            text: root.hint ? @tr("Unlock to open it") : @tr("Swipe up to unlock");
+            text: Sys.fp-state == 1 ? @tr("Scanning fingerprint…")
+                : Sys.fp-state == 2 ? @tr("Fingerprint recognised")
+                : Sys.fp-state == 3 ? @tr("Fingerprint not recognised")
+                : Sys.fp-state == 4 ? @tr("Place your finger again")
+                : Sys.fp-state == 5 ? @tr("Fingerprint failed")
+                : root.hint ? @tr("Unlock to open it") : @tr("Swipe up to unlock");
             color: Style.wp-ink.with-alpha(0.85); font-family: Theme.body; font-size: 13px;
             horizontal-alignment: center;
         }

@@ -7,6 +7,7 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (18 patches in
 |---|---|---|---|
 | Display | Himax HX8279 1200×1920, DSI0 | Works | `DRM_MEDIATEK` + panel driver built in; `backlight` PWM node in DTS; verified on device with `cheip-shell` on KMS/DRM (linuxkms-femtovg, GPU). |
 | Touch | Silead gslX680 / X621, I2C-GPIO 82/83, reset/power GPIO158/56 | Works (with firmware) | Kernel patch runs the vendor-style init; `/lib/firmware/silead/gsl1680.fw` is supplied by `fplus-t800-firmware`. The driver probes before the rootfs is mounted, so `fplus-t800-touch` rebinds `13-0040` after localmount; verified `silead_ts` as `/dev/input/event2`. Calibration rule 99-silead. |
+| Fingerprint | FocalTech FT9348/FT9391 (chip ID 0x9391) on SPI0 GPIO bit-bang | Works (with blobs) | CS86, CLK88, MOSI87, MISO85, PWR79, RST162; GPIO bit-bang replaces the vendor trustlet SPI transport. The vendor HAL and TA run under the bundled Android bionic runtime; `cheip-fingerprint` captures 40x196 frames and enrollment stores 15 frames from different finger positions/sides through an animated wizard (with Cancel) and up to 5 fingers can be enrolled, matching against any saved template. Lock screen button and Settings > Security & privacy enrollment use `cheip-helper fingerprint`. Needs `fplus-t800-firmware`. |
 | GPU | Mali-G72 MP3 via Panfrost | Works | OPP 698/743/800 MHz, `VSRAM_GPU` fixed 925 mV in DTS; IRQ loop bounded patch; cheip-shell uses the GPU renderer. |
 | Audio | MT6771 AFE + MT6358 codec, GPIO160 speaker amp | Works | `mt6771-mt6358` machine driver; route set at boot; amp gated to playback; analog mic on AIN0. Volume slider / jack detection are rough (see limitations). |
 | Wi-Fi | MT6631 CONSYS (vendor WMT) | Works (with blobs) | `mtk_btif_drv` → `wmt_drv` → `wlan_drv_gen3`; `fplus-t800-connectivity` runs `t1100-wifi-func-on` (WMT `FUNC_ON(WIFI)`) to create `wlan0`; NetworkManager sees it and connects. Verified on device (`wlan0` UP / connected). Needs `fplus-t800-firmware`. |
@@ -48,6 +49,16 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (18 patches in
 - Flashlight: `/sys/class/leds/white:flash` (`max_brightness` 23),
   owned by `cheip`; writing 23 then 0 to `brightness` succeeds with the
   new kernel/DTB.
+- Fingerprint sensor (FocalTech FT9348/FT9391, chip ID `0x9391` on
+  SPI0 GPIO bit-bang): real finger capture on the live T800; an empty
+  frame is rejected (exit 3). The Settings enrollment wizard (animated,
+  15 steps with prompts to move the finger) saved 15 frames for
+  Fingerprint 1 and 15 frames for Fingerprint 2, and the lock-screen
+  fingerprint button unlocked the PIN lock with the enrolled finger.
+  Up to 5 fingers are listed and removed individually; verification
+  accepts a match against any saved template of any finger. The vendor
+  HAL and `ff_ta.elf` algorithm run under the bundled Android bionic
+  runtime.
 - `boot_a` geometry: header v2, page 2048, base `0x40078000`, kernel
   `0x40200000` (mainline `text_offset=0`), ramdisk `0x55000000`,
   DTBO-wrapped DTB at `0x54000000`; DTB has valid `/chosen/bootargs`,

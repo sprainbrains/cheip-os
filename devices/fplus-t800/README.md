@@ -64,7 +64,10 @@ The web installer steps are in [`install.json`](install.json).
   route + speaker-amp gate service, Wi-Fi/BT bring-up service (vendor WMT
   order plus the `t1100-wifi-func-on` helper that triggers WMT FUNC_ON so
   `wlan_drv_gen3` creates `wlan0`; Bluetooth HCI is loaded after `wlan0`),
-  `shell.env`. The kernel config also builds the MT6370 LED flash driver
+  `shell.env`, and `cheip-fingerprint` (GPIO bit-bang capture plus
+  FocalTech FT9348/FT9391 template enroll/match through the vendor HAL
+  and TA under the bundled bionic runtime; used by the lock screen and
+  Settings > Security & privacy via `cheip-helper fingerprint`). The kernel config also builds the MT6370 LED flash driver
   and the DTS provides the MT6370 flashlight node for the torch.
 - [`build.sh`](build.sh): builds the kernel and device package with
   `pmbootstrap`.
@@ -85,13 +88,40 @@ blobs/firmware/ WIFI_RAM_CODE_6759 ROMv4_be_patch_1_1_hdr.bin
                 soc3_0_ram_bt_1_1_hdr.bin soc3_0_ram_bt_1a_1_hdr.bin
                 BT_FW.cfg WMT_SOC.cfg
 blobs/silead/   gsl1680.fw        (stock Silead X621_8_HT_GG.fw)
+blobs/fingerprint/
+                bin/linker64 bin/sh
+                lib64/*.so        (Android bionic libs used by the vendor HAL)
+                fingerprint.default.so ff_ta.elf halcfg.bin
 ```
 
 The optional `fplus-t800-firmware` package (built locally from `blobs/`,
 not committed) installs all of them into `/lib/firmware` and
-`/lib/modules/7.3.6-wifi1/updates/wifi/` and runs `depmod`. Without it
-Cheip OS still boots; the touchscreen stays unconfigured (no firmware),
-and Wi-Fi/Bluetooth/GPS are unavailable until the package is installed.
+`/lib/modules/7.3.6-wifi1/updates/wifi/` and runs `depmod`; it also
+installs the fingerprint runtime under `/usr/lib/fplus-t800-fp/`.
+Without it Cheip OS still boots; the touchscreen stays unconfigured (no
+firmware), and Wi-Fi/Bluetooth/GPS/fingerprint are unavailable until the
+package is installed.
+
+Fingerprint from a root shell (or through
+`doas /usr/libexec/cheip/cheip-helper fingerprint ...`):
+
+```sh
+cheip-fingerprint enroll    # 15 frames: touch and move the finger each step
+cheip-fingerprint verify    # exit 0 = match
+cheip-fingerprint list      # enrolled finger slots
+cheip-fingerprint remove N  # remove one finger (no argument: all)
+cheip-fingerprint status    # ready | no-template | unavailable
+```
+
+On the lock screen a fingerprint button appears when templates are
+enrolled; Settings > Security & privacy lists each enrolled finger (up
+to 5) and has Add fingerprint / remove. Enrollment opens an animated
+wizard, takes 15 frames and shows the step and what to do (`1 / 15` ...
+`15 / 15`): touch with the centre, move slightly up/down/left/right,
+rotate, use the fingertip edge (like Android/GNOME enrollment), keeping
+the finger on the sensor between steps; Cancel aborts it. Each frame
+becomes a template under `/var/lib/cheip/fp/fingers/<slot>/` and
+verification accepts a match against any template of any finger.
 
 ## Build
 
@@ -123,8 +153,10 @@ from `boot_a` with the stock partition table, the rootfs lives on
 `userdata`, `cheip-shell` renders on the DSI panel through GPU
 linuxkms/femtovg, touch binds automatically, Wi-Fi connects and passes
 traffic, Bluetooth and the MT6370 flashlight work, battery charging is
-reported, and the `Cheip OS` NCM/ACM gadget provides SSH at
-172.16.42.1. Display, touch, GPU, Wi-Fi/Bluetooth, flashlight,
-battery/charging, speaker/mic route, USB gadget, ambient light and
-auto-rotate are wired; host OTG, suspend, headphone-jack detection,
-camera, modem, GPS and hardware video decode are not enabled.
+reported, the FocalTech fingerprint sensor captures, enrolls and verifies
+a finger and unlocks the lock screen with the optional runtime blobs, and
+the `Cheip OS` NCM/ACM gadget provides SSH at 172.16.42.1. Display, touch,
+GPU, Wi-Fi/Bluetooth, flashlight, battery/charging, speaker/mic route,
+USB gadget, ambient light, fingerprint and auto-rotate are wired; host
+OTG, suspend, headphone-jack detection, camera, modem, GPS and hardware
+video decode are not enabled.

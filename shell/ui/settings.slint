@@ -266,6 +266,77 @@ component StorageItem inherits GroupItem {
     }
 }
 
+// Fingerprint enrollment wizard (Fplus T800): one finger at a time,
+// 15 frames from different positions/sides, like Android / GNOME.
+component FingerprintEnroll inherits Rectangle {
+    property <float> wave: (sin((animation-tick() / 1ms) * 0.005rad) + 1) / 2;
+    function prompt(step: int) -> string {
+        return step <= 3 ? @tr("Touch the sensor with the center of your finger")
+            : step <= 5 ? @tr("Move the finger slightly up and touch again")
+            : step <= 7 ? @tr("Move the finger slightly down and touch again")
+            : step <= 9 ? @tr("Move the finger a little to the left and touch again")
+            : step <= 11 ? @tr("Move the finger a little to the right and touch again")
+            : step <= 13 ? @tr("Rotate the finger slightly and touch again")
+            : @tr("Touch with the edge of the fingertip");
+    }
+    background: Theme.scrim.with-alpha(0.58);
+    TouchArea { }
+    Rectangle {
+        width: min(root.width - 32px, 420px);
+        height: min(root.height - 28px, 500px);
+        x: (root.width - self.width) / 2;
+        y: (root.height - self.height) / 2;
+        border-radius: 32px;
+        background: Theme.container-high;
+        TouchArea { }
+        VerticalLayout {
+            x: 24px; y: 20px; width: parent.width - 48px; height: parent.height - 40px;
+            spacing: 8px; alignment: space-between;
+            Rectangle {
+                height: 104px;
+                Rectangle { x: (parent.width - 96px) / 2; y: 4px; width: 96px; height: 96px; border-radius: 48px; background: Theme.primary-container.with-alpha(0.45); }
+                Rectangle {
+                    x: (parent.width - (80px + root.wave * 24px)) / 2;
+                    y: 4px + (96px - (80px + root.wave * 24px)) / 2;
+                    width: 80px + root.wave * 24px; height: self.width; border-radius: self.width / 2;
+                    border-width: 2px; border-color: Theme.primary.with-alpha(0.2 + root.wave * 0.35);
+                }
+                Icon { x: (parent.width - 56px) / 2; y: 24px; d: Icons.fingerprint-f; size: 56px; tint: Theme.primary; }
+            }
+            Text {
+                text: @tr("Add fingerprint"); horizontal-alignment: center;
+                color: Theme.on-surface; font-family: Theme.display; font-size: 24px; font-weight: 500;
+            }
+            Text {
+                text: root.prompt(Settings.fp-enroll-step); horizontal-alignment: center;
+                wrap: word-wrap; overflow: elide;
+                color: Theme.on-surface; font-family: Theme.body; font-size: 16px; font-weight: 500;
+            }
+            Rectangle {
+                height: 8px; border-radius: 4px; background: Theme.container-highest;
+                Rectangle {
+                    x: 0; y: 0; height: parent.height; border-radius: 4px; background: Theme.primary;
+                    width: parent.width * max(0.03, min(1, Settings.fp-enroll-step * 1.0 / max(1, Settings.fp-enroll-total)));
+                    animate width { duration: 300ms; easing: Theme.ease; }
+                }
+            }
+            Text {
+                text: Settings.fp-enroll-step + " / " + Settings.fp-enroll-total; horizontal-alignment: center;
+                color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px;
+            }
+            if root.height >= 520px: Text {
+                text: @tr("Keep the finger on the sensor and move it to a new position at each step");
+                horizontal-alignment: center; wrap: word-wrap; overflow: elide;
+                color: Theme.on-surface-variant; font-family: Theme.body; font-size: 14px;
+            }
+            HorizontalLayout {
+                height: 44px; alignment: center;
+                PillButton { label: @tr("Cancel"); width: 120px; clicked => { Settings.fp-enroll-cancel(); } }
+            }
+        }
+    }
+}
+
 export component SettingsApp inherits Rectangle {
     // the standby keep list in a line
     property <string> kept-label: Sys.standby-kept;
@@ -1220,5 +1291,10 @@ export component SettingsApp inherits Rectangle {
         TouchArea { }
         CheipLoader { size: 64px; }
         Text { y: parent.height / 2 + 56px; width: parent.width; horizontal-alignment: center; text: @tr("Changing language…"); color: Theme.on-surface-variant; font-family: Theme.body; font-size: 15px; }
+    }
+
+    // Fingerprint enrollment wizard over the whole Settings screen
+    if Settings.fp-enroll-open: FingerprintEnroll {
+        x: 0; y: 0; width: root.width; height: root.height;
     }
 }

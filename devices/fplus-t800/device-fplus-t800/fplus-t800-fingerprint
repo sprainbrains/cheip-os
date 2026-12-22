@@ -1,0 +1,288 @@
+#!/bin/sh
+# Cheip OS Fplus T800 fingerprint helper (FocalTech FT9348/FT9391).
+#
+# Several fingers can be enrolled (5 slots). Each enrollment captures 15
+# frames while the user moves the finger around, like Android/GNOME; every
+# frame is verified when saved and becomes one template. Verification tries
+# all templates of all fingers and accepts any match.
+#
+#   cheip-fingerprint status
+#   cheip-fingerprint available
+#   cheip-fingerprint enrolled
+#   cheip-fingerprint list            enrolled finger slots (one id per line)
+#   cheip-fingerprint enroll          add a finger: 15 frames from all sides
+#   cheip-fingerprint verify          capture and match (exit 0 = match)
+#   cheip-fingerprint verify-raw FILE match an existing 40x196 frame
+#   cheip-fingerprint enroll-raw FILE... enroll existing frame(s) as a finger
+#   cheip-fingerprint capture [FILE]  save a frame for diagnostics
+#   cheip-fingerprint remove [SLOT]   delete one finger, or all fingers
+#
+# Needs root for /dev/gpiochip0. The Cheip shell calls it through cheip-helper.
+set -u
+
+DIR=/usr/lib/fplus-t800-fp
+FP_ROOT=${CHEIP_FP_ROOT:-/var/lib/cheip/fp}
+FINGERS=$FP_ROOT/fingers
+MAX_FINGERS=${CHEIP_FP_MAX:-5}
+FRAMES=${CHEIP_FP_FRAMES:-15}
+RUN=/run/cheip-fingerprint
+CANCEL=/tmp/cheip-fp-cancel
+
+available() {
+	[ -x "$DIR/bin/linker64" ] && [ -x "$DIR/bin/sh" ] &&
+	[ -f "$DIR/lib64/libc.so" ] && [ -f "$DIR/fingerprint.default.so" ] &&
+	[ -f "$DIR/ff_ta.elf" ] && [ -f "$DIR/halcfg.bin" ] &&
+	[ -f "$DIR/libcheipfp-capture.so" ] && [ -f "$DIR/libcheipfp-match.so" ] &&
+	[ -e /dev/gpiochip0 ]
+}
+
+slot_has() {
+	slot_scan=$1
+	for slot_f in "$FINGERS/$slot_scan"/*.bin; do
+		[ -s "$slot_f" ] && return 0
+	done
+	return 1
+}
+
+has_templates() {
+	tpl_i=0
+	while [ "$tpl_i" -lt "$MAX_FINGERS" ]; do
+		slot_has "$tpl_i" && return 0
+		tpl_i=$((tpl_i + 1))
+	done
+	return 1
+}
+
+free_slot() {
+	free_i=0
+	while [ "$free_i" -lt "$MAX_FINGERS" ]; do
+		if ! slot_has "$free_i"; then
+			/bin/echo "$free_i"
+			return 0
+		fi
+		free_i=$((free_i + 1))
+	done
+	return 1
+}
+
+finger_slots() {
+	list_i=0
+	while [ "$list_i" -lt "$MAX_FINGERS" ]; do
+		slot_has "$list_i" && /bin/echo "$list_i"
+		list_i=$((list_i + 1))
+	done
+}
+
+run_capture() {
+	cap_out=$1
+	LD_LIBRARY_PATH="$DIR/lib64" LD_PRELOAD="$DIR/libcheipfp-capture.so" \
+	FP_OUT="$cap_out" FP_HAL="$DIR/fingerprint.default.so" \
+		"$DIR/bin/linker64" "$DIR/bin/sh" -c true
+}
+
+run_match() {
+	match_action=$1; match_image=$2; match_tpl=$3
+	LD_LIBRARY_PATH="$DIR/lib64" LD_PRELOAD="$DIR/libcheipfp-match.so" \
+	FP_ACTION="$match_action" FP_IMAGE="$match_image" FP_TEMPLATE="$match_tpl" \
+	FP_TA="$DIR/ff_ta.elf" FP_CFG="$DIR/halcfg.bin" \
+		"$DIR/bin/linker64" "$DIR/bin/sh" -c true
+}
+
+need_root() {
+	[ "$(id -u)" = 0 ] || { echo "cheip-fingerprint: needs root" >&2; exit 5; }
+}
+
+need_available() {
+	available || { echo "cheip-fingerprint: fingerprint runtime not installed" >&2; exit 5; }
+}
+
+make_tmp() {
+	TMPD=$(mktemp -d "$RUN.XXXXXX") || exit 5
+	trap 'rm -rf "$TMPD"; rm -f "$CANCEL"' EXIT INT TERM
+}
+
+# Enroll one image into one template file and check that it verifies
+enroll_frame() {
+	frame_img=$1; frame_out=$2
+	rm -f "$frame_out"
+	run_match enroll "$frame_img" "$frame_out"; frame_rc=$?
+	[ "$frame_rc" = 0 ] || return "$frame_rc"
+	run_match verify "$frame_img" "$frame_out"; frame_rc=$?
+	if [ "$frame_rc" != 0 ]; then
+		rm -f "$frame_out"
+		return "$frame_rc"
+	fi
+	return 0
+}
+
+# Install the template files collected in $1 as finger slot $2
+install_templates() {
+	ins_src=$1; ins_slot=$2
+	mkdir -p "$FP_ROOT" "$FINGERS" || return 5
+	chmod 700 "$FP_ROOT" "$FINGERS" 2>/dev/null || true
+	ins_new="$FINGERS/.new.$ins_slot.$$"
+	rm -rf "$ins_new"
+	mkdir -p "$ins_new" || return 5
+	chmod 700 "$ins_new" 2>/dev/null || true
+	ins_n=0
+	for ins_f in "$ins_src"/*.bin; do
+		[ -s "$ins_f" ] || continue
+		ins_n=$((ins_n + 1))
+		cp "$ins_f" "$ins_new/$ins_n.bin" || return 5
+		chmod 600 "$ins_new/$ins_n.bin" 2>/dev/null || true
+	done
+	[ "$ins_n" -gt 0 ] || { rm -rf "$ins_new"; return 3; }
+	rm -rf "$FINGERS/$ins_slot"
+	mv "$ins_new" "$FINGERS/$ins_slot" || return 5
+	chmod 700 "$FINGERS/$ins_slot" 2>/dev/null || true
+	# old single-finger layouts from the first builds
+	rm -rf "$FP_ROOT/templates" "$FP_ROOT/template.bin" 2>/dev/null || true
+	return 0
+}
+
+# Capture one frame and match it against every saved finger/template
+verify_frame() {
+	ver_img=$1
+	ver_found=0
+	ver_poor=0
+	ver_slot=0
+	while [ "$ver_slot" -lt "$MAX_FINGERS" ]; do
+		if slot_has "$ver_slot"; then
+			ver_found=1
+			for ver_tpl in "$FINGERS/$ver_slot"/*.bin; do
+				[ -s "$ver_tpl" ] || continue
+				run_match verify "$ver_img" "$ver_tpl"; ver_rc=$?
+				[ "$ver_rc" = 0 ] && return 0
+				[ "$ver_rc" = 3 ] && ver_poor=1
+			done
+		fi
+		ver_slot=$((ver_slot + 1))
+	done
+	[ "$ver_found" = 1 ] || return 4
+	[ "$ver_poor" = 1 ] && return 3
+	return 2
+}
+
+cmd=${1:-}
+case "$cmd" in
+	available)
+		available
+		;;
+	enrolled)
+		has_templates
+		;;
+	list)
+		finger_slots
+		;;
+	status)
+		if ! available; then
+			echo "unavailable"; exit 2
+		elif has_templates; then
+			echo "ready"; exit 0
+		else
+			echo "no-template"; exit 1
+		fi
+		;;
+	remove)
+		need_root
+		if [ -n "${2:-}" ]; then
+			case "$2" in ''|*[!0-9]*) echo "cheip-fingerprint: bad finger slot" >&2; exit 2 ;; esac
+			rm -rf "$FINGERS/$2"
+		else
+			rm -rf "$FINGERS" "$FP_ROOT/templates" "$FP_ROOT/template.bin"
+		fi
+		;;
+	capture)
+		need_root
+		need_available
+		if [ -n "${2:-}" ]; then
+			mkdir -p "$(dirname "$2")" 2>/dev/null
+			cap_path=$2
+		else
+			mkdir -p "$RUN"; cap_path=$RUN/scan.raw
+		fi
+		run_capture "$cap_path"
+		;;
+	enroll)
+		need_root
+		need_available
+		slot=$(free_slot) || { echo "cheip-fingerprint: all $MAX_FINGERS finger slots are full" >&2; exit 6; }
+		case "$FRAMES" in ''|*[!0-9]*) FRAMES=15 ;; esac
+		[ "$FRAMES" -ge 1 ] || FRAMES=1
+		[ "$FRAMES" -le 15 ] || FRAMES=15
+		make_tmp
+		mkdir -p "$TMPD/tpls"
+		good=0
+		attempts=0
+		max_attempts=$((FRAMES + 8))
+		last_rc=3
+		while [ "$good" -lt "$FRAMES" ] && [ "$attempts" -lt "$max_attempts" ]; do
+			[ -e "$CANCEL" ] && { echo "cheip-fingerprint: cancelled" >&2; exit 6; }
+			attempts=$((attempts + 1))
+			step=$((good + 1))
+			# External echo exits at once, so the shell sees each step
+			# without stdout buffering; the user moves the finger in the pause.
+			/bin/echo "STEP $step $FRAMES"
+			sleep 1
+			if run_capture "$TMPD/scan.raw"; then
+				if enroll_frame "$TMPD/scan.raw" "$TMPD/tpls/$step.bin"; then
+					good=$((good + 1))
+					echo "cheip-fingerprint: frame $good/$FRAMES ok" >&2
+				else
+					last_rc=$?
+					echo "cheip-fingerprint: frame $step/$FRAMES skipped ($last_rc)" >&2
+				fi
+			else
+				last_rc=$?
+				echo "cheip-fingerprint: frame $step/$FRAMES capture failed ($last_rc)" >&2
+			fi
+		done
+		[ -e "$CANCEL" ] && { echo "cheip-fingerprint: cancelled" >&2; exit 6; }
+		[ "$good" -ge "$FRAMES" ] || {
+			echo "cheip-fingerprint: only $good/$FRAMES frames usable ($last_rc)" >&2
+			exit "$last_rc"
+		}
+		install_templates "$TMPD/tpls" "$slot"
+		;;
+	enroll-raw)
+		need_root
+		need_available
+		[ -n "${2:-}" ] || { echo "cheip-fingerprint: usage: enroll-raw FILE..." >&2; exit 5; }
+		slot=$(free_slot) || { echo "cheip-fingerprint: all $MAX_FINGERS finger slots are full" >&2; exit 6; }
+		shift
+		make_tmp
+		mkdir -p "$TMPD/tpls"
+		raw_i=0
+		for raw_img in "$@"; do
+			[ -f "$raw_img" ] || { echo "cheip-fingerprint: no such file: $raw_img" >&2; exit 5; }
+			raw_next=$((raw_i + 1))
+			if enroll_frame "$raw_img" "$TMPD/tpls/$raw_next.bin"; then
+				raw_i=$raw_next
+			else
+				raw_rc=$?
+				echo "cheip-fingerprint: $raw_img skipped ($raw_rc)" >&2
+			fi
+		done
+		install_templates "$TMPD/tpls" "$slot"
+		;;
+	verify)
+		need_root
+		need_available
+		has_templates || { echo "cheip-fingerprint: no fingerprint enrolled" >&2; exit 4; }
+		make_tmp
+		run_capture "$TMPD/scan.raw"; rc=$?
+		[ "$rc" = 0 ] || { echo "cheip-fingerprint: capture failed ($rc)" >&2; exit "$rc"; }
+		verify_frame "$TMPD/scan.raw"
+		;;
+	verify-raw)
+		need_root
+		need_available
+		[ -n "${2:-}" ] && [ -f "$2" ] || { echo "cheip-fingerprint: usage: verify-raw FILE" >&2; exit 5; }
+		has_templates || { echo "cheip-fingerprint: no fingerprint enrolled" >&2; exit 4; }
+		verify_frame "$2"
+		;;
+	*)
+		echo "usage: cheip-fingerprint status|available|enrolled|list|enroll|verify|verify-raw FILE|enroll-raw FILE...|capture [FILE]|remove [SLOT]" >&2
+		exit 2
+		;;
+esac

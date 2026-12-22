@@ -5062,3 +5062,72 @@ msgstr "cuffie e un numero di telefono"
 msgid "This phone has a 32-bit processor"
 msgstr "Questo telefono ha un processore a 32 bit"
 
+
+msgid "Touch the sensor and move finger"
+msgstr "Tocca il sensore e muovi il dito"
+
+msgid "Touch the sensor with the center of your finger"
+msgstr "Tocca il sensore con il centro del polpastrello"
+
+msgid "Move the finger slightly up and touch again"
+msgstr "Sposta leggermente il dito in alto e tocca di nuovo"
+
+msgid "Move the finger slightly down and touch again"
+msgstr "Sposta leggermente il dito in basso e tocca di nuovo"
+
+msgid "Move the finger a little to the left and touch again"
+msgstr "Sposta un po' il dito a sinistra e tocca di nuovo"
+
+msgid "Move the finger a little to the right and touch again"
+msgstr "Sposta un po' il dito a destra e tocca di nuovo"
+
+msgid "Rotate the finger slightly and touch again"
+msgstr "Ruota leggermente il dito e tocca di nuovo"
+
+msgid "Touch with the edge of the fingertip"
+msgstr "Tocca con il bordo del polpastrello"
+
+msgid "Keep the finger on the sensor and move it to a new position at each step"
+msgstr "Tieni il dito sul sensore e spostalo in una nuova posizione a ogni passo"
+
+msgid "Enrollment cancelled"
+msgstr "Registrazione annullata"
+
+msgid "Five fingerprints is the maximum"
+msgstr "Puoi registrare al massimo cinque impronte"
+
+msgid "Fingerprint"
+msgstr "Impronta"
+
+msgid "Add fingerprint"
+msgstr "Aggiungi impronta"
+
+msgid "Tap again to remove"
+msgstr "Tocca di nuovo per rimuovere"
+
+msgid "Enrolled: tap to remove"
+msgstr "Registrata: tocca per rimuovere"
+
+msgid "Fingerprint enrolled"
+msgstr "Impronta registrata"
+
+msgid "Fingerprint not clear, try again"
+msgstr "Impronta non nitida, riprova"
+
+msgid "Fingerprint enrollment failed"
+msgstr "Registrazione dell'impronta non riuscita"
+
+msgid "Fingerprint removed"
+msgstr "Impronta rimossa"
+
+msgid "Could not remove the fingerprint"
+msgstr "Impossibile rimuovere l'impronta"
+
+msgid "Tap again to remove the fingerprint"
+msgstr "Tocca di nuovo per rimuovere l'impronta"
+
+msgid "Fingerprint sensor not available"
+msgstr "Sensore di impronte non disponibile"
+
+msgid "Fingerprint sensor not available on this phone"
+msgstr "Sensore di impronte non disponibile su questo telefono"

@@ -6,6 +6,14 @@ use crate::system as sys;
 use crate::with;
 use crate::*;
 use slint::{ComponentHandle, SharedString};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Mutex;
+
+static FP_AVAILABLE: AtomicBool = AtomicBool::new(false);
+static FP_ENROLLED: AtomicBool = AtomicBool::new(false);
+static FP_BUSY: AtomicBool = AtomicBool::new(false);
+static FP_ENROLL_CANCEL: AtomicBool = AtomicBool::new(false);
+static FP_SLOTS: Mutex<Vec<u8>> = Mutex::new(Vec::new());
 
 fn wifi_rows(v: Vec<sys::WifiNet>) -> Vec<WifiRow> {
     v.into_iter().map(|n| WifiRow { ssid: n.ssid.into(), signal: n.signal, secure: n.secure, active: n.active }).collect()
@@ -57,6 +65,7 @@ thread_local! {
     static BT_FORGET: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     static BT_BUSY: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
     static BT_TICK: std::cell::RefCell<Option<slint::Timer>> = const { std::cell::RefCell::new(None) };
+    static FP_ERASE_ARMED: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
 }
 
 /// 20 s scan; the list refreshes every 3 s while it runs
@@ -770,13 +779,35 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
         "a11y" => ("Accessibility".into(), vec![
             sw("p:noanim", "Remove animations", crate::system::dev_str("Instant transitions, smoother on this phone"), pb(st, "noanim", false)),
         ]),
-        "security" => ("Security & privacy".into(), vec![
-            h("Device unlock"),
-            nav("nav:lockscreen", "Lock screen", lock_label(st), i.get_lock_f()),
-            val("", "Saved passwords", if lock_type(st) == 0 { "Kept encrypted, but with no PIN or pattern anyone holding the unlocked storage can open them. Set a screen lock to protect them" } else { "Encrypted, opened only by your PIN or pattern after a restart" }),
-            h("Privacy"),
-            note(crate::system::dev_str("No account, no ads, no tracking: nothing about you leaves the phone")),
-        ]),
+        "security" => {
+            let mut v = vec![
+                h("Device unlock"),
+                nav("nav:lockscreen", "Lock screen", lock_label(st), i.get_lock_f()),
+            ];
+            if FP_AVAILABLE.load(Ordering::Relaxed) {
+                let slots = FP_SLOTS.lock().map(|v| v.clone()).unwrap_or_default();
+                for slot in &slots {
+                    let title = format!("{} {}", crate::i18n::tr("Fingerprint"), *slot as i32 + 1);
+                    let sub = if FP_ERASE_ARMED.with(|e| e.get()) == *slot as i32 {
+                        "Tap again to remove"
+                    } else {
+                        "Enrolled: tap to remove"
+                    };
+                    v.push(act(&format!("act:fp:{}", slot), &title, sub, i.get_fingerprint()));
+                }
+                if slots.len() < 5 {
+                    v.push(act("act:fp-add", "Add fingerprint", "Touch the sensor and move finger", i.get_fingerprint()));
+                }
+            } else {
+                v.push(off("Fingerprint", crate::system::dev_str("Fingerprint sensor not available on this phone")));
+            }
+            v.extend([
+                val("", "Saved passwords", if lock_type(st) == 0 { "Kept encrypted, but with no PIN or pattern anyone holding the unlocked storage can open them. Set a screen lock to protect them" } else { "Encrypted, opened only by your PIN or pattern after a restart" }),
+                h("Privacy"),
+                note(crate::system::dev_str("No account, no ads, no tracking: nothing about you leaves the phone")),
+            ]);
+            ("Security & privacy".into(), v)
+        }
         "lockscreen" => ("Lock screen".into(), vec![
             h("Screen lock"),
             radio("lock:0", "Swipe", lock_type(st) == 0),
@@ -1262,6 +1293,195 @@ fn clean_name(t: &str) -> String {
     s.trim().to_string()
 }
 
+fn fp_probe() -> (bool, bool, Vec<u8>) {
+    let (_, out) = sys::helper_status(&["fingerprint", "status"]);
+    let (av, en) = match out.trim() {
+        "ready" => (true, true),
+        "no-template" => (true, false),
+        _ => (false, false),
+    };
+    let mut slots = Vec::new();
+    if av {
+        let (_, list) = sys::helper_status(&["fingerprint", "list"]);
+        for line in list.lines() {
+            if let Ok(n) = line.trim().parse::<u8>() {
+                if n < 16 {
+                    slots.push(n);
+                }
+            }
+        }
+    }
+    (av, en, slots)
+}
+
+fn fp_store(av: bool, en: bool, slots: Vec<u8>) {
+    FP_AVAILABLE.store(av, Ordering::Relaxed);
+    FP_ENROLLED.store(en, Ordering::Relaxed);
+    if let Ok(mut v) = FP_SLOTS.lock() {
+        *v = slots;
+    }
+}
+
+fn fp_refresh(ui: &AppWindow) {
+    let live = shared().and_then(|st| st.try_borrow().ok().map(|s| s.live)).unwrap_or(false);
+    if !live {
+        return;
+    }
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let (av, en, slots) = fp_probe();
+        fp_store(av, en, slots);
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(ui) = weak.upgrade() {
+                ui.global::<Sys>().set_fp_ready(av && en);
+            }
+        });
+    });
+}
+
+fn fp_scan(ui: &AppWindow) {
+    let live = shared().and_then(|st| st.try_borrow().ok().map(|s| s.live)).unwrap_or(false);
+    if !live || !FP_AVAILABLE.load(Ordering::Relaxed) || !FP_ENROLLED.load(Ordering::Relaxed) {
+        return;
+    }
+    if FP_BUSY.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    ui.global::<Sys>().set_fp_state(1);
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let (rc, _) = sys::helper_status(&["fingerprint", "verify"]);
+        let _ = slint::invoke_from_event_loop(move || {
+            FP_BUSY.store(false, Ordering::SeqCst);
+            let Some(ui) = weak.upgrade() else { return };
+            if rc == 4 {
+                FP_ENROLLED.store(false, Ordering::Relaxed);
+                if let Ok(mut v) = FP_SLOTS.lock() {
+                    v.clear();
+                }
+                ui.global::<Sys>().set_fp_ready(false);
+            }
+            let state = match rc { 0 => 2, 2 => 3, 3 => 4, _ => 5 };
+            ui.global::<Sys>().set_fp_state(state);
+            if rc == 0 {
+                ui.global::<Shell>().invoke_unlock();
+                let w = ui.as_weak();
+                slint::Timer::single_shot(std::time::Duration::from_millis(900), move || {
+                    if let Some(ui) = w.upgrade() {
+                        ui.global::<Sys>().set_fp_state(0);
+                    }
+                });
+            } else {
+                let w = ui.as_weak();
+                slint::Timer::single_shot(std::time::Duration::from_millis(2800), move || {
+                    if let Some(ui) = w.upgrade() {
+                        if ui.global::<Sys>().get_fp_state() != 1 {
+                            ui.global::<Sys>().set_fp_state(0);
+                        }
+                    }
+                });
+            }
+        });
+    });
+}
+
+fn fp_enroll(ui: &AppWindow) {
+    if FP_BUSY.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let live = shared().and_then(|st| st.try_borrow().ok().map(|s| s.live)).unwrap_or(false);
+    if !live || !FP_AVAILABLE.load(Ordering::Relaxed) {
+        FP_BUSY.store(false, Ordering::SeqCst);
+        toast(ui, "Fingerprint sensor not available");
+        return;
+    }
+    let full = FP_SLOTS.lock().map(|v| v.len() >= 5).unwrap_or(false);
+    if full {
+        FP_BUSY.store(false, Ordering::SeqCst);
+        toast(ui, "Five fingerprints is the maximum");
+        return;
+    }
+    FP_ENROLL_CANCEL.store(false, Ordering::SeqCst);
+    let _ = std::fs::remove_file("/tmp/cheip-fp-cancel");
+    {
+        let g = ui.global::<Settings>();
+        g.set_fp_enroll_step(1);
+        g.set_fp_enroll_total(15);
+        g.set_fp_enroll_open(true);
+    }
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let rc = sys::helper_stream(&["fingerprint", "enroll"], |line| {
+            if let Some(rest) = line.strip_prefix("STEP ") {
+                let mut it = rest.split_whitespace();
+                let (Some(a), Some(b)) = (it.next(), it.next()) else { return };
+                let (Ok(step), Ok(total)) = (a.parse::<i32>(), b.parse::<i32>()) else { return };
+                let w = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = w.upgrade() {
+                        let g = ui.global::<Settings>();
+                        g.set_fp_enroll_step(step);
+                        g.set_fp_enroll_total(total);
+                    }
+                });
+            }
+        });
+        let canceled = FP_ENROLL_CANCEL.load(Ordering::SeqCst);
+        let (av, en, slots) = fp_probe();
+        fp_store(av, en, slots);
+        let _ = slint::invoke_from_event_loop(move || {
+            FP_BUSY.store(false, Ordering::SeqCst);
+            let Some(ui) = weak.upgrade() else { return };
+            ui.global::<Settings>().set_fp_enroll_open(false);
+            if canceled || rc == 6 {
+                toast(&ui, "Enrollment cancelled");
+            } else if rc == 0 {
+                FP_ERASE_ARMED.with(|e| e.set(-1));
+                toast(&ui, "Fingerprint enrolled");
+            } else if rc == 3 {
+                toast(&ui, "Fingerprint not clear, try again");
+            } else {
+                toast(&ui, "Fingerprint enrollment failed");
+            }
+            ui.global::<Sys>().set_fp_ready(av && en);
+            if let Some(st) = shared() {
+                if let Ok(s) = st.try_borrow() {
+                    show(&ui, &s);
+                }
+            }
+        });
+    });
+}
+
+fn fp_remove(ui: &AppWindow, slot: i32) {
+    if FP_BUSY.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let weak = ui.as_weak();
+    std::thread::spawn(move || {
+        let slot_s = slot.to_string();
+        let (rc, _) = sys::helper_status(&["fingerprint", "remove", slot_s.as_str()]);
+        let (av, en, slots) = fp_probe();
+        fp_store(av, en, slots);
+        let _ = slint::invoke_from_event_loop(move || {
+            FP_BUSY.store(false, Ordering::SeqCst);
+            let Some(ui) = weak.upgrade() else { return };
+            if rc == 0 {
+                FP_ERASE_ARMED.with(|e| e.set(-1));
+                toast(&ui, "Fingerprint removed");
+            } else {
+                toast(&ui, "Could not remove the fingerprint");
+            }
+            ui.global::<Sys>().set_fp_ready(av && en);
+            if let Some(st) = shared() {
+                if let Ok(s) = st.try_borrow() {
+                    show(&ui, &s);
+                }
+            }
+        });
+    });
+}
+
 pub fn wire(ui: &AppWindow, st: &Shared) {
     // the language chosen in Settings > System > Language
     if let Ok(s) = st.try_borrow() {
@@ -1269,6 +1489,26 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             crate::i18n::set(l);
         }
     }
+    fp_refresh(ui);
+    ui.global::<Sys>().on_fp_scan({
+        let weak = ui.as_weak();
+        move || {
+            if let Some(ui) = weak.upgrade() {
+                fp_scan(&ui);
+            }
+        }
+    });
+    ui.global::<Settings>().on_fp_enroll_cancel({
+        let weak = ui.as_weak();
+        move || {
+            if FP_BUSY.load(Ordering::SeqCst) && !FP_ENROLL_CANCEL.swap(true, Ordering::SeqCst) {
+                let _ = std::fs::write("/tmp/cheip-fp-cancel", b"1");
+            }
+            if let Some(ui) = weak.upgrade() {
+                ui.global::<Settings>().set_fp_enroll_open(false);
+            }
+        }
+    });
     ui.global::<Settings>().on_info_perm(|key, on| {
         let Some(ui) = crate::controller::ui_handle() else { return };
         let set = ui.global::<Settings>();
@@ -1453,6 +1693,9 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     }));
     s.on_row_clicked(with!(ui, st, |ui, s, key| {
         let key = key.to_string();
+        if !key.starts_with("act:fp:") {
+            FP_ERASE_ARMED.with(|e| e.set(-1));
+        }
         if let Some(p) = key.strip_prefix("nav:") {
             push_page(&ui, &s, p);
         } else if let Some(i) = key.strip_prefix("fps:") {
@@ -1535,6 +1778,24 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 }
             }
             show(&ui, &s);
+        } else if key == "act:fp-add" {
+            if !FP_AVAILABLE.load(Ordering::Relaxed) {
+                toast(&ui, "Fingerprint sensor not available");
+            } else if !FP_BUSY.load(Ordering::SeqCst) {
+                drop(s);
+                fp_enroll(&ui);
+            }
+        } else if let Some(rest) = key.strip_prefix("act:fp:") {
+            let slot: i32 = rest.parse().unwrap_or(-1);
+            if slot < 0 || !FP_AVAILABLE.load(Ordering::Relaxed) {
+                toast(&ui, "Fingerprint sensor not available");
+            } else if FP_ERASE_ARMED.with(|e| e.replace(slot)) == slot {
+                drop(s);
+                fp_remove(&ui, slot);
+            } else {
+                toast(&ui, "Tap again to remove the fingerprint");
+                show(&ui, &s);
+            }
         } else if let Some(k) = key.strip_prefix("lock:") {
             let kind: i32 = k.parse().unwrap_or(0);
             if kind != lock_type(&s) {

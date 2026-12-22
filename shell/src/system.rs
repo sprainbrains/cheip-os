@@ -2,8 +2,9 @@
 //! sul PC di sviluppo i file mancano e si torna ai valori di riserva.
 
 use std::fs;
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 fn read_trim(p: impl AsRef<Path>) -> Option<String> {
     fs::read_to_string(p).ok().map(|s| s.trim_matches(|c: char| c.is_whitespace() || c == '\0').to_string())
@@ -816,6 +817,42 @@ pub fn helper_out(args: &[&str]) -> Option<String> {
     full.extend_from_slice(args);
     let o = Command::new("doas").args(&full).output().ok()?;
     o.status.success().then(|| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+/// Run a privileged helper command and return its exit code and stdout
+/// (used by the T800 fingerprint helper, where 0 = match, 2 = no match...)
+pub fn helper_status(args: &[&str]) -> (i32, String) {
+    let mut full = vec!["/usr/libexec/cheip/cheip-helper"];
+    full.extend_from_slice(args);
+    match Command::new("doas").args(&full).output() {
+        Ok(o) => (o.status.code().unwrap_or(-1), String::from_utf8_lossy(&o.stdout).into_owned()),
+        Err(_) => (-1, String::new()),
+    }
+}
+
+/// Run a privileged helper command, calling `on_line` for each stdout line
+/// while it runs (fingerprint enrollment reports its steps this way)
+pub fn helper_stream(args: &[&str], mut on_line: impl FnMut(&str)) -> i32 {
+    let mut full = vec!["/usr/libexec/cheip/cheip-helper"];
+    full.extend_from_slice(args);
+    let mut child = match Command::new("doas")
+        .args(&full)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(_) => return -1,
+    };
+    if let Some(out) = child.stdout.take() {
+        let r = BufReader::new(out);
+        for line in r.lines() {
+            if let Ok(l) = line {
+                on_line(&l);
+            }
+        }
+    }
+    child.wait().ok().and_then(|s| s.code()).unwrap_or(-1)
 }
 
 /// Android's keyboard on text fields: one setting inside Android, set once
