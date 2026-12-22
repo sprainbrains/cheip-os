@@ -20,6 +20,24 @@ if [ ! -f "/lib/modules/$KREL/updates/wifi/wlan_drv_gen3.ko" ]; then
 	exit 0
 fi
 
+# Make the device's own nvdata NVRAM visible to wlan_drv_gen3.  It carries
+# the Wi-Fi MAC/country/5 GHz configuration; without it the driver disables
+# 5 GHz ("Skip 5G stage scan request due to 5G is disabled").
+NVDIR=/mnt/vendor/nvdata/APCFG/APRDEB
+if [ ! -f "$NVDIR/WIFI" ] && [ -b /dev/mmcblk0p6 ]; then
+	mkdir -p "$NVDIR" /tmp/nvdata
+	if mount -o ro /dev/mmcblk0p6 /tmp/nvdata 2>/dev/null; then
+		for f in WIFI WIFI_CUSTOM BT_Addr; do
+			[ -f "/tmp/nvdata/APCFG/APRDEB/$f" ] && \
+				cp -a "/tmp/nvdata/APCFG/APRDEB/$f" "$NVDIR/"
+		done
+		sync
+		umount /tmp/nvdata 2>/dev/null
+	fi
+fi
+[ -f "$NVDIR/WIFI" ] && echo "NVRAM available: $(ls -l "$NVDIR/WIFI")"
+echo "WMT ready sentinel: $(dmesg | grep -c 'WMT_OPID_PWR_ON')"
+
 # Consistency: the modules are built for the exact 7.3.6-wifi1 release.
 depmod -a "$KREL" >/dev/null 2>&1 || true
 
@@ -32,23 +50,33 @@ while [ ! -c /dev/stpwmt ] && [ "$i" -lt 40 ]; do
 done
 echo "/dev/stpwmt: $(ls -l /dev/stpwmt 2>&1)"
 
-modprobe wlan_drv_gen3 2>&1 || echo "modprobe wlan_drv_gen3 failed"
-
-# wmt_drv powers CONSYS on and downloads the ROM patches; wlan_drv_gen3
-# registers the wireless device but with t1100_probe=0 it does not call
-# wlanProbe by itself.  WMT FUNC_ON(WIFI) triggers that callback and
-# creates wlan0.
-if [ -x /usr/libexec/fplus-t800-wifi-func-on ]; then
-	/usr/libexec/fplus-t800-wifi-func-on 2>&1 || echo "fplus-t800-wifi-func-on failed"
-else
-	echo "/usr/libexec/fplus-t800-wifi-func-on missing"
-fi
-
+# wmt_drv powers CONSYS on and downloads the ROM patches in wmtd_worker_thread.
+# wlan_drv_gen3 is loaded only after that finishes: with t1100_probe=1 its
+# wlanProbe runs in the modprobe process context, so the NVRAM path above is
+# readable (the WMT worker thread has the initramfs root and cannot see it).
 i=0
-while [ ! -e /sys/class/net/wlan0 ] && [ "$i" -lt 30 ]; do
+while [ "$i" -lt 80 ]; do
+	dmesg | grep -q 'WMT_OPID_PWR_ON' && break
 	i=$((i + 1))
-	sleep 1
+	sleep 0.5
 done
+echo "WMT power-on wait: ${i} half-seconds"
+
+modprobe wlan_drv_gen3 2>&1 || echo "modprobe wlan_drv_gen3 failed"
+i=0
+while [ ! -e /sys/class/net/wlan0 ] && [ "$i" -lt 20 ]; do
+	i=$((i + 1))
+	sleep 0.5
+done
+if [ ! -e /sys/class/net/wlan0 ] && [ -x /usr/libexec/fplus-t800-wifi-func-on ]; then
+	echo "fallback: WMT FUNC_ON(WIFI)"
+	/usr/libexec/fplus-t800-wifi-func-on 2>&1 || echo "fplus-t800-wifi-func-on failed"
+	i=0
+	while [ ! -e /sys/class/net/wlan0 ] && [ "$i" -lt 30 ]; do
+		i=$((i + 1))
+		sleep 1
+	done
+fi
 
 if [ -e /sys/class/net/wlan0 ]; then
 	ip link set wlan0 up 2>&1 || true
@@ -56,7 +84,7 @@ if [ -e /sys/class/net/wlan0 ]; then
 	echo "wlan0 ready"
 	nmcli -t -f DEVICE,STATE,CONNECTION device status 2>&1 || true
 else
-	echo "wlan0 did not appear after 30 s"
+	echo "wlan0 did not appear after timeout"
 	dmesg | tail -n 40
 fi
 
