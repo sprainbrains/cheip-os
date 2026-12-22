@@ -33,6 +33,17 @@ done
 echo "/dev/stpwmt: $(ls -l /dev/stpwmt 2>&1)"
 
 modprobe wlan_drv_gen3 2>&1 || echo "modprobe wlan_drv_gen3 failed"
+
+# wmt_drv powers CONSYS on and downloads the ROM patches; wlan_drv_gen3
+# registers the wireless device but with t1100_probe=0 it does not call
+# wlanProbe by itself.  WMT FUNC_ON(WIFI) triggers that callback and
+# creates wlan0.
+if [ -x /usr/libexec/fplus-t800-wifi-func-on ]; then
+	/usr/libexec/fplus-t800-wifi-func-on 2>&1 || echo "fplus-t800-wifi-func-on failed"
+else
+	echo "/usr/libexec/fplus-t800-wifi-func-on missing"
+fi
+
 i=0
 while [ ! -e /sys/class/net/wlan0 ] && [ "$i" -lt 30 ]; do
 	i=$((i + 1))
@@ -55,6 +66,9 @@ fi
 # Bluetooth HCI over STP. It must only be loaded after WMT is up (wlan0
 # exists); otherwise HCI_SETUP stays stuck and BlueZ sees no controller.
 if [ -e /sys/class/net/wlan0 ]; then
+	for m in af_alg algif_skcipher algif_hash algif_aead ecdh_generic; do
+		modprobe "$m" 2>/dev/null || true
+	done
 	modprobe bluetooth 2>&1 || true
 	rc-service bluetooth start >/dev/null 2>&1 || true
 	modprobe t1100_bt 2>&1 || echo "modprobe t1100_bt failed"

@@ -62,7 +62,10 @@ The web installer steps are in [`install.json`](install.json).
   `deviceinfo` (fastboot/v2 geometry matching stock T800), Silead
   calibration rule, boot-time touch rebind (`fplus-t800-touch`), audio
   route + speaker-amp gate service, Wi-Fi/BT bring-up service (vendor WMT
-  order), `shell.env`.
+  order plus the `t1100-wifi-func-on` helper that triggers WMT FUNC_ON so
+  `wlan_drv_gen3` creates `wlan0`; Bluetooth HCI is loaded after `wlan0`),
+  `shell.env`. The kernel config also builds the MT6370 LED flash driver
+  and the DTS provides the MT6370 flashlight node for the torch.
 - [`build.sh`](build.sh): builds the kernel and device package with
   `pmbootstrap`.
 - [`STATUS.md`](STATUS.md): per-component status and known limits.
@@ -118,9 +121,10 @@ and the `mt6771-fplus-t800.dtb` wrapped by `dtbwrap.py`.
 See [`STATUS.md`](STATUS.md). Verified on a real T800: the kernel boots
 from `boot_a` with the stock partition table, the rootfs lives on
 `userdata`, `cheip-shell` renders on the DSI panel through GPU
-linuxkms/femtovg, touch binds automatically, battery charging is
+linuxkms/femtovg, touch binds automatically, Wi-Fi connects and passes
+traffic, Bluetooth and the MT6370 flashlight work, battery charging is
 reported, and the `Cheip OS` NCM/ACM gadget provides SSH at
-172.16.42.1. Display, touch, GPU, battery/charging, speaker/mic route,
-USB gadget, ambient light and auto-rotate are wired; host OTG, suspend,
-headphone-jack detection, camera, modem, GPS and hardware video decode
-are not enabled.
+172.16.42.1. Display, touch, GPU, Wi-Fi/Bluetooth, flashlight,
+battery/charging, speaker/mic route, USB gadget, ambient light and
+auto-rotate are wired; host OTG, suspend, headphone-jack detection,
+camera, modem, GPS and hardware video decode are not enabled.

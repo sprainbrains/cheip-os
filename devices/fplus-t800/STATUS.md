@@ -9,9 +9,10 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (18 patches in
 | Touch | Silead gslX680 / X621, I2C-GPIO 82/83, reset/power GPIO158/56 | Works (with firmware) | Kernel patch runs the vendor-style init; `/lib/firmware/silead/gsl1680.fw` is supplied by `fplus-t800-firmware`. The driver probes before the rootfs is mounted, so `fplus-t800-touch` rebinds `13-0040` after localmount; verified `silead_ts` as `/dev/input/event2`. Calibration rule 99-silead. |
 | GPU | Mali-G72 MP3 via Panfrost | Works | OPP 698/743/800 MHz, `VSRAM_GPU` fixed 925 mV in DTS; IRQ loop bounded patch; cheip-shell uses the GPU renderer. |
 | Audio | MT6771 AFE + MT6358 codec, GPIO160 speaker amp | Works | `mt6771-mt6358` machine driver; route set at boot; amp gated to playback; analog mic on AIN0. Volume slider / jack detection are rough (see limitations). |
-| Wi-Fi | MT6631 CONSYS (vendor WMT) | Works (with blobs) | `mtk_btif_drv` → `wmt_drv` → `wlan_drv_gen3`; `t1100_no_fw_own=1`; NetworkManager. Needs `fplus-t800-firmware`. |
-| Bluetooth | MT6631 HCI over STP | Works (with blobs) | `t1100_bt` loaded only after `wlan0`; BlueZ is powered on by `fplus-t800-connectivity`. |
+| Wi-Fi | MT6631 CONSYS (vendor WMT) | Works (with blobs) | `mtk_btif_drv` → `wmt_drv` → `wlan_drv_gen3`; `fplus-t800-connectivity` runs `t1100-wifi-func-on` (WMT `FUNC_ON(WIFI)`) to create `wlan0`; NetworkManager sees it and connects. Verified on device (`wlan0` UP / connected). Needs `fplus-t800-firmware`. |
+| Bluetooth | MT6631 HCI over STP | Works (with blobs) | `fplus-t800-connectivity` loads `t1100_bt` only after `wlan0` exists and starts BlueZ; verified `hci0` and default controller `Powered: yes` / Audio Sink+Source. |
 | Battery / charger | MT6358 gauge + MT6370 charger | Works | Gauge + fast-charge patches; `mt6370-battery` reports capacity/status, `mt6370-charger` online/charging (verified on device). |
+| Flashlight | MT6370 FLED (2 channels, joint torch/strobe) | Works | `CONFIG_LEDS_CLASS_FLASH=y` + `CONFIG_LEDS_MT6370_FLASH=y`; DTS `flashlight/led@0` (`led-sources = <0 1>`, 300 mA torch / 1.2 A strobe / 2.4 s timeout); `/sys/class/leds/white:flash`, writable by `cheip` (verified max brightness 23 and off). |
 | Sensors | STK3338 ALS, ICM42607 accel/gyro, MMC5603 compass on i2c-gpio | Works (with blobs for ALS) | IIO drivers; auto-rotate reads `in_accel_*` directly. |
 | USB | MTU3 gadget (NCM/ACM) via `cheip-usb` | Works (verified) | Peripheral-only DT + `phy-mtk-tphy` `mediatek,force-device-mode` (patch 0018); `cheip-usb` brings up serial + NCM at 172.16.42.1, host DHCP 172.16.42.x, SSH user `cheip`. Host OTG is not enabled in this image. |
 | Storage | Internal eMMC `userdata` (`p50`); microSD MSDC1 | Works | Rootfs is ext4 on internal `userdata`; `boot_a` (`p29`) holds `boot.img`. Stock GPT is unchanged. microSD works as removable storage. |
@@ -36,6 +37,17 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (18 patches in
   `fplus-t800-touch` after `fplus-t800-firmware` installed the firmware.
 - USB gadget `1d6b:0104` / `Cheip OS` enumerated; DHCP + SSH works
   (`cheip@172.16.42.1`, password `147147`); `mt6370-battery` charging.
+- Wi-Fi: `fplus-t800-connectivity` + `t1100-wifi-func-on` bring up
+  `wlan0` automatically after reboot; NetworkManager reports
+  `wlan0:wifi:connected`.
+- Bluetooth: `t1100_bt` loaded after `wlan0`; `hci0` registered and
+  BlueZ default controller is `Powered: yes` with Audio Sink/Source
+  roles.
+- Wi-Fi associated to the saved network and passes traffic (`ping
+  1.1.1.1` succeeds).
+- Flashlight: `/sys/class/leds/white:flash` (`max_brightness` 23),
+  owned by `cheip`; writing 23 then 0 to `brightness` succeeds with the
+  new kernel/DTB.
 - `boot_a` geometry: header v2, page 2048, base `0x40078000`, kernel
   `0x40200000` (mainline `text_offset=0`), ramdisk `0x55000000`,
   DTBO-wrapped DTB at `0x54000000`; DTB has valid `/chosen/bootargs`,

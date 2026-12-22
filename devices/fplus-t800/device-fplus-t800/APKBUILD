@@ -23,12 +23,15 @@ source="deviceinfo
 	fplus-t800-usb.initd
 	fplus-t800-connectivity
 	fplus-t800-connectivity.initd
+	t1100-wifi-func-on.c
 	fplus-t800-audio
 	fplus-t800-audio.initd
 	fplus-t800-touch.initd"
 
 build() {
 	devicepkg_build $startdir $pkgname
+	${CC:-gcc} -static -O2 -Wall -o "$srcdir"/t1100-wifi-func-on \
+		"$srcdir"/t1100-wifi-func-on.c
 }
 
 package() {
@@ -44,6 +47,8 @@ package() {
 		"$pkgdir"/usr/libexec/fplus-t800-connectivity
 	install -Dm755 "$srcdir"/fplus-t800-connectivity.initd \
 		"$pkgdir"/etc/init.d/fplus-t800-connectivity
+	install -Dm755 "$srcdir"/t1100-wifi-func-on \
+		"$pkgdir"/usr/libexec/fplus-t800-wifi-func-on
 	install -Dm755 "$srcdir"/fplus-t800-usb \
 		"$pkgdir"/usr/libexec/fplus-t800-usb
 	install -Dm755 "$srcdir"/fplus-t800-usb.initd \
@@ -75,8 +80,9 @@ f13436b4994c266d4323f388f421c4293312c40e707dc0ea2a4a7040064e6f8c4f39a4eb76c3e672
 18816898b4d109815094e366e6305a6f65dccabe92f86bf2afd1e31311d9ba0dab953f064b017fa71e404876112db8dfad97d071f9ce2dbfc809c3ca6bde41c5  99-t1100-wifi.conf
 bcb5dddeeb838912abf1364e3a17eeb253e5969f5b67080cea2acd231cb0103619769247db8721202f32f436d692412b973cff42807871fb38c1beb0245fc04b  fplus-t800-usb
 707b67456c986506e221dcc7b294c4891643dd64f12548cff20cf2ab39f528f24951b5d8a83ab1e07eb07a54d4f29961e4e8c3b3804391a2fffbecf6bedc2768  fplus-t800-usb.initd
-b5eca3c27de269bca5ffc3039d0b4985ec46580a18fab513c147a645f60eb2216b8105f241fbf0208c2fc218eaaf8c33096aa712f73d90f9c9e32223d9dd9490  fplus-t800-connectivity
+5713e817bc8eeec5964252d8b2177ac520407a95f27db2ad730e5420d5b1d78b957be04f5e8208f36d36f87bae230d77494419329fc881865f72e048a239adda  fplus-t800-connectivity
 e1ff8cb4f2c23f0742398ffd365f460d8a5438ae28845b12b0cf6f09c74202d65c4e7da79edca215663ebeba6bb2777c5b749f7f2a576c4c82d934d387584108  fplus-t800-connectivity.initd
+2c5b676594432705ccf212e21dd6399c07f48e0cfca75d07c30f51086a332eb1d838c896399fe2d398a1eb6113fea3ab4929bf359f1468213a0bd27ec950bb55  t1100-wifi-func-on.c
 8a2a400151b9730339fa65043dfdb315981daa7905e21508be64d97c3b3f7495d65e1385dfdc33257ac4d57e269893d9cc4d710459573f7fa270c1e8065772ef  fplus-t800-audio
 ed27d82e7e21b6c3c9abc77f32ae664fa33f778f1617f220fda8b9f4077bfc25a1affee46e2b94944f3fe73328c593906c8dc45b2b9abb30feca6338f50f23ed  fplus-t800-audio.initd
 d79b6f41af559af62c60ae13310bfe0d44b8721c00c0f3a767ff64bd0e2670de4864c7f5767f8e5c2601770ca807c12b863c63eba00c3cf969c2011d3d08095b  fplus-t800-touch.initd
