@@ -1,0 +1,83 @@
+# Maintainer: sprainbrains <sprainbrains@users.noreply.github.com>
+# Device package for the Fplus T800 (MT6771, aarch64).
+pkgname=device-fplus-t800
+pkgver=1
+pkgrel=0
+pkgdesc="Fplus T800 (MT6771) Cheip OS device package"
+url="https://github.com/sprainbrains/cheip-os"
+arch="aarch64"
+license="MIT"
+options="!check !archcheck"
+depends="linux-fplus-t800 postmarketos-base mkbootimg python3
+	alsa-utils bluez networkmanager networkmanager-wifi iw wireless-regdb"
+makedepends="devicepkg-dev"
+install="$pkgname.post-install"
+source="deviceinfo
+	kernel-cmdline.conf
+	modules-initfs
+	shell.env
+	asound.conf
+	99-silead-calibration.rules
+	99-t1100-wifi.conf
+	fplus-t800-usb
+	fplus-t800-usb.initd
+	fplus-t800-connectivity
+	fplus-t800-connectivity.initd
+	fplus-t800-audio
+	fplus-t800-audio.initd
+	fplus-t800-touch.initd"
+
+build() {
+	devicepkg_build $startdir $pkgname
+}
+
+package() {
+	devicepkg_package $startdir $pkgname
+	install -Dm644 "$srcdir"/shell.env "$pkgdir"/var/lib/cheip/shell.env
+	install -Dm644 "$srcdir"/asound.conf "$pkgdir"/etc/asound.conf
+	install -Dm644 "$srcdir"/asound.conf "$pkgdir"/usr/share/fplus-t800/asound.conf
+	install -Dm644 "$srcdir"/99-silead-calibration.rules \
+		"$pkgdir"/usr/lib/udev/rules.d/99-silead-calibration.rules
+	install -Dm644 "$srcdir"/99-t1100-wifi.conf \
+		"$pkgdir"/etc/modprobe.d/99-t1100-wifi.conf
+	install -Dm755 "$srcdir"/fplus-t800-connectivity \
+		"$pkgdir"/usr/libexec/fplus-t800-connectivity
+	install -Dm755 "$srcdir"/fplus-t800-connectivity.initd \
+		"$pkgdir"/etc/init.d/fplus-t800-connectivity
+	install -Dm755 "$srcdir"/fplus-t800-usb \
+		"$pkgdir"/usr/libexec/fplus-t800-usb
+	install -Dm755 "$srcdir"/fplus-t800-usb.initd \
+		"$pkgdir"/etc/init.d/fplus-t800-usb
+	install -Dm755 "$srcdir"/fplus-t800-audio \
+		"$pkgdir"/usr/libexec/fplus-t800-audio
+	install -Dm755 "$srcdir"/fplus-t800-audio.initd \
+		"$pkgdir"/etc/init.d/fplus-t800-audio
+	install -Dm755 "$srcdir"/fplus-t800-touch.initd \
+		"$pkgdir"/etc/init.d/fplus-t800-touch
+	mkdir -p "$pkgdir"/etc/runlevels/default
+	ln -s /etc/init.d/fplus-t800-connectivity \
+		"$pkgdir"/etc/runlevels/default/fplus-t800-connectivity
+	ln -s /etc/init.d/fplus-t800-usb \
+		"$pkgdir"/etc/runlevels/default/fplus-t800-usb
+	ln -s /etc/init.d/fplus-t800-audio \
+		"$pkgdir"/etc/runlevels/default/fplus-t800-audio
+	ln -s /etc/init.d/fplus-t800-touch \
+		"$pkgdir"/etc/runlevels/default/fplus-t800-touch
+}
+
+sha512sums="
+4a23e9eede83d006de117fb9fc2b47508a12f4384396f2b6b6d0460e4be021fa90700eaa835986e5cb4300899663dc1f3151fbc6e6bc6451c1630ddd2d829dd1  deviceinfo
+d89b08ef9888faae6cb96a378421669e6119023307a3b5a109e18b7f9e2c70e1f8b240ba8f9b9d22d319fa28e416565d06074d34382f482c9b037b7ab3f4861c  kernel-cmdline.conf
+cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e  modules-initfs
+9bfe409d524c034f1ddce4e79842a1b1a7fe98692b491f88586e49a6080fc5a8fe16839fc39d574c407501732d57e5a7b952905ae94064a0ebd4baf5d0ad42ec  shell.env
+02098294e216faf128222d605d2c2aadb2689485789159e9eb37e4afe52cdcd65430eb18a9615301ba623201707a56f0bd0147e6828c8809155b9158a7573828  asound.conf
+f13436b4994c266d4323f388f421c4293312c40e707dc0ea2a4a7040064e6f8c4f39a4eb76c3e67206186de2d74b5c6a27102bcf3a440ddb40ebae8fd3c24b19  99-silead-calibration.rules
+18816898b4d109815094e366e6305a6f65dccabe92f86bf2afd1e31311d9ba0dab953f064b017fa71e404876112db8dfad97d071f9ce2dbfc809c3ca6bde41c5  99-t1100-wifi.conf
+bcb5dddeeb838912abf1364e3a17eeb253e5969f5b67080cea2acd231cb0103619769247db8721202f32f436d692412b973cff42807871fb38c1beb0245fc04b  fplus-t800-usb
+707b67456c986506e221dcc7b294c4891643dd64f12548cff20cf2ab39f528f24951b5d8a83ab1e07eb07a54d4f29961e4e8c3b3804391a2fffbecf6bedc2768  fplus-t800-usb.initd
+b5eca3c27de269bca5ffc3039d0b4985ec46580a18fab513c147a645f60eb2216b8105f241fbf0208c2fc218eaaf8c33096aa712f73d90f9c9e32223d9dd9490  fplus-t800-connectivity
+e1ff8cb4f2c23f0742398ffd365f460d8a5438ae28845b12b0cf6f09c74202d65c4e7da79edca215663ebeba6bb2777c5b749f7f2a576c4c82d934d387584108  fplus-t800-connectivity.initd
+8a2a400151b9730339fa65043dfdb315981daa7905e21508be64d97c3b3f7495d65e1385dfdc33257ac4d57e269893d9cc4d710459573f7fa270c1e8065772ef  fplus-t800-audio
+ed27d82e7e21b6c3c9abc77f32ae664fa33f778f1617f220fda8b9f4077bfc25a1affee46e2b94944f3fe73328c593906c8dc45b2b9abb30feca6338f50f23ed  fplus-t800-audio.initd
+d79b6f41af559af62c60ae13310bfe0d44b8721c00c0f3a767ff64bd0e2670de4864c7f5767f8e5c2601770ca807c12b863c63eba00c3cf969c2011d3d08095b  fplus-t800-touch.initd
+"

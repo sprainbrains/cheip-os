@@ -1,0 +1,21 @@
+--- a/drivers/usb/host/xhci-mtk.c
++++ b/drivers/usb/host/xhci-mtk.c
+@@ -613,9 +613,15 @@
+ 
+ 	res = platform_get_resource_byname(pdev, IORESOURCE_MEM, "ippc");
+ 	if (res) {	/* ippc register is optional */
+-		mtk->ippc_regs = devm_ioremap_resource(dev, res);
+-		if (IS_ERR(mtk->ippc_regs)) {
+-			ret = PTR_ERR(mtk->ippc_regs);
++		/*
++		 * The IPPC block is shared with the mtu3 parent device, which
++		 * has already requested the region.  Map it without taking an
++		 * exclusive resource so both drivers can use it.
++		 */
++		mtk->ippc_regs = devm_ioremap(dev, res->start,
++					      resource_size(res));
++		if (!mtk->ippc_regs) {
++			ret = -ENOMEM;
+ 			goto put_usb2_hcd;
+ 		}
+ 		mtk->has_ippc = true;

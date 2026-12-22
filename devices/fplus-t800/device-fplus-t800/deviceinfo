@@ -1,0 +1,33 @@
+# Reference: <https://postmarketos.org/deviceinfo>
+# Fplus T800 (product O621PQ, board tb8788p1_64_bsp), MediaTek MT6771V/C,
+# 1200x1920 Himax HX8279 panel on DSI0, Silead gslX680 touch, MT6358 PMIC,
+# MT6370 charger/TCPC/LED, MT6631 Wi-Fi/Bluetooth/GPS (vendor modules).
+deviceinfo_format_version="0"
+deviceinfo_name="Fplus T800"
+deviceinfo_manufacturer="Fplus"
+deviceinfo_codename="fplus-t800"
+deviceinfo_year="2022"
+deviceinfo_chassis="tablet"
+deviceinfo_dtb="mt6771-fplus-t800"
+deviceinfo_arch="aarch64"
+deviceinfo_external_storage="true"
+deviceinfo_screen_width="1200"
+deviceinfo_screen_height="1920"
+
+deviceinfo_flash_method="fastboot"
+deviceinfo_flash_fastboot_partition_kernel="boot_a"
+
+# Stock T800 boot.img addresses: kernel 0x40080000, ramdisk 0x55000000,
+# tags/dtb 0x54000000.
+deviceinfo_flash_offset_base="0x40078000"
+deviceinfo_flash_offset_dtb="0x13f88000"
+# Mainline arm64 Image has text_offset=0, so it must be loaded at a 2 MiB
+# aligned address: 0x40078000 + 0x188000 = 0x40200000.
+deviceinfo_flash_offset_kernel="0x00188000"
+deviceinfo_flash_offset_ramdisk="0x14f88000"
+deviceinfo_flash_offset_second="0xbff88000"
+deviceinfo_flash_offset_tags="0x13f88000"
+deviceinfo_flash_pagesize="2048"
+deviceinfo_header_version="2"
+deviceinfo_generate_bootimg="true"
+deviceinfo_kernel_cmdline="bootopt=64S3,32N2,64N2 maxcpus=8 console=tty0 loglevel=7 regulator_ignore_unused pstore.backend=ramoops panic=10"

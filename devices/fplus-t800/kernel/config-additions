@@ -1,0 +1,3 @@
+# T800 devices are brought up by their own vendor modules keyed to this
+# exact kernel release (7.3.6-wifi1); keep the configured localversion.
+CONFIG_LOCALVERSION="-wifi1"

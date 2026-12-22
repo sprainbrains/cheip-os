@@ -1,0 +1,35 @@
+--- a/drivers/power/supply/mt6370-charger.c
++++ b/drivers/power/supply/mt6370-charger.c
+@@ -833,8 +833,11 @@
+ 		return ret;
+ 	}
+ 
+-	/* ICHG/IEOC Workaround, ICHG can not be set less than 900mA */
+-	ret = mt6370_chg_field_set(priv, F_ICHG, 900000);
++	/* ICHG/IEOC Workaround, ICHG can not be set less than 900mA.
++	 * The stock stack charges at ~2 A from an AC charger; keep that so a
++	 * 18 W supply is actually used (a weak one is limited by AICR/MIVR).
++	 */
++	ret = mt6370_chg_field_set(priv, F_ICHG, 2000000);
+ 	if (ret) {
+ 		dev_err(priv->dev, "Failed to set ICHG to 900mA");
+ 		return ret;
+@@ -847,6 +850,18 @@
+ 		return ret;
+ 	}
+ 
++	/*
++	 * The stock stack (mediatek,charger, SwitchCharging) raises the AC
++	 * input current to 2 A; without it the PMIC stays at the 500 mA SDP
++	 * default and the tablet cannot keep up with its own load.  Keep
++	 * AICR enabled so a weak charger is still protected by VBUS droop.
++	 */
++	ret = mt6370_chg_field_set(priv, F_IAICR, 2000000);
++	if (ret) {
++		dev_err(priv->dev, "Failed to set IAICR to 2A\n");
++		return ret;
++	}
++
+ 	return 0;
+ }
+ 

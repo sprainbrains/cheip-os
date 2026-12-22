@@ -1,0 +1,4 @@
+# Local inputs that must never land in git (vendor firmware/modules from
+# the tablet's own stock system) and local build output.
+blobs/
+out/

@@ -1,0 +1,3280 @@
+/dts-v1/;
+
+/ {
+	compatible = "fplus,t800", "mediatek,mt6771";
+	interrupt-parent = <0x01>;
+	#address-cells = <0x02>;
+	#size-cells = <0x02>;
+	model = "Fplus T800";
+	chassis-type = "tablet";
+
+	sound {
+		amp-gpios = <0x25 0xa0 0x00>;
+		compatible = "mediatek,mt6771-mt6358";
+	};
+
+	aliases {
+		i2c0 = "/soc/i2c@11007000";
+		i2c1 = "/soc/i2c@11011000";
+		i2c2 = "/soc/i2c@11009000";
+		i2c3 = "/soc/i2c@1100f000";
+		i2c4 = "/soc/i2c@11008000";
+		i2c5 = "/soc/i2c@11016000";
+		i2c6 = "/soc/i2c@11005000";
+		i2c7 = "/soc/i2c@1101a000";
+		i2c8 = "/soc/i2c@1101b000";
+		i2c9 = "/soc/i2c@11014000";
+		i2c10 = "/soc/i2c@11015000";
+		i2c11 = "/soc/i2c@11017000";
+		ovl0 = "/soc/ovl@14008000";
+		ovl-2l0 = "/soc/ovl@14009000";
+		ovl-2l1 = "/soc/ovl@1400a000";
+		rdma0 = "/soc/rdma@1400b000";
+		rdma1 = "/soc/rdma@1400c000";
+		serial0 = "/soc/serial@11002000";
+		mmc0 = "/soc/mmc@11230000";
+		mmc1 = "/soc/mmc@11240000";
+	};
+
+	opp-table-cluster0 {
+		compatible = "operating-points-v2";
+		opp-shared;
+		phandle = <0x200>;
+
+		opp0-793000000 {
+			opp-hz = <0x00 0x2f443840>;
+			opp-microvolt = <0x9eb10>;
+		};
+
+		opp0-910000000 {
+			opp-hz = <0x00 0x363d7f80>;
+			opp-microvolt = <0xa7d8c>;
+		};
+
+		opp0-1014000000 {
+			opp-hz = <0x00 0x3c706980>;
+			opp-microvolt = <0xaf79e>;
+		};
+
+		opp0-1131000000 {
+			opp-hz = <0x00 0x4369b0c0>;
+			opp-microvolt = <0xb8a1a>;
+		};
+
+		opp0-1248000000 {
+			opp-hz = <0x00 0x4a62f800>;
+			opp-microvolt = "", "\f5";
+		};
+
+		opp0-1326000000 {
+			opp-hz = <0x00 0x4f092780>;
+			opp-microvolt = <0xc7e3e>;
+		};
+
+		opp0-1417000000 {
+			opp-hz = <0x00 0x5475b440>;
+			opp-microvolt = <0xcf850>;
+		};
+
+		opp0-1508000000 {
+			opp-hz = <0x00 0x59e24100>;
+			opp-microvolt = <0xd418e>;
+		};
+
+		opp0-1586000000 {
+			opp-hz = <0x00 0x5e887080>;
+			opp-microvolt = <0xda336>;
+		};
+
+		opp0-1625000000 {
+			opp-hz = <0x00 0x60db8840>;
+			opp-microvolt = <0xdd40a>;
+		};
+
+		opp0-1677000000 {
+			opp-hz = <0x00 0x63f4fd40>;
+			opp-microvolt = <0xe35b2>;
+		};
+
+		opp0-1716000000 {
+			opp-hz = <0x00 0x66481500>;
+			opp-microvolt = <0xe6686>;
+		};
+
+		opp0-1781000000 {
+			opp-hz = <0x00 0x6a27e740>;
+			opp-microvolt = <0xee098>;
+		};
+
+		opp0-1846000000 {
+			opp-hz = <0x00 0x6e07b980>;
+			opp-microvolt = <0xf4240>;
+		};
+
+		opp0-1924000000 {
+			opp-hz = <0x00 0x72ade900>;
+			opp-microvolt = <0xfa3e8>;
+		};
+
+		opp0-1989000000 {
+			opp-hz = <0x00 0x768dbb40>;
+			opp-microvolt = <0x100590>;
+		};
+	};
+
+	opp-table-cluster1 {
+		compatible = "operating-points-v2";
+		opp-shared;
+		phandle = <0x201>;
+
+		opp1-793000000 {
+			opp-hz = <0x00 0x2f443840>;
+			opp-microvolt = <0xaae60>;
+		};
+
+		opp1-910000000 {
+			opp-hz = <0x00 0x363d7f80>;
+			opp-microvolt = <0xb1008>;
+		};
+
+		opp1-1014000000 {
+			opp-hz = <0x00 0x3c706980>;
+			opp-microvolt = <0xb71b0>;
+		};
+
+		opp1-1131000000 {
+			opp-hz = <0x00 0x4369b0c0>;
+			opp-microvolt = <0xbd358>;
+		};
+
+		opp1-1248000000 {
+			opp-hz = <0x00 0x4a62f800>;
+			opp-microvolt = "", "\f5";
+		};
+
+		opp1-1326000000 {
+			opp-hz = <0x00 0x4f092780>;
+			opp-microvolt = <0xc96a8>;
+		};
+
+		opp1-1417000000 {
+			opp-hz = <0x00 0x5475b440>;
+			opp-microvolt = <0xcf850>;
+		};
+
+		opp1-1508000000 {
+			opp-hz = <0x00 0x59e24100>;
+			opp-microvolt = <0xd59f8>;
+		};
+
+		opp1-1586000000 {
+			opp-hz = <0x00 0x5e887080>;
+			opp-microvolt = <0xdbba0>;
+		};
+
+		opp1-1625000000 {
+			opp-hz = <0x00 0x60db8840>;
+			opp-microvolt = <0xdec74>;
+		};
+
+		opp1-1677000000 {
+			opp-hz = <0x00 0x63f4fd40>;
+			opp-microvolt = <0xe35b2>;
+		};
+
+		opp1-1716000000 {
+			opp-hz = <0x00 0x66481500>;
+			opp-microvolt = <0xe7ef0>;
+		};
+
+		opp1-1781000000 {
+			opp-hz = <0x00 0x6a27e740>;
+			opp-microvolt = <0xee098>;
+		};
+
+		opp1-1846000000 {
+			opp-hz = <0x00 0x6e07b980>;
+			opp-microvolt = <0xf4240>;
+		};
+
+		opp1-1924000000 {
+			opp-hz = <0x00 0x72ade900>;
+			opp-microvolt = <0xfa3e8>;
+		};
+
+		opp1-1989000000 {
+			opp-hz = <0x00 0x768dbb40>;
+			opp-microvolt = <0x100590>;
+		};
+	};
+
+	opp-table-cci {
+		compatible = "operating-points-v2";
+		opp-shared;
+		phandle = <0x14>;
+
+		opp-273000000 {
+			opp-hz = <0x00 0x1045a640>;
+			opp-microvolt = <0x9eb10>;
+			phandle = <0x02>;
+		};
+
+		opp-338000000 {
+			opp-hz = <0x00 0x14257880>;
+			opp-microvolt = <0xa7d8c>;
+			phandle = <0x03>;
+		};
+
+		opp-403000000 {
+			opp-hz = <0x00 0x18054ac0>;
+			opp-microvolt = <0xaf79e>;
+			phandle = <0x04>;
+		};
+
+		opp-463000000 {
+			opp-hz = <0x00 0x1b98d1c0>;
+			opp-microvolt = <0xb8a1a>;
+			phandle = <0x05>;
+		};
+
+		opp-546000000 {
+			opp-hz = <0x00 0x208b4c80>;
+			opp-microvolt = "", "\f5";
+			phandle = <0x06>;
+		};
+
+		opp-624000000 {
+			opp-hz = <0x00 0x25317c00>;
+			opp-microvolt = <0xc7e3e>;
+			phandle = <0x07>;
+		};
+
+		opp-689000000 {
+			opp-hz = <0x00 0x29114e40>;
+			opp-microvolt = <0xcf850>;
+			phandle = <0x08>;
+		};
+
+		opp-767000000 {
+			opp-hz = <0x00 0x2db77dc0>;
+			opp-microvolt = <0xd418e>;
+			phandle = <0x09>;
+		};
+
+		opp-845000000 {
+			opp-hz = <0x00 0x325dad40>;
+			opp-microvolt = <0xda336>;
+			phandle = <0x0a>;
+		};
+
+		opp-871000000 {
+			opp-hz = <0x00 0x33ea67c0>;
+			opp-microvolt = <0xdd40a>;
+			phandle = <0x0b>;
+		};
+
+		opp-923000000 {
+			opp-hz = <0x00 0x3703dcc0>;
+			opp-microvolt = <0xe35b2>;
+			phandle = <0x0c>;
+		};
+
+		opp-962000000 {
+			opp-hz = <0x00 0x3956f480>;
+			opp-microvolt = <0xe6686>;
+			phandle = <0x0d>;
+		};
+
+		opp-1027000000 {
+			opp-hz = <0x00 0x3d36c6c0>;
+			opp-microvolt = <0xee098>;
+			phandle = <0x0e>;
+		};
+
+		opp-1092000000 {
+			opp-hz = <0x00 0x41169900>;
+			opp-microvolt = <0xf4240>;
+			phandle = <0x0f>;
+		};
+
+		opp-1144000000 {
+			opp-hz = <0x00 0x44300e00>;
+			opp-microvolt = <0xfa3e8>;
+			phandle = <0x10>;
+		};
+
+		opp-1196000000 {
+			opp-hz = <0x00 0x47498300>;
+			opp-microvolt = <0x100590>;
+			phandle = <0x11>;
+		};
+	};
+
+	cci {
+		compatible = "mediatek,mt8183-cci";
+		clocks = <0x12 0x02 0x13 0x81>;
+		clock-names = "cci", "intermediate";
+		operating-points-v2 = <0x14>;
+		status = "disabled";
+		phandle = <0x1e>;
+	};
+
+	cpus {
+		#address-cells = <0x01>;
+		#size-cells = <0x00>;
+
+		cpu-map {
+
+			cluster0 {
+
+				core0 {
+					cpu = <0x15>;
+				};
+
+				core1 {
+					cpu = <0x16>;
+				};
+
+				core2 {
+					cpu = <0x17>;
+				};
+
+				core3 {
+					cpu = <0x18>;
+				};
+			};
+
+			cluster1 {
+
+				core0 {
+					cpu = <0x19>;
+				};
+
+				core1 {
+					cpu = <0x1a>;
+				};
+
+				core2 {
+					cpu = <0x1b>;
+				};
+
+				core3 {
+					cpu = <0x1c>;
+				};
+			};
+		};
+
+		cpu@0 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <0x00>;
+			enable-method = "psci";
+			capacity-dmips-mhz = <0x2e5>;
+			clocks = <0x12 0x00 0x13 0x81>;
+			clock-names = "cpu", "intermediate";
+			dynamic-power-coefficient = <0x54>;
+			i-cache-size = <0x8000>;
+			i-cache-line-size = <0x40>;
+			i-cache-sets = <0x100>;
+			d-cache-size = <0x8000>;
+			d-cache-line-size = <0x40>;
+			d-cache-sets = <0x80>;
+			next-level-cache = <0x1d>;
+			#cooling-cells = <0x02>;
+			mediatek,cci = <0x1e>;
+			operating-points-v2 = <0x200>;
+			proc-supply = <0x202>;
+			sram-supply = <0x203>;
+			phandle = <0x15>;
+		};
+
+		cpu@1 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <0x01>;
+			enable-method = "psci";
+			capacity-dmips-mhz = <0x2e5>;
+			clocks = <0x12 0x00 0x13 0x81>;
+			clock-names = "cpu", "intermediate";
+			dynamic-power-coefficient = <0x54>;
+			i-cache-size = <0x8000>;
+			i-cache-line-size = <0x40>;
+			i-cache-sets = <0x100>;
+			d-cache-size = <0x8000>;
+			d-cache-line-size = <0x40>;
+			d-cache-sets = <0x80>;
+			next-level-cache = <0x1d>;
+			#cooling-cells = <0x02>;
+			mediatek,cci = <0x1e>;
+			operating-points-v2 = <0x200>;
+			proc-supply = <0x202>;
+			sram-supply = <0x203>;
+			phandle = <0x16>;
+		};
+
+		cpu@2 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <0x02>;
+			enable-method = "psci";
+			capacity-dmips-mhz = <0x2e5>;
+			clocks = <0x12 0x00 0x13 0x81>;
+			clock-names = "cpu", "intermediate";
+			dynamic-power-coefficient = <0x54>;
+			i-cache-size = <0x8000>;
+			i-cache-line-size = <0x40>;
+			i-cache-sets = <0x100>;
+			d-cache-size = <0x8000>;
+			d-cache-line-size = <0x40>;
+			d-cache-sets = <0x80>;
+			next-level-cache = <0x1d>;
+			#cooling-cells = <0x02>;
+			mediatek,cci = <0x1e>;
+			operating-points-v2 = <0x200>;
+			proc-supply = <0x202>;
+			sram-supply = <0x203>;
+			phandle = <0x17>;
+		};
+
+		cpu@3 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a53";
+			reg = <0x03>;
+			enable-method = "psci";
+			capacity-dmips-mhz = <0x2e5>;
+			clocks = <0x12 0x00 0x13 0x81>;
+			clock-names = "cpu", "intermediate";
+			dynamic-power-coefficient = <0x54>;
+			i-cache-size = <0x8000>;
+			i-cache-line-size = <0x40>;
+			i-cache-sets = <0x100>;
+			d-cache-size = <0x8000>;
+			d-cache-line-size = <0x40>;
+			d-cache-sets = <0x80>;
+			next-level-cache = <0x1d>;
+			#cooling-cells = <0x02>;
+			mediatek,cci = <0x1e>;
+			operating-points-v2 = <0x200>;
+			proc-supply = <0x202>;
+			sram-supply = <0x203>;
+			phandle = <0x18>;
+		};
+
+		cpu@100 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a73";
+			reg = <0x100>;
+			enable-method = "psci";
+			capacity-dmips-mhz = <0x400>;
+			clocks = <0x12 0x01 0x13 0x81>;
+			clock-names = "cpu", "intermediate";
+			dynamic-power-coefficient = <0xd3>;
+			i-cache-size = <0x10000>;
+			i-cache-line-size = <0x40>;
+			i-cache-sets = <0x100>;
+			d-cache-size = <0x10000>;
+			d-cache-line-size = <0x40>;
+			d-cache-sets = <0x100>;
+			next-level-cache = <0x1f>;
+			#cooling-cells = <0x02>;
+			mediatek,cci = <0x1e>;
+			operating-points-v2 = <0x201>;
+			proc-supply = <0x204>;
+			sram-supply = <0x205>;
+			phandle = <0x19>;
+		};
+
+		cpu@101 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a73";
+			reg = <0x101>;
+			enable-method = "psci";
+			capacity-dmips-mhz = <0x400>;
+			clocks = <0x12 0x01 0x13 0x81>;
+			clock-names = "cpu", "intermediate";
+			dynamic-power-coefficient = <0xd3>;
+			i-cache-size = <0x10000>;
+			i-cache-line-size = <0x40>;
+			i-cache-sets = <0x100>;
+			d-cache-size = <0x10000>;
+			d-cache-line-size = <0x40>;
+			d-cache-sets = <0x100>;
+			next-level-cache = <0x1f>;
+			#cooling-cells = <0x02>;
+			mediatek,cci = <0x1e>;
+			operating-points-v2 = <0x201>;
+			proc-supply = <0x204>;
+			sram-supply = <0x205>;
+			phandle = <0x1a>;
+		};
+
+		cpu@102 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a73";
+			reg = <0x102>;
+			enable-method = "psci";
+			capacity-dmips-mhz = <0x400>;
+			clocks = <0x12 0x01 0x13 0x81>;
+			clock-names = "cpu", "intermediate";
+			dynamic-power-coefficient = <0xd3>;
+			i-cache-size = <0x10000>;
+			i-cache-line-size = <0x40>;
+			i-cache-sets = <0x100>;
+			d-cache-size = <0x10000>;
+			d-cache-line-size = <0x40>;
+			d-cache-sets = <0x100>;
+			next-level-cache = <0x1f>;
+			#cooling-cells = <0x02>;
+			mediatek,cci = <0x1e>;
+			operating-points-v2 = <0x201>;
+			proc-supply = <0x204>;
+			sram-supply = <0x205>;
+			phandle = <0x1b>;
+		};
+
+		cpu@103 {
+			device_type = "cpu";
+			compatible = "arm,cortex-a73";
+			reg = <0x103>;
+			enable-method = "psci";
+			capacity-dmips-mhz = <0x400>;
+			clocks = <0x12 0x01 0x13 0x81>;
+			clock-names = "cpu", "intermediate";
+			dynamic-power-coefficient = <0xd3>;
+			i-cache-size = <0x10000>;
+			i-cache-line-size = <0x40>;
+			i-cache-sets = <0x100>;
+			d-cache-size = <0x10000>;
+			d-cache-line-size = <0x40>;
+			d-cache-sets = <0x100>;
+			next-level-cache = <0x1f>;
+			#cooling-cells = <0x02>;
+			mediatek,cci = <0x1e>;
+			operating-points-v2 = <0x201>;
+			proc-supply = <0x204>;
+			sram-supply = <0x205>;
+			phandle = <0x1c>;
+		};
+
+		l2-cache0 {
+			compatible = "cache";
+			cache-level = <0x02>;
+			cache-size = <0x100000>;
+			cache-line-size = <0x40>;
+			cache-sets = <0x400>;
+			cache-unified;
+			phandle = <0x1d>;
+		};
+
+		l2-cache1 {
+			compatible = "cache";
+			cache-level = <0x02>;
+			cache-size = <0x100000>;
+			cache-line-size = <0x40>;
+			cache-sets = <0x400>;
+			cache-unified;
+			phandle = <0x1f>;
+		};
+	};
+
+	pmu-a53 {
+		compatible = "arm,cortex-a53-pmu";
+		interrupt-parent = <0x20>;
+		interrupts = <0x01 0x07 0x08 0x21>;
+	};
+
+	pmu-a73 {
+		compatible = "arm,cortex-a73-pmu";
+		interrupt-parent = <0x20>;
+		interrupts = <0x01 0x07 0x08 0x22>;
+	};
+
+	psci {
+		compatible = "arm,psci-1.0";
+		method = "smc";
+	};
+
+	fixed-factor-clock-13m {
+		compatible = "fixed-factor-clock";
+		#clock-cells = <0x00>;
+		clocks = <0x23>;
+		clock-div = <0x02>;
+		clock-mult = <0x01>;
+		clock-output-names = "clk13m";
+		phandle = <0x30>;
+	};
+
+	oscillator {
+		compatible = "fixed-clock";
+		#clock-cells = <0x00>;
+		clock-frequency = <0x18cba80>;
+		clock-output-names = "clk26m";
+		phandle = <0x23>;
+	};
+
+	timer {
+		compatible = "arm,armv8-timer";
+		interrupt-parent = <0x20>;
+		interrupts = <0x01 0x0d 0x08 0x00 0x01 0x0e 0x08 0x00 0x01 0x0b 0x08 0x00 0x01 0x0a 0x08 0x00>;
+	};
+
+	soc {
+		#address-cells = <0x02>;
+		#size-cells = <0x02>;
+		compatible = "simple-bus";
+		ranges;
+
+		consys@18070000 {
+			status = "okay";
+			vcn33_wifi-supply = <0xa2>;
+			vcn33_bt-supply = <0xa2>;
+			vcn28-supply = <0xa1>;
+			vcn18-supply = <0x3a>;
+			memory-region = <0xa3>;
+			interrupts = <0x00 0x121 0x08 0x00 0x123 0x08>;
+			reg = <0x00 0x18070000 0x00 0x1000 0x00 0x10007000 0x00 0x100 0x00 0x10001000 0x00 0x1000 0x00 0x10006000 0x00 0x1000>;
+			compatible = "mediatek,mt6771-consys";
+		};
+
+		wifi@180f0000 {
+			status = "okay";
+			hardware-values = <0x788 0xa5800 0xa5800>;
+			clock-names = "wifi-dma";
+			clocks = <0x24 0x4d>;
+			interrupts = <0x00 0x122 0x08 0x00 0x76 0x08>;
+			reg = <0x00 0x180f0000 0x00 0x1100 0x00 0x10212180 0x00 0x6c 0x00 0x10001000 0x00 0x1000 0x00 0x180e0000 0x00 0x70>;
+			compatible = "mediatek,wifi";
+		};
+
+		efuse@8000000 {
+			compatible = "mediatek,mt8183-efuse", "mediatek,efuse";
+			reg = <0x00 0x8000000 0x00 0x10>;
+			#address-cells = <0x01>;
+			#size-cells = <0x01>;
+			status = "disabled";
+		};
+
+		interrupt-controller@c000000 {
+			compatible = "arm,gic-v3";
+			#interrupt-cells = <0x04>;
+			interrupt-parent = <0x20>;
+			interrupt-controller;
+			reg = <0x00 0xc000000 0x00 0x40000 0x00 0xc100000 0x00 0x200000 0x00 0xc400000 0x00 0x2000 0x00 0xc410000 0x00 0x1000 0x00 0xc420000 0x00 0x2000>;
+			interrupts = <0x01 0x09 0x04 0x00>;
+			phandle = <0x20>;
+
+			ppi-partitions {
+
+				interrupt-partition-0 {
+					affinity = <0x15 0x16 0x17 0x18>;
+					phandle = <0x21>;
+				};
+
+				interrupt-partition-1 {
+					affinity = <0x19 0x1a 0x1b 0x1c>;
+					phandle = <0x22>;
+				};
+			};
+		};
+
+		syscon@c530000 {
+			compatible = "mediatek,mt8183-mcucfg", "syscon";
+			reg = <0x00 0xc530000 0x00 0x1000>;
+			#clock-cells = <0x01>;
+			phandle = <0x12>;
+		};
+
+		interrupt-controller@c530a80 {
+			compatible = "mediatek,mt8183-sysirq", "mediatek,mt6577-sysirq";
+			interrupt-controller;
+			#interrupt-cells = <0x03>;
+			interrupt-parent = <0x20>;
+			reg = <0x00 0xc530a80 0x00 0x50>;
+			phandle = <0x01>;
+		};
+
+		cpu-debug@d410000 {
+			compatible = "arm,coresight-cpu-debug", "arm,primecell";
+			reg = <0x00 0xd410000 0x00 0x1000>;
+			clocks = <0x24 0x2e>;
+			clock-names = "apb_pclk";
+			cpu = <0x15>;
+		};
+
+		cpu-debug@d510000 {
+			compatible = "arm,coresight-cpu-debug", "arm,primecell";
+			reg = <0x00 0xd510000 0x00 0x1000>;
+			clocks = <0x24 0x2e>;
+			clock-names = "apb_pclk";
+			cpu = <0x16>;
+		};
+
+		cpu-debug@d610000 {
+			compatible = "arm,coresight-cpu-debug", "arm,primecell";
+			reg = <0x00 0xd610000 0x00 0x1000>;
+			clocks = <0x24 0x2e>;
+			clock-names = "apb_pclk";
+			cpu = <0x17>;
+		};
+
+		cpu-debug@d710000 {
+			compatible = "arm,coresight-cpu-debug", "arm,primecell";
+			reg = <0x00 0xd710000 0x00 0x1000>;
+			clocks = <0x24 0x2e>;
+			clock-names = "apb_pclk";
+			cpu = <0x18>;
+		};
+
+		cpu-debug@d810000 {
+			compatible = "arm,coresight-cpu-debug", "arm,primecell";
+			reg = <0x00 0xd810000 0x00 0x1000>;
+			clocks = <0x24 0x2e>;
+			clock-names = "apb_pclk";
+			cpu = <0x19>;
+		};
+
+		cpu-debug@d910000 {
+			compatible = "arm,coresight-cpu-debug", "arm,primecell";
+			reg = <0x00 0xd910000 0x00 0x1000>;
+			clocks = <0x24 0x2e>;
+			clock-names = "apb_pclk";
+			cpu = <0x1a>;
+		};
+
+		cpu-debug@da10000 {
+			compatible = "arm,coresight-cpu-debug", "arm,primecell";
+			reg = <0x00 0xda10000 0x00 0x1000>;
+			clocks = <0x24 0x2e>;
+			clock-names = "apb_pclk";
+			cpu = <0x1b>;
+		};
+
+		cpu-debug@db10000 {
+			compatible = "arm,coresight-cpu-debug", "arm,primecell";
+			reg = <0x00 0xdb10000 0x00 0x1000>;
+			clocks = <0x24 0x2e>;
+			clock-names = "apb_pclk";
+			cpu = <0x1c>;
+		};
+
+		syscon@10000000 {
+			compatible = "mediatek,mt8183-topckgen", "syscon";
+			reg = <0x00 0x10000000 0x00 0x1000>;
+			#clock-cells = <0x01>;
+			phandle = <0x13>;
+		};
+
+		syscon@10001000 {
+			compatible = "mediatek,mt8183-infracfg", "syscon";
+			reg = <0x00 0x10001000 0x00 0x1000>;
+			#clock-cells = <0x01>;
+			#reset-cells = <0x01>;
+			phandle = <0x24>;
+		};
+
+		syscon@10003000 {
+			compatible = "mediatek,mt8183-pericfg", "syscon";
+			reg = <0x00 0x10003000 0x00 0x1000>;
+			#clock-cells = <0x01>;
+			phandle = <0x46>;
+		};
+
+		pinctrl@10005000 {
+			compatible = "mediatek,mt8183-pinctrl";
+			reg = <0x00 0x10005000 0x00 0x1000 0x00 0x11f20000 0x00 0x1000 0x00 0x11e80000 0x00 0x1000 0x00 0x11e70000 0x00 0x1000 0x00 0x11e90000 0x00 0x1000 0x00 0x11d30000 0x00 0x1000 0x00 0x11d20000 0x00 0x1000 0x00 0x11c50000 0x00 0x1000 0x00 0x11f30000 0x00 0x1000 0x00 0x1000b000 0x00 0x1000>;
+			reg-names = "iocfg0", "iocfg1", "iocfg2", "iocfg3", "iocfg4", "iocfg5", "iocfg6", "iocfg7", "iocfg8", "eint";
+			gpio-controller;
+			#gpio-cells = <0x02>;
+			gpio-ranges = <0x25 0x00 0x00 0xbf>;
+			interrupt-controller;
+			interrupts = <0x00 0xb1 0x04>;
+			#interrupt-cells = <0x02>;
+			phandle = <0x25>;
+
+			touch_default: touch-default {
+				phandle = <0x303>;
+
+				pins-int {
+					input-enable;
+					bias-disable;
+					pinmux = <0x100>;
+				};
+
+				pins-rst {
+					output-high;
+					pinmux = <0x9e00>;
+				};
+			};
+
+			i2c_gpio_pins: i2c-gpio-pins {
+				phandle = <0x304>;
+
+				pins-scl {
+					input-enable;
+					bias-pull-up;
+					pinmux = <0x5300>;
+				};
+
+				pins-sda {
+					input-enable;
+					bias-pull-up;
+					pinmux = <0x5200>;
+				};
+			};
+
+			touch_pwr_en: touch-pwr-en {
+				phandle = <0x305>;
+				line-name = "touch-pwr-en";
+				output-high;
+				gpios = <0x38 0x00>;
+				gpio-hog;
+			};
+
+			hdmi-pwr-en {
+				gpio-hog;
+				gpios = <0x36 0x00>;
+				output-high;
+				line-name = "hdmi-pwr-en";
+			};
+
+			hdmi-5v-en {
+				gpio-hog;
+				gpios = <0xb0 0x00>;
+				output-high;
+				line-name = "hdmi-5v-en";
+			};
+
+			i2c1-pins {
+				phandle = <0xa5>;
+
+				pins-bus {
+					mediatek,pull-up-adv = <0x03>;
+					pinmux = <0x5101 0x5401>;
+				};
+			};
+
+			alsps_irq_pins {
+				phandle = <0xa4>;
+
+				pins-eint {
+					input-enable = <0x01>;
+					bias-pull-up = <0x01>;
+					pinmux = <0x500>;
+				};
+			};
+
+			touch-reset-hog {
+			};
+
+			mmc0-pins-default {
+				phandle = <0x4a>;
+
+				pins-cmd-dat {
+					pinmux = <0x7a01 0x7b01 0x8001 0x7d01 0x8401 0x7e01 0x8101 0x7f01 0x8201>;
+					input-enable;
+				};
+
+				pins-clk {
+					pinmux = <0x7c01>;
+				};
+
+				pins-rst {
+					pinmux = <0x8501>;
+				};
+			};
+
+			mmc0-pins-uhs {
+				phandle = <0x4b>;
+
+				pins-cmd-dat {
+					pinmux = <0x7a01 0x7b01 0x8001 0x7d01 0x8401 0x7e01 0x8101 0x7f01 0x8201>;
+					input-enable;
+				};
+
+				pins-clk {
+					pinmux = <0x7c01>;
+				};
+
+				pins-rst {
+					pinmux = <0x8501>;
+				};
+			};
+
+			mmc1-pins-default {
+				phandle = <0x4e>;
+
+				pins-cmd-dat {
+					pinmux = <0x1f01 0x2001 0x2201 0x2101 0x1e01>;
+					input-enable;
+				};
+
+				pins-clk {
+					pinmux = <0x1d01>;
+				};
+			};
+
+			mmc1-pins-uhs {
+				phandle = <0x4f>;
+
+				pins-cmd-dat {
+					pinmux = <0x1f01 0x2001 0x2201 0x2101 0x1e01>;
+					input-enable;
+				};
+
+				pins-clk {
+					pinmux = <0x1d01>;
+				};
+			};
+
+			i2c0-pins {
+				phandle = <0x3d>;
+
+				pins-bus {
+					pinmux = <0x5201 0x5301>;
+					mediatek,pull-up-adv = <0x03>;
+				};
+			};
+		};
+
+		syscon@10006000 {
+			compatible = "mediatek,mt8183-scpsys", "syscon", "simple-mfd";
+			reg = <0x00 0x10006000 0x00 0x1000>;
+
+			power-controller {
+				compatible = "mediatek,mt8183-power-controller";
+				#address-cells = <0x01>;
+				#size-cells = <0x00>;
+				#power-domain-cells = <0x01>;
+				phandle = <0x42>;
+
+				power-domain@0 {
+					reg = <0x00>;
+					clocks = <0x13 0x0c 0x24 0x2f 0x24 0x37>;
+					clock-names = "audio", "audio1", "audio2";
+					#power-domain-cells = <0x00>;
+				};
+
+				power-domain@1 {
+					reg = <0x01>;
+					mediatek,infracfg = <0x24>;
+					#power-domain-cells = <0x00>;
+				};
+
+				power-domain@2 {
+					reg = <0x02>;
+					#address-cells = <0x01>;
+					#size-cells = <0x00>;
+					#power-domain-cells = <0x01>;
+					domain-supply = <0x26>;
+
+					power-domain@3 {
+						reg = <0x03>;
+						#address-cells = <0x01>;
+						#size-cells = <0x00>;
+						#power-domain-cells = <0x01>;
+						domain-supply = <0x27>;
+
+						power-domain@4 {
+							reg = <0x04>;
+							#power-domain-cells = <0x00>;
+						};
+
+						power-domain@5 {
+							reg = <0x05>;
+							#power-domain-cells = <0x00>;
+						};
+
+						power-domain@6 {
+							reg = <0x06>;
+							mediatek,infracfg = <0x24>;
+							#power-domain-cells = <0x00>;
+						};
+					};
+				};
+
+				power-domain@7 {
+					reg = <0x07>;
+					clocks = <0x13 0x01 0x28 0x00 0x28 0x01 0x28 0x02 0x28 0x03 0x28 0x04 0x28 0x05 0x28 0x06 0x28 0x07 0x28 0x08 0x28 0x09>;
+					clock-names = "mm", "mm-0", "mm-1", "mm-2", "mm-3", "mm-4", "mm-5", "mm-6", "mm-7", "mm-8", "mm-9";
+					mediatek,infracfg = <0x24>;
+					mediatek,smi = <0x29>;
+					#address-cells = <0x01>;
+					#size-cells = <0x00>;
+					#power-domain-cells = <0x01>;
+
+					power-domain@8 {
+						reg = <0x08>;
+						clocks = <0x13 0x02 0x2a 0x00 0x2a 0x09 0x2a 0x04 0x2a 0x05 0x2a 0x06 0x2a 0x07 0x2a 0x08>;
+						clock-names = "cam", "cam-0", "cam-1", "cam-2", "cam-3", "cam-4", "cam-5", "cam-6";
+						mediatek,infracfg = <0x24>;
+						mediatek,smi = <0x29>;
+						#power-domain-cells = <0x00>;
+					};
+
+					power-domain@9 {
+						reg = <0x09>;
+						clocks = <0x13 0x22 0x2b 0x09 0x2b 0x08>;
+						clock-names = "isp", "isp-0", "isp-1";
+						mediatek,infracfg = <0x24>;
+						mediatek,smi = <0x29>;
+						#power-domain-cells = <0x00>;
+					};
+
+					power-domain@10 {
+						reg = <0x0a>;
+						mediatek,smi = <0x29>;
+						#power-domain-cells = <0x00>;
+					};
+
+					power-domain@11 {
+						reg = <0x0b>;
+						mediatek,smi = <0x29>;
+						#power-domain-cells = <0x00>;
+					};
+
+					power-domain@12 {
+						reg = <0x0c>;
+						clocks = <0x13 0x26 0x13 0x23 0x2c 0x00 0x2c 0x01 0x2c 0x02 0x2c 0x03 0x2c 0x04 0x2c 0x05>;
+						clock-names = "vpu", "vpu1", "vpu-0", "vpu-1", "vpu-2", "vpu-3", "vpu-4", "vpu-5";
+						mediatek,infracfg = <0x24>;
+						mediatek,smi = <0x29>;
+						#address-cells = <0x01>;
+						#size-cells = <0x00>;
+						#power-domain-cells = <0x01>;
+
+						power-domain@13 {
+							reg = <0x0d>;
+							clocks = <0x13 0x24>;
+							clock-names = "vpu2";
+							mediatek,infracfg = <0x24>;
+							#power-domain-cells = <0x00>;
+						};
+
+						power-domain@14 {
+							reg = <0x0e>;
+							clocks = <0x13 0x25>;
+							clock-names = "vpu3";
+							mediatek,infracfg = <0x24>;
+							#power-domain-cells = <0x00>;
+						};
+					};
+				};
+			};
+		};
+
+		watchdog@10007000 {
+			compatible = "mediatek,mt8183-wdt";
+			reg = <0x00 0x10007000 0x00 0x100>;
+			#reset-cells = <0x01>;
+			phandle = <0x48>;
+		};
+
+		syscon@1000c000 {
+			compatible = "mediatek,mt8183-apmixedsys", "syscon";
+			reg = <0x00 0x1000c000 0x00 0x1000>;
+			#clock-cells = <0x01>;
+			phandle = <0x3f>;
+		};
+
+		pwrap@1000d000 {
+			compatible = "mediatek,mt8183-pwrap";
+			reg = <0x00 0x1000d000 0x00 0x1000>;
+			reg-names = "pwrap";
+			interrupts = <0x00 0xb9 0x04>;
+			clocks = <0x13 0x29 0x24 0x01>;
+			clock-names = "spi", "wrap";
+
+			pmic {
+				compatible = "mediatek,mt6358";
+				interrupt-controller;
+				#interrupt-cells = <0x02>;
+				interrupts-extended = <0x25 0xb6 0x04>;
+
+				adc {
+					compatible = "mediatek,mt6358-auxadc";
+					#io-channel-cells = <0x01>;
+					phandle = <0x9a>;
+				};
+
+				gauge {
+					compatible = "mediatek,mt6358-gauge";
+					io-channels = <0x9a 0x00>;
+					io-channel-names = "bat_adc";
+					mediatek,car-tune-value = <0x64>;
+					mediatek,r-fg-value = <0x05>;
+					mediatek,battery-profile-t2 = <0x00 0xa918 0x690 0x232 0xa812 0x692 0x463 0xa75b 0x694 0x695 0xa6c5 0x694 0x8c6 0xa63d 0x693 0xaf8 0xa5bf 0x695 0xd2a 0xa545 0x69b 0xf5b 0xa4cb 0x69e 0x118d 0xa457 0x6a6 0x13be 0xa3e5 0x6a8 0x15f0 0xa374 0x6b0 0x1821 0xa305 0x6b6 0x1a53 0xa298 0x6c1 0x1c85 0xa22b 0x6ca 0x1eb6 0xa1be 0x6dd 0x20e8 0xa150 0x6e8 0x2319 0xa0e3 0x6eb 0x254b 0xa077 0x6f3 0x277d 0xa011 0x6f3 0x29ae 0x9fba 0x6fe 0x2be0 0x9f78 0x70a 0x2e11 0x9f49 0x72d 0x3043 0x9f00 0x742 0x3274 0x9e6d 0x731 0x34a6 0x9da8 0x723 0x36d8 0x9cea 0x720 0x3909 0x9c53 0x721 0x3b3b 0x9be0 0x722 0x3d6c 0x9b86 0x71f 0x3f9e 0x9b3f 0x724 0x41d0 0x9b11 0x733 0x4401 0x9aee 0x744 0x4633 0x9ac0 0x740 0x4864 0x9a85 0x741 0x4a96 0x9a3d 0x73b 0x4cc8 0x99ed 0x737 0x4ef9 0x999e 0x736 0x512b 0x9949 0x726 0x535c 0x98f0 0x71a 0x558e 0x9892 0x706 0x57bf 0x9831 0x6ec 0x59f1 0x97cf 0x6d1 0x5c23 0x9773 0x6b9 0x5e54 0x971e 0x6a5 0x6086 0x96d0 0x695 0x62b7 0x968c 0x68c 0x64e9 0x964e 0x685 0x671b 0x9615 0x680 0x694c 0x95e1 0x67e 0x6b7e 0x95af 0x67d 0x6daf 0x9582 0x681 0x6fe1 0x9558 0x680 0x7212 0x952f 0x687 0x7444 0x9509 0x688 0x7676 0x94e4 0x68d 0x78a7 0x94c2 0x691 0x7ad9 0x94a1 0x698 0x7d0a 0x9483 0x69d 0x7f3c 0x9465 0x69e 0x816e 0x9449 0x69d 0x839f 0x942e 0x6a0 0x85d1 0x9415 0x6a7 0x8802 0x93fd 0x6ad 0x8a34 0x93e6 0x6b2 0x8c65 0x93d1 0x6b6 0x8e97 0x93bc 0x6b7 0x90c9 0x93ac 0x6b5 0x92fa 0x939d 0x6b6 0x952c 0x9390 0x6bb 0x975d 0x9384 0x6c2 0x998f 0x9375 0x6c6 0x9bc1 0x9364 0x6cc 0x9df2 0x934f 0x6ce 0xa024 0x9336 0x6ce 0xa255 0x931a 0x6d3 0xa487 0x92fc 0x6d6 0xa6b9 0x92dd 0x6d9 0xa8ea 0x92bd 0x6de 0xab1c 0x929c 0x6e4 0xad4d 0x9276 0x6eb 0xaf7f 0x9247 0x6f0 0xb1b0 0x9210 0x6f1 0xb3e2 0x91d7 0x6f7 0xb614 0x91a0 0x702 0xb845 0x916a 0x710 0xba77 0x9122 0x71d 0xbca8 0x90cd 0x71b 0xbeda 0x909d 0x729 0xc10c 0x9088 0x744 0xc33d 0x907a 0x770 0xc56f 0x9069 0x7ad 0xc7a0 0x9050 0x7f8 0xc9d2 0x9019 0x84e 0xcc03 0x8f5d 0x891 0xce35 0x8dd2 0x8d7 0xd067 0x8b98 0x97a 0xd298 0x888a 0xaba 0xd4ca 0x83f4 0xcc7 0xd6fb 0x7f82 0x9c4 0xd92d 0x7f82 0x9c4>;
+					status = "okay";
+				};
+
+				audio-codec {
+					compatible = "mediatek,mt6358-sound";
+					mediatek,dmic-mode = <0x00>;
+				};
+
+				regulators {
+					compatible = "mediatek,mt6358-regulator";
+					vsys-ldo1-supply = <0x2d>;
+					vsys-ldo2-supply = <0x2d>;
+					vsys-ldo3-supply = <0x2d>;
+					vsys-vcore-supply = <0x2d>;
+					vsys-vdram1-supply = <0x2d>;
+					vsys-vgpu-supply = <0x2d>;
+					vsys-vmodem-supply = <0x2d>;
+					vsys-vpa-supply = <0x2d>;
+					vsys-vproc11-supply = <0x2d>;
+					vsys-vproc12-supply = <0x2d>;
+					vsys-vs1-supply = <0x2d>;
+					vsys-vs2-supply = <0x2d>;
+					vs1-ldo1-supply = <0x2e>;
+					vs2-ldo1-supply = <0x2f>;
+					vs2-ldo2-supply = <0x2f>;
+					vs2-ldo3-supply = <0x2f>;
+					vs2-ldo4-supply = <0x2f>;
+
+					buck_vdram1 {
+						regulator-name = "vdram1";
+						regulator-min-microvolt = <0x7a120>;
+						regulator-max-microvolt = <0x1fda4c>;
+						regulator-ramp-delay = <0x30d4>;
+						regulator-enable-ramp-delay = <0x00>;
+						regulator-always-on;
+						regulator-allowed-modes = <0x00 0x01>;
+					};
+
+					buck_vcore {
+						regulator-name = "vcore";
+						regulator-min-microvolt = <0x7a120>;
+						regulator-max-microvolt = <0x13bdb6>;
+						regulator-ramp-delay = <0x186a>;
+						regulator-enable-ramp-delay = <0xc8>;
+						regulator-always-on;
+						regulator-allowed-modes = <0x00 0x01>;
+					};
+
+					buck_vpa {
+						regulator-name = "vpa";
+						regulator-min-microvolt = <0x7a120>;
+						regulator-max-microvolt = <0x37b1d0>;
+						regulator-ramp-delay = <0xc350>;
+						regulator-enable-ramp-delay = <0xfa>;
+						regulator-allowed-modes = <0x00 0x01>;
+					};
+
+					buck_vproc11 {
+						phandle = <0x204>;
+						regulator-name = "vproc11";
+						regulator-min-microvolt = <0x7a120>;
+						regulator-max-microvolt = <0x13bdb6>;
+						regulator-ramp-delay = <0x186a>;
+						regulator-enable-ramp-delay = <0xc8>;
+						regulator-always-on;
+						regulator-allowed-modes = <0x00 0x01>;
+					};
+
+					buck_vproc12 {
+						phandle = <0x202>;
+						regulator-name = "vproc12";
+						regulator-min-microvolt = <0x7a120>;
+						regulator-max-microvolt = <0x13bdb6>;
+						regulator-ramp-delay = <0x186a>;
+						regulator-enable-ramp-delay = <0xc8>;
+						regulator-always-on;
+						regulator-allowed-modes = <0x00 0x01>;
+					};
+
+					buck_vgpu {
+						regulator-name = "vgpu";
+						regulator-min-microvolt = <0x98968>;
+						regulator-max-microvolt = <0xdbba0>;
+						regulator-ramp-delay = <0x186a>;
+						regulator-enable-ramp-delay = <0xc8>;
+						regulator-allowed-modes = <0x00 0x01>;
+						phandle = <0x27>;
+					};
+
+					buck_vs2 {
+						regulator-name = "vs2";
+						regulator-min-microvolt = <0x7a120>;
+						regulator-max-microvolt = <0x1fda4c>;
+						regulator-ramp-delay = <0x30d4>;
+						regulator-enable-ramp-delay = <0x00>;
+						regulator-always-on;
+						phandle = <0x2f>;
+					};
+
+					buck_vmodem {
+						regulator-name = "vmodem";
+						regulator-min-microvolt = <0x7a120>;
+						regulator-max-microvolt = <0x13bdb6>;
+						regulator-ramp-delay = <0x186a>;
+						regulator-enable-ramp-delay = <0x384>;
+						regulator-always-on;
+						regulator-allowed-modes = <0x00 0x01>;
+					};
+
+					buck_vs1 {
+						regulator-name = "vs1";
+						regulator-min-microvolt = <0xf4240>;
+						regulator-max-microvolt = <0x277b6c>;
+						regulator-ramp-delay = <0x30d4>;
+						regulator-enable-ramp-delay = <0x00>;
+						regulator-always-on;
+						phandle = <0x2e>;
+					};
+
+					ldo_vdram2 {
+						regulator-name = "vdram2";
+						regulator-min-microvolt = <0x927c0>;
+						regulator-max-microvolt = <0x1b7740>;
+						regulator-enable-ramp-delay = <0xce4>;
+						regulator-always-on;
+					};
+
+					ldo_vsim1 {
+						regulator-name = "vsim1";
+						regulator-min-microvolt = <0x19f0a0>;
+						regulator-max-microvolt = <0x2f4d60>;
+						regulator-enable-ramp-delay = <0x21c>;
+					};
+
+					ldo_vibr {
+						phandle = <0x301>;
+						regulator-name = "vibr";
+						regulator-min-microvolt = <0x124f80>;
+						regulator-max-microvolt = <0x325aa0>;
+						regulator-enable-ramp-delay = <0x3c>;
+					};
+
+					ldo_vrf12 {
+						phandle = <0x300>;
+						regulator-name = "vrf12";
+						regulator-min-microvolt = <0x124f80>;
+						regulator-max-microvolt = <0x124f80>;
+						regulator-enable-ramp-delay = <0x78>;
+					};
+
+					ldo_vio18 {
+						regulator-name = "vio18";
+						regulator-min-microvolt = <0x1b7740>;
+						regulator-max-microvolt = <0x1b7740>;
+						regulator-enable-ramp-delay = <0xa8c>;
+						regulator-always-on;
+						phandle = <0x4d>;
+					};
+
+					ldo_vusb {
+						regulator-name = "vusb";
+						regulator-min-microvolt = <0x2dc6c0>;
+						regulator-max-microvolt = <0x2f4d60>;
+						regulator-enable-ramp-delay = <0x10e>;
+						regulator-always-on;
+						phandle = <0x47>;
+					};
+
+					ldo_vcamio {
+						regulator-always-on = <0x01>;
+						regulator-name = "vcamio";
+						regulator-min-microvolt = <0x1b7740>;
+						regulator-max-microvolt = <0x1b7740>;
+						regulator-enable-ramp-delay = <0x145>;
+						phandle = <0x99>;
+					};
+
+					ldo_vcamd {
+						regulator-name = "vcamd";
+						regulator-min-microvolt = <0xdbba0>;
+						regulator-max-microvolt = <0x1b7740>;
+						regulator-enable-ramp-delay = <0x145>;
+					};
+
+					ldo_vcn18 {
+						regulator-always-on = <0x01>;
+						regulator-name = "vcn18";
+						regulator-min-microvolt = <0x1b7740>;
+						regulator-max-microvolt = <0x1b7740>;
+						regulator-enable-ramp-delay = <0x10e>;
+						phandle = <0x3a>;
+					};
+
+					ldo_vfe28 {
+						regulator-name = "vfe28";
+						regulator-min-microvolt = <0x2ab980>;
+						regulator-max-microvolt = <0x2ab980>;
+						regulator-enable-ramp-delay = <0x10e>;
+					};
+
+					ldo_vsram_proc11 {
+						phandle = <0x205>;
+						regulator-name = "vsram_proc11";
+						regulator-min-microvolt = <0x7a120>;
+						regulator-max-microvolt = <0x13bdb6>;
+						regulator-ramp-delay = <0x186a>;
+						regulator-enable-ramp-delay = <0xf0>;
+						regulator-always-on;
+					};
+
+					ldo_vcn28 {
+						phandle = <0xa1>;
+						regulator-name = "vcn28";
+						regulator-min-microvolt = <0x2ab980>;
+						regulator-max-microvolt = <0x2ab980>;
+						regulator-enable-ramp-delay = <0x10e>;
+					};
+
+					ldo_vsram_others {
+						regulator-name = "vsram_others";
+						regulator-min-microvolt = <0x7a120>;
+						regulator-max-microvolt = <0x13bdb6>;
+						regulator-ramp-delay = <0x186a>;
+						regulator-enable-ramp-delay = <0xf0>;
+						regulator-always-on;
+					};
+
+					ldo_vsram_gpu {
+						regulator-name = "vsram_gpu";
+						regulator-min-microvolt = <0xe1d48>;
+						regulator-max-microvolt = <0xe1d48>;
+						regulator-ramp-delay = <0x186a>;
+						regulator-enable-ramp-delay = <0xf0>;
+						regulator-always-on;
+						phandle = <0x26>;
+					};
+
+					ldo_vxo22 {
+						regulator-name = "vxo22";
+						regulator-min-microvolt = <0x2191c0>;
+						regulator-max-microvolt = <0x2191c0>;
+						regulator-enable-ramp-delay = <0x78>;
+						regulator-always-on;
+					};
+
+					ldo_vefuse {
+						regulator-name = "vefuse";
+						regulator-min-microvolt = <0x19f0a0>;
+						regulator-max-microvolt = <0x1cfde0>;
+						regulator-enable-ramp-delay = <0x10e>;
+					};
+
+					ldo_vaux18 {
+						regulator-name = "vaux18";
+						regulator-min-microvolt = <0x1b7740>;
+						regulator-max-microvolt = <0x1b7740>;
+						regulator-enable-ramp-delay = <0x10e>;
+						regulator-always-on;
+					};
+
+					ldo_vmch {
+						regulator-name = "vmch";
+						regulator-min-microvolt = <0x2c4020>;
+						regulator-max-microvolt = <0x325aa0>;
+						regulator-enable-ramp-delay = <0x3c>;
+						phandle = <0x50>;
+					};
+
+					ldo_vbif28 {
+						regulator-name = "vbif28";
+						regulator-min-microvolt = <0x2ab980>;
+						regulator-max-microvolt = <0x2ab980>;
+						regulator-enable-ramp-delay = <0x10e>;
+						regulator-always-on;
+					};
+
+					ldo_vsram_proc12 {
+						phandle = <0x203>;
+						regulator-name = "vsram_proc12";
+						regulator-min-microvolt = <0x7a120>;
+						regulator-max-microvolt = <0x13bdb6>;
+						regulator-ramp-delay = <0x186a>;
+						regulator-enable-ramp-delay = <0xf0>;
+						regulator-always-on;
+					};
+
+					ldo_vcama1 {
+						regulator-name = "vcama1";
+						regulator-min-microvolt = <0x1b7740>;
+						regulator-max-microvolt = <0x2dc6c0>;
+						regulator-enable-ramp-delay = <0x145>;
+					};
+
+					ldo_vemc {
+						regulator-name = "vemc";
+						regulator-min-microvolt = <0x2c4020>;
+						regulator-max-microvolt = <0x325aa0>;
+						regulator-enable-ramp-delay = <0x3c>;
+						phandle = <0x4c>;
+					};
+
+					ldo_vio28 {
+						regulator-name = "vio28";
+						regulator-min-microvolt = <0x2ab980>;
+						regulator-max-microvolt = <0x2ab980>;
+						regulator-enable-ramp-delay = <0x10e>;
+						regulator-always-on;
+					};
+
+					ldo_va12 {
+						regulator-name = "va12";
+						regulator-min-microvolt = <0x124f80>;
+						regulator-max-microvolt = <0x124f80>;
+						regulator-enable-ramp-delay = <0x10e>;
+						regulator-always-on;
+					};
+
+					ldo_vrf18 {
+						regulator-name = "vrf18";
+						regulator-min-microvolt = <0x1b7740>;
+						regulator-max-microvolt = <0x1b7740>;
+						regulator-enable-ramp-delay = <0x78>;
+					};
+
+					ldo_vcn33 {
+						phandle = <0xa2>;
+						regulator-name = "vcn33";
+						regulator-min-microvolt = <0x325aa0>;
+						regulator-max-microvolt = <0x3567e0>;
+						regulator-enable-ramp-delay = <0x10e>;
+					};
+
+					ldo_vcama2 {
+						regulator-name = "vcama2";
+						regulator-min-microvolt = <0x1b7740>;
+						regulator-max-microvolt = <0x2dc6c0>;
+						regulator-enable-ramp-delay = <0x145>;
+					};
+
+					ldo_vmc {
+						regulator-name = "vmc";
+						regulator-min-microvolt = <0x1b7740>;
+						regulator-max-microvolt = <0x325aa0>;
+						regulator-enable-ramp-delay = <0x3c>;
+						phandle = <0x51>;
+					};
+
+					ldo_vldo28 {
+						regulator-name = "vldo28";
+						regulator-min-microvolt = <0x2ab980>;
+						regulator-max-microvolt = <0x2ab980>;
+						regulator-enable-ramp-delay = <0x10e>;
+						regulator-always-on;
+						phandle = <0x3b>;
+					};
+
+					ldo_vaud28 {
+						regulator-name = "vaud28";
+						regulator-min-microvolt = <0x2ab980>;
+						regulator-max-microvolt = <0x2ab980>;
+						regulator-enable-ramp-delay = <0x10e>;
+						regulator-always-on;
+					};
+
+					ldo_vsim2 {
+						regulator-name = "vsim2";
+						regulator-min-microvolt = <0x19f0a0>;
+						regulator-max-microvolt = <0x2f4d60>;
+						regulator-enable-ramp-delay = <0x21c>;
+					};
+				};
+
+				rtc {
+					compatible = "mediatek,mt6358-rtc";
+				};
+
+				keys {
+					compatible = "mediatek,mt6358-keys";
+					power-off-time-sec = <0x0a>;
+					mediatek,long-press-mode = <0x01>;
+
+					power {
+						linux,keycodes = <0x74>;
+						wakeup-source;
+					};
+
+					home {
+						linux,keycodes = <0x73>;
+						label = "Volume Up";
+					};
+				};
+			};
+		};
+
+		keyboard@10010000 {
+			compatible = "mediatek,mt8183-keypad", "mediatek,mt6779-keypad";
+			reg = <0x00 0x10010000 0x00 0x1000>;
+			interrupts = <0x00 0xba 0x02>;
+			clocks = <0x23>;
+			clock-names = "kpd";
+			status = "disabled";
+		};
+
+		timer@10017000 {
+			compatible = "mediatek,mt8183-timer", "mediatek,mt6765-timer";
+			reg = <0x00 0x10017000 0x00 0x1000>;
+			interrupts = <0x00 0xc8 0x04>;
+			clocks = <0x30>;
+			status = "disabled";
+		};
+
+		iommu@10205000 {
+			compatible = "mediatek,mt8183-m4u";
+			reg = <0x00 0x10205000 0x00 0x1000>;
+			interrupts = <0x00 0xa6 0x08>;
+			mediatek,larbs = <0x31 0x32 0x33 0x34 0x35 0x36 0x37>;
+			#iommu-cells = <0x01>;
+			phandle = <0x55>;
+		};
+
+		mailbox@10238000 {
+			compatible = "mediatek,mt8183-gce";
+			reg = <0x00 0x10238000 0x00 0x4000>;
+			interrupts = <0x00 0xa2 0x08>;
+			#mbox-cells = <0x02>;
+			clocks = <0x24 0x08>;
+			clock-names = "gce";
+			phandle = <0x54>;
+		};
+
+		auxadc@11001000 {
+			compatible = "mediatek,mt8183-auxadc", "mediatek,mt8173-auxadc";
+			reg = <0x00 0x11001000 0x00 0x1000>;
+			clocks = <0x24 0x23>;
+			clock-names = "main";
+			#io-channel-cells = <0x01>;
+			status = "disabled";
+			phandle = <0x3e>;
+		};
+
+		serial@11002000 {
+			compatible = "mediatek,mt8183-uart", "mediatek,mt6577-uart";
+			reg = <0x00 0x11002000 0x00 0x1000>;
+			interrupts = <0x00 0x5b 0x08>;
+			clocks = <0x23 0x24 0x14>;
+			clock-names = "baud", "bus";
+			status = "okay";
+		};
+
+		serial@11003000 {
+			compatible = "mediatek,mt8183-uart", "mediatek,mt6577-uart";
+			reg = <0x00 0x11003000 0x00 0x1000>;
+			interrupts = <0x00 0x5c 0x08>;
+			clocks = <0x23 0x24 0x15>;
+			clock-names = "baud", "bus";
+			status = "disabled";
+		};
+
+		serial@11004000 {
+			compatible = "mediatek,mt8183-uart", "mediatek,mt6577-uart";
+			reg = <0x00 0x11004000 0x00 0x1000>;
+			interrupts = <0x00 0x5d 0x08>;
+			clocks = <0x23 0x24 0x16>;
+			clock-names = "baud", "bus";
+			status = "disabled";
+		};
+
+		i2c@11005000 {
+			compatible = "mediatek,mt8183-i2c";
+			reg = <0x00 0x11005000 0x00 0x1000 0x00 0x11000600 0x00 0x80>;
+			interrupts = <0x00 0x57 0x08>;
+			clocks = <0x24 0x57 0x24 0x2a>;
+			clock-names = "main", "dma";
+			clock-div = <0x01>;
+			clock-frequency = <0xc350>;
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			status = "okay";
+			vbus-supply = <0x38>;
+
+			charger@1a {
+				compatible = "sgmicro,sgm41513", "ti,bq25601";
+				reg = <0x1a>;
+				status = "disabled";
+				monitored-battery = <0x39>;
+				ti,watchdog-timeout-ms = <0x00>;
+				ti,no-thermistor;
+				input-current-limit-microamp = <0x2dc6c0>;
+			};
+
+			silead@40 {
+				compatible = "silead,gsl1680";
+				reg = <0x40>;
+				interrupt-parent = <0x25>;
+				interrupts = <0x01 0x01>;
+				vddio-supply = <0x3a>;
+				avdd-supply = <0x3b>;
+				touchscreen-size-x = <0x4b0>;
+				touchscreen-size-y = <0x780>;
+				silead,max-fingers = <0x05>;
+				status = "disabled";
+			};
+		};
+
+		i2c@11007000 {
+			compatible = "mediatek,mt8183-i2c";
+			reg = <0x00 0x11007000 0x00 0x1000 0x00 0x11000080 0x00 0x80>;
+			interrupts = <0x00 0x51 0x08>;
+			clocks = <0x24 0x0a 0x24 0x2a>;
+			clock-names = "main", "dma";
+			clock-div = <0x05>;
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			status = "disabled";
+			mediatek,use-open-drain;
+			clock-frequency = <0x61a80>;
+			vbus-supply = <0x38>;
+			pinctrl-names = "default";
+			pinctrl-0 = <0x3d>;
+
+			silead@40 {
+				pinctrl-0 = <0x303>;
+				pinctrl-names = "default";
+				power-gpios = <0x25 0x9e 0x00>;
+				compatible = "silead,gsl1680";
+				reg = <0x40>;
+				interrupt-parent = <0x25>;
+				interrupts = <0x01 0x01>;
+				avdd-supply = <0x3b>;
+				touchscreen-size-x = <0x4b0>;
+				touchscreen-size-y = <0x780>;
+				silead,max-fingers = <0x05>;
+				status = "okay";
+			};
+		};
+
+		i2c@11008000 {
+			compatible = "mediatek,mt8183-i2c";
+			reg = <0x00 0x11008000 0x00 0x1000 0x00 0x11000100 0x00 0x80>;
+			interrupts = <0x00 0x52 0x08>;
+			clocks = <0x24 0x0b 0x24 0x2a 0x24 0x47>;
+			clock-names = "main", "dma", "arb";
+			clock-div = <0x01>;
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			status = "disabled";
+		};
+
+		i2c@11009000 {
+			compatible = "mediatek,mt8183-i2c";
+			reg = <0x00 0x11009000 0x00 0x1000 0x00 0x11000280 0x00 0x80>;
+			interrupts = <0x00 0x53 0x08>;
+			clocks = <0x24 0x0c 0x24 0x2a 0x24 0x49>;
+			clock-names = "main", "dma", "arb";
+			clock-div = <0x01>;
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			status = "disabled";
+		};
+
+		spi@1100a000 {
+			compatible = "mediatek,mt8183-spi";
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			reg = <0x00 0x1100a000 0x00 0x1000>;
+			interrupts = <0x00 0x78 0x08>;
+			clocks = <0x13 0x36 0x13 0x06 0x24 0x1b>;
+			clock-names = "parent-clk", "sel-clk", "spi-clk";
+			status = "disabled";
+		};
+
+		thermal-sensor@1100b000 {
+			#thermal-sensor-cells = <0x01>;
+			compatible = "mediatek,mt8183-thermal";
+			reg = <0x00 0x1100b000 0x00 0xc00>;
+			clocks = <0x24 0x09 0x24 0x23>;
+			clock-names = "therm", "auxadc";
+			resets = <0x24 0x00>;
+			interrupts = <0x00 0x4c 0x08>;
+			mediatek,auxadc = <0x3e>;
+			mediatek,apmixedsys = <0x3f>;
+			nvmem-cells = <0x40>;
+			nvmem-cell-names = "calibration-data";
+			phandle = <0x5c>;
+		};
+
+		svs@1100bc00 {
+			compatible = "mediatek,mt8183-svs";
+			reg = <0x00 0x1100bc00 0x00 0x400>;
+			interrupts = <0x00 0x7f 0x08>;
+			clocks = <0x24 0x09>;
+			clock-names = "main";
+			nvmem-cells = <0x41 0x40>;
+			nvmem-cell-names = "svs-calibration-data", "t-calibration-data";
+			status = "disabled";
+		};
+
+		pwm@1100e000 {
+			compatible = "mediatek,mt8183-disp-pwm";
+			reg = <0x00 0x1100e000 0x00 0x1000>;
+			interrupts = <0x00 0x80 0x08>;
+			power-domains = <0x42 0x07>;
+			#pwm-cells = <0x02>;
+			clocks = <0x13 0x15 0x24 0x35>;
+			clock-names = "main", "mm";
+			phandle = <0x5e>;
+		};
+
+		pwm@11006000 {
+			compatible = "mediatek,mt8183-pwm";
+			reg = <0x00 0x11006000 0x00 0x1000>;
+			#pwm-cells = <0x02>;
+			clocks = <0x24 0x13 0x24 0x0e 0x24 0x0f 0x24 0x10 0x24 0x11 0x24 0x12>;
+			clock-names = "top", "main", "pwm1", "pwm2", "pwm3", "pwm4";
+		};
+
+		i2c@1100f000 {
+			compatible = "mediatek,mt8183-i2c";
+			reg = <0x00 0x1100f000 0x00 0x1000 0x00 0x11000400 0x00 0x80>;
+			interrupts = <0x00 0x54 0x08>;
+			clocks = <0x24 0x0d 0x24 0x2a>;
+			clock-names = "main", "dma";
+			clock-div = <0x01>;
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			status = "okay";
+			vbus-supply = <0x38>;
+
+			it66121@4c {
+				compatible = "ite,it66121";
+				reg = <0x4c>;
+				vcn33-supply = <0xa2>;
+				vcn18-supply = <0x3a>;
+				vrf12-supply = <0x300>;
+				reset-gpios = <0x25 0x9f 0x00>;
+
+				ports {
+					#address-cells = <0x01>;
+					#size-cells = <0x00>;
+
+					port@0 {
+						reg = <0x00>;
+
+						endpoint {
+							remote-endpoint = <0x92>;
+							bus-width = <0x18>;
+							phandle = <0x94>;
+						};
+					};
+
+					port@1 {
+						reg = <0x01>;
+
+						endpoint {
+							remote-endpoint = <0x93>;
+							phandle = <0x95>;
+						};
+					};
+				};
+			};
+		};
+
+		spi@11010000 {
+			compatible = "mediatek,mt8183-spi";
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			reg = <0x00 0x11010000 0x00 0x1000>;
+			interrupts = <0x00 0x7c 0x08>;
+			clocks = <0x13 0x36 0x13 0x06 0x24 0x38>;
+			clock-names = "parent-clk", "sel-clk", "spi-clk";
+			status = "disabled";
+		};
+
+		i2c@11011000 {
+			pinctrl-0 = <0xa5>;
+			pinctrl-names = "default";
+			compatible = "mediatek,mt8183-i2c";
+			reg = <0x00 0x11011000 0x00 0x1000 0x00 0x11000480 0x00 0x80>;
+			interrupts = <0x00 0x55 0x08>;
+			clocks = <0x24 0x39 0x24 0x2a>;
+			clock-names = "main", "dma";
+			clock-div = <0x01>;
+			clock-frequency = <0x61a80>;
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			status = "disabled";
+
+			light-sensor@57 {
+				status = "okay";
+				pinctrl-0 = <0xa4>;
+				pinctrl-names = "default";
+				interrupts = <0x05 0x02>;
+				interrupt-parent = <0x25>;
+				reg = <0x57>;
+				compatible = "sensortek,stk3338";
+			};
+
+			icm42607@68 {
+				compatible = "invensense,icm42607";
+				invensense,mount-matrix = <0xffffffff 0x00 0x00 0x00 0xffffffff 0x00 0x00 0x00 0x01>;
+				reg = <0x68>;
+				vdd-supply = <0x3b>;
+				vddio-supply = <0x99>;
+				status = "okay";
+			};
+
+			mmc5603nj@30 {
+				compatible = "memsic,mmc5603";
+				reg = <0x30>;
+				status = "okay";
+			};
+		};
+
+		spi@11012000 {
+			compatible = "mediatek,mt8183-spi";
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			reg = <0x00 0x11012000 0x00 0x1000>;
+			interrupts = <0x00 0x81 0x08>;
+			clocks = <0x13 0x36 0x13 0x06 0x24 0x3b>;
+			clock-names = "parent-clk", "sel-clk", "spi-clk";
+			status = "disabled";
+		};
+
+		spi@11013000 {
+			compatible = "mediatek,mt8183-spi";
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			reg = <0x00 0x11013000 0x00 0x1000>;
+			interrupts = <0x00 0x82 0x08>;
+			clocks = <0x13 0x36 0x13 0x06 0x24 0x3c>;
+			clock-names = "parent-clk", "sel-clk", "spi-clk";
+			status = "disabled";
+		};
+
+		i2c@11014000 {
+			compatible = "mediatek,mt8183-i2c";
+			reg = <0x00 0x11014000 0x00 0x1000 0x00 0x11000180 0x00 0x80>;
+			interrupts = <0x00 0x83 0x08>;
+			clocks = <0x24 0x48 0x24 0x2a 0x24 0x47>;
+			clock-names = "main", "dma", "arb";
+			clock-div = <0x01>;
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			status = "disabled";
+		};
+
+		i2c@11015000 {
+			compatible = "mediatek,mt8183-i2c";
+			reg = <0x00 0x11015000 0x00 0x1000 0x00 0x11000300 0x00 0x80>;
+			interrupts = <0x00 0x84 0x08>;
+			clocks = <0x24 0x4a 0x24 0x2a 0x24 0x49>;
+			clock-names = "main", "dma", "arb";
+			clock-div = <0x01>;
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			status = "disabled";
+		};
+
+		i2c@11016000 {
+			compatible = "mediatek,mt8183-i2c";
+			reg = <0x00 0x11016000 0x00 0x1000 0x00 0x11000500 0x00 0x80>;
+			interrupts = <0x00 0x56 0x08>;
+			clocks = <0x24 0x44 0x24 0x2a 0x24 0x45>;
+			clock-names = "main", "dma", "arb";
+			clock-div = <0x01>;
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			status = "okay";
+			vbus-supply = <0x38>;
+
+			pmic@34 {
+				compatible = "mediatek,mt6370";
+				reg = <0x34>;
+				wakeup-source;
+				interrupts-extended = <0x25 0x0a 0x08>;
+				interrupt-controller;
+				#interrupt-cells = <0x01>;
+
+				indicator {
+					#size-cells = <0x00>;
+					#address-cells = <0x01>;
+					compatible = "mediatek,mt6370-indicator";
+
+					multi-led@0 {
+						#size-cells = <0x00>;
+						#address-cells = <0x01>;
+						function = "indicator";
+						color = <0x09>;
+						reg = <0x00>;
+
+						led@2 {
+							color = <0x03>;
+							reg = <0x02>;
+						};
+
+						led@1 {
+							color = <0x02>;
+							reg = <0x01>;
+						};
+
+						led@0 {
+							color = <0x01>;
+							reg = <0x00>;
+						};
+					};
+				};
+
+				adc {
+					compatible = "mediatek,mt6370-adc";
+					#io-channel-cells = <0x01>;
+					phandle = <0x43>;
+				};
+
+				charger {
+					compatible = "mediatek,mt6370-charger";
+					interrupts = <0x44 0x30 0x06>;
+					interrupt-names = "uvp_d_evt", "attach_i", "mivr";
+					io-channels = <0x43 0x00 0x43 0x01 0x43 0x02 0x43 0x03 0x43 0x04 0x43 0x05 0x43 0x06>;
+				};
+
+				tcpc {
+					compatible = "mediatek,mt6370-tcpc";
+					interrupts-extended = <0x25 0x29 0x08>;
+					status = "okay";
+
+					connector {
+						compatible = "usb-c-connector";
+						label = "USB-C";
+						power-role = "sink";
+						data-role = "device";
+						typec-power-opmode = "default";
+						op-sink-microwatt = <0x112a880>;
+						sink-pdos = <0x401912c 0x402d0c8>;
+					};
+				};
+
+				regulators {
+
+					dsvbst {
+						regulator-name = "mt6370-dsv-vbst";
+						regulator-min-microvolt = "", "=\t";
+						regulator-max-microvolt = <0x5e9ac0>;
+					};
+
+					dsvpos {
+						regulator-name = "mt6370-dsv-vpos";
+						regulator-min-microvolt = "", "=\t";
+						regulator-max-microvolt = <0x5b8d80>;
+					};
+
+					dsvneg {
+						regulator-name = "mt6370-dsv-vneg";
+						regulator-min-microvolt = "", "=\t";
+						regulator-max-microvolt = <0x5b8d80>;
+					};
+
+					vibldo {
+						regulator-name = "mt6370-vib-ldo";
+						regulator-min-microvolt = <0x186a00>;
+						regulator-max-microvolt = "", "=\t";
+					};
+				};
+			};
+		};
+
+		i2c@11017000 {
+			compatible = "mediatek,mt8183-i2c";
+			reg = <0x00 0x11017000 0x00 0x1000 0x00 0x11000580 0x00 0x80>;
+			interrupts = <0x00 0x85 0x08>;
+			clocks = <0x24 0x46 0x24 0x2a 0x24 0x45>;
+			clock-names = "main", "dma", "arb";
+			clock-div = <0x01>;
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			status = "disabled";
+		};
+
+		spi@11018000 {
+			compatible = "mediatek,mt8183-spi";
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			reg = <0x00 0x11018000 0x00 0x1000>;
+			interrupts = <0x00 0x86 0x08>;
+			clocks = <0x13 0x36 0x13 0x06 0x24 0x4b>;
+			clock-names = "parent-clk", "sel-clk", "spi-clk";
+			status = "disabled";
+		};
+
+		spi@11019000 {
+			compatible = "mediatek,mt8183-spi";
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			reg = <0x00 0x11019000 0x00 0x1000>;
+			interrupts = <0x00 0x87 0x08>;
+			clocks = <0x13 0x36 0x13 0x06 0x24 0x4c>;
+			clock-names = "parent-clk", "sel-clk", "spi-clk";
+			status = "disabled";
+		};
+
+		i2c@1101a000 {
+			compatible = "mediatek,mt8183-i2c";
+			reg = <0x00 0x1101a000 0x00 0x1000 0x00 0x11000680 0x00 0x80>;
+			interrupts = <0x00 0x58 0x08>;
+			clocks = <0x24 0x62 0x24 0x2a>;
+			clock-names = "main", "dma";
+			clock-div = <0x01>;
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			status = "disabled";
+		};
+
+		i2c@1101b000 {
+			compatible = "mediatek,mt8183-i2c";
+			reg = <0x00 0x1101b000 0x00 0x1000 0x00 0x11000700 0x00 0x80>;
+			interrupts = <0x00 0x59 0x08>;
+			clocks = <0x24 0x63 0x24 0x2a>;
+			clock-names = "main", "dma";
+			clock-div = <0x01>;
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+			status = "disabled";
+		};
+
+		usb0: usb@11201000 {
+			phandle = <0x306>;
+			compatible = "mediatek,mt8183-mtu3", "mediatek,mtu3";
+			reg = <0x00 0x11201000 0x00 0x2e00 0x00 0x11203e00 0x00 0x100>;
+			reg-names = "mac", "ippc";
+			interrupts = <0x00 0x48 0x08>;
+			phys = <0x44 0x03 0x45 0x04>;
+			clocks = <0x24 0x3d 0x24 0x5a>;
+			clock-names = "sys_ck", "ref_ck";
+			mediatek,syscon-wakeup = <0x46 0x420 0x65>;
+			#address-cells = <0x02>;
+			#size-cells = <0x02>;
+			ranges;
+			status = "okay";
+			dr_mode = "peripheral";
+			vusb33-supply = <0x47>;
+			maximum-speed = "high-speed";
+			mediatek,u3p-dis-msk = <0x01>;
+			wakeup-source;
+
+			usb@11200000 {
+				compatible = "mediatek,mt8183-xhci", "mediatek,mtk-xhci";
+				reg = <0x00 0x11200000 0x00 0x1000>;
+				reg-names = "mac";
+				interrupts = <0x00 0x49 0x08>;
+				clocks = <0x24 0x3d 0x24 0x5a>;
+				clock-names = "sys_ck", "ref_ck";
+				status = "okay";
+				vusb33-supply = <0x47>;
+			};
+		};
+
+		audio-controller@11220000 {
+			compatible = "mediatek,mt8183-audiosys", "syscon";
+			reg = <0x00 0x11220000 0x00 0x1000>;
+			#clock-cells = <0x01>;
+			phandle = <0x49>;
+
+			mt8183-afe-pcm {
+				compatible = "mediatek,mt8183-audio";
+				interrupts = <0x00 0xa1 0x08>;
+				resets = <0x48 0x11>;
+				reset-names = "audiosys";
+				power-domains = <0x42 0x00>;
+				clocks = <0x49 0x08 0x49 0x02 0x49 0x01 0x49 0x03 0x49 0x0d 0x49 0x07 0x49 0x06 0x49 0x04 0x49 0x05 0x49 0x0c 0x49 0x0b 0x49 0x0a 0x49 0x09 0x49 0x0e 0x49 0x00 0x24 0x2f 0x24 0x37 0x13 0x0b 0x13 0x0c 0x13 0x30 0x13 0x13 0x13 0x48 0x13 0x14 0x13 0x4c 0x13 0x1e 0x13 0x4b 0x13 0x1f 0x13 0x4f 0x13 0x74 0x13 0x75 0x13 0x76 0x13 0x77 0x13 0x78 0x13 0x79 0x13 0x7a 0x13 0x7b 0x13 0x7c 0x13 0x7d 0x13 0x7e 0x13 0x7f 0x23>;
+				clock-names = "aud_afe_clk", "aud_dac_clk", "aud_dac_predis_clk", "aud_adc_clk", "aud_adc_adda6_clk", "aud_apll22m_clk", "aud_apll24m_clk", "aud_apll1_tuner_clk", "aud_apll2_tuner_clk", "aud_i2s1_bclk_sw", "aud_i2s2_bclk_sw", "aud_i2s3_bclk_sw", "aud_i2s4_bclk_sw", "aud_tdm_clk", "aud_tml_clk", "aud_infra_clk", "mtkaif_26m_clk", "top_mux_audio", "top_mux_aud_intbus", "top_syspll_d2_d4", "top_mux_aud_1", "top_apll1_ck", "top_mux_aud_2", "top_apll2_ck", "top_mux_aud_eng1", "top_apll1_d8", "top_mux_aud_eng2", "top_apll2_d8", "top_i2s0_m_sel", "top_i2s1_m_sel", "top_i2s2_m_sel", "top_i2s3_m_sel", "top_i2s4_m_sel", "top_i2s5_m_sel", "top_apll12_div0", "top_apll12_div1", "top_apll12_div2", "top_apll12_div3", "top_apll12_div4", "top_apll12_divb", "top_clk26m_clk";
+			};
+		};
+
+		mmc@11230000 {
+			compatible = "mediatek,mt8183-mmc";
+			reg = <0x00 0x11230000 0x00 0x1000 0x00 0x11f50000 0x00 0x1000>;
+			interrupts = <0x00 0x4d 0x08>;
+			clocks = <0x13 0x08 0x24 0x1c 0x24 0x1f>;
+			clock-names = "source", "hclk", "source_cg";
+			status = "okay";
+			pinctrl-names = "default", "state_uhs";
+			pinctrl-0 = <0x4a>;
+			pinctrl-1 = <0x4b>;
+			bus-width = <0x08>;
+			max-frequency = <0xbebc200>;
+			cap-mmc-highspeed;
+			mmc-ddr-1_8v;
+			mmc-hs200-1_8v;
+			mmc-hs400-1_8v;
+			cap-mmc-hw-reset;
+			no-sdio;
+			no-sd;
+			hs400-ds-delay = <0x12814>;
+			vmmc-supply = <0x4c>;
+			vqmmc-supply = <0x4d>;
+			assigned-clocks = <0x13 0x08>;
+			assigned-clock-parents = <0x13 0x55>;
+			non-removable;
+		};
+
+		mmc@11240000 {
+			compatible = "mediatek,mt8183-mmc";
+			reg = <0x00 0x11240000 0x00 0x1000 0x00 0x11e10000 0x00 0x1000>;
+			interrupts = <0x00 0x4e 0x08>;
+			clocks = <0x13 0x09 0x24 0x1d 0x24 0x28>;
+			clock-names = "source", "hclk", "source_cg";
+			status = "okay";
+			pinctrl-names = "default", "state_uhs";
+			pinctrl-0 = <0x4e>;
+			pinctrl-1 = <0x4f>;
+			bus-width = <0x04>;
+			max-frequency = <0xbebc200>;
+			cap-sd-highspeed;
+			sd-uhs-sdr12;
+			sd-uhs-sdr25;
+			sd-uhs-sdr50;
+			sd-uhs-sdr104;
+			sd-uhs-ddr50;
+			vmmc-supply = <0x50>;
+			vqmmc-supply = <0x51>;
+			assigned-clocks = <0x13 0x09>;
+			assigned-clock-parents = <0x13 0x56>;
+			cd-debounce-delay-ms = <0x00>;
+			cd-gpios = <0x25 0x03 0x00>;
+		};
+
+		dsi-phy@11e50000 {
+			compatible = "mediatek,mt8183-mipi-tx";
+			reg = <0x00 0x11e50000 0x00 0x1000>;
+			clocks = <0x3f 0x14>;
+			#clock-cells = <0x00>;
+			#phy-cells = <0x00>;
+			clock-output-names = "mipi_tx0_pll";
+			nvmem-cells = <0x52>;
+			nvmem-cell-names = "calibration-data";
+			phandle = <0x56>;
+		};
+
+		efuse@11f10000 {
+			compatible = "mediatek,mt8183-efuse", "mediatek,efuse";
+			reg = <0x00 0x11f10000 0x00 0x1000>;
+			#address-cells = <0x01>;
+			#size-cells = <0x01>;
+
+			socinfo-data1@4c {
+				reg = <0x4c 0x04>;
+			};
+
+			socinfo-data2@60 {
+				reg = <0x60 0x04>;
+			};
+
+			calib@180 {
+				reg = <0x180 0x0c>;
+				phandle = <0x40>;
+			};
+
+			calib@190 {
+				reg = <0x190 0x0c>;
+				phandle = <0x52>;
+			};
+
+			calib@580 {
+				reg = <0x580 0x64>;
+				phandle = <0x41>;
+			};
+		};
+
+		t-phy@11f40000 {
+			compatible = "mediatek,mt8183-tphy", "mediatek,generic-tphy-v2";
+			#address-cells = <0x01>;
+			#size-cells = <0x01>;
+			ranges = <0x00 0x00 0x11f40000 0x1000>;
+			status = "okay";
+
+			usb-phy@0 {
+				reg = <0x00 0x700>;
+				clocks = <0x23>;
+				clock-names = "ref";
+				#phy-cells = <0x01>;
+				mediatek,discth = <0x0f>;
+				status = "okay";
+				mediatek,pre-emphasis = <0x03>;
+				mediatek,force-device-mode;
+				phandle = <0x44>;
+			};
+
+			usb-phy@700 {
+				reg = <0x700 0x900>;
+				clocks = <0x23>;
+				clock-names = "ref";
+				#phy-cells = <0x01>;
+				status = "okay";
+				phandle = <0x45>;
+			};
+		};
+
+		syscon@13000000 {
+			compatible = "mediatek,mt8183-mfgcfg", "syscon";
+			reg = <0x00 0x13000000 0x00 0x1000>;
+			#clock-cells = <0x01>;
+			power-domains = <0x42 0x02>;
+			phandle = <0x53>;
+		};
+
+		gpu@13040000 {
+			compatible = "mediatek,mt8183b-mali", "arm,mali-bifrost";
+			reg = <0x00 0x13040000 0x00 0x4000>;
+			interrupts = <0x00 0x118 0x08 0x00 0x117 0x08 0x00 0x116 0x08>;
+			interrupt-names = "job", "mmu", "gpu";
+			clocks = <0x53 0x00>;
+			power-domains = <0x42 0x04 0x42 0x05 0x42 0x06>;
+			power-domain-names = "core0", "core1", "core2";
+			mali-supply = <0x27>;
+			operating-points-v2 = <0x302>;
+			status = "okay";
+		};
+
+		syscon@14000000 {
+			compatible = "mediatek,mt8183-mmsys", "syscon";
+			reg = <0x00 0x14000000 0x00 0x1000>;
+			#clock-cells = <0x01>;
+			#reset-cells = <0x01>;
+			mboxes = <0x54 0x00 0x01 0x54 0x01 0x01>;
+			mediatek,gce-client-reg = <0x54 0x01 0x00 0x1000>;
+			phandle = <0x28>;
+		};
+
+		dma-controller0@14001000 {
+			compatible = "mediatek,mt8183-mdp3-rdma";
+			reg = <0x00 0x14001000 0x00 0x1000>;
+			mediatek,gce-client-reg = <0x54 0x01 0x1000 0x1000>;
+			mediatek,gce-events = <0x02 0x1c>;
+			power-domains = <0x42 0x07>;
+			clocks = <0x28 0x0c 0x28 0x0f>;
+			iommus = <0x55 0x06>;
+			mboxes = <0x54 0x14 0x00 0x00 0x54 0x15 0x00 0x00>;
+			#dma-cells = <0x01>;
+		};
+
+		mdp3-rsz0@14003000 {
+			compatible = "mediatek,mt8183-mdp3-rsz";
+			reg = <0x00 0x14003000 0x00 0x1000>;
+			mediatek,gce-client-reg = <0x54 0x01 0x3000 0x1000>;
+			mediatek,gce-events = <0x04 0x1e>;
+			clocks = <0x28 0x0e>;
+		};
+
+		mdp3-rsz1@14004000 {
+			compatible = "mediatek,mt8183-mdp3-rsz";
+			reg = <0x00 0x14004000 0x00 0x1000>;
+			mediatek,gce-client-reg = <0x54 0x01 0x4000 0x1000>;
+			mediatek,gce-events = <0x05 0x1f>;
+			clocks = <0x28 0x0f>;
+		};
+
+		dma-controller@14005000 {
+			compatible = "mediatek,mt8183-mdp3-wrot";
+			reg = <0x00 0x14005000 0x00 0x1000>;
+			mediatek,gce-client-reg = <0x54 0x01 0x5000 0x1000>;
+			mediatek,gce-events = <0x07 0x21>;
+			power-domains = <0x42 0x07>;
+			clocks = <0x28 0x11>;
+			iommus = <0x55 0x07>;
+			#dma-cells = <0x01>;
+		};
+
+		mdp3-wdma@14006000 {
+			compatible = "mediatek,mt8183-mdp3-wdma";
+			reg = <0x00 0x14006000 0x00 0x1000>;
+			mediatek,gce-client-reg = <0x54 0x01 0x6000 0x1000>;
+			mediatek,gce-events = <0x08 0x22>;
+			power-domains = <0x42 0x07>;
+			clocks = <0x28 0x29>;
+			iommus = <0x55 0x08>;
+		};
+
+		ovl@14008000 {
+			compatible = "mediatek,mt8183-disp-ovl";
+			reg = <0x00 0x14008000 0x00 0x1000>;
+			interrupts = <0x00 0xe1 0x08>;
+			power-domains = <0x42 0x07>;
+			clocks = <0x28 0x13>;
+			iommus = <0x55 0x00>;
+			mediatek,gce-client-reg = <0x54 0x01 0x8000 0x1000>;
+		};
+
+		ovl@14009000 {
+			compatible = "mediatek,mt8183-disp-ovl-2l";
+			reg = <0x00 0x14009000 0x00 0x1000>;
+			interrupts = <0x00 0xe2 0x08>;
+			power-domains = <0x42 0x07>;
+			clocks = <0x28 0x14>;
+			iommus = <0x55 0x01>;
+			mediatek,gce-client-reg = <0x54 0x01 0x9000 0x1000>;
+		};
+
+		ovl@1400a000 {
+			compatible = "mediatek,mt8183-disp-ovl-2l";
+			reg = <0x00 0x1400a000 0x00 0x1000>;
+			interrupts = <0x00 0xe3 0x08>;
+			power-domains = <0x42 0x07>;
+			clocks = <0x28 0x15>;
+			iommus = <0x55 0x02>;
+			mediatek,gce-client-reg = <0x54 0x01 0xa000 0x1000>;
+		};
+
+		rdma@1400b000 {
+			compatible = "mediatek,mt8183-disp-rdma";
+			reg = <0x00 0x1400b000 0x00 0x1000>;
+			interrupts = <0x00 0xe4 0x08>;
+			power-domains = <0x42 0x07>;
+			clocks = <0x28 0x16>;
+			iommus = <0x55 0x03>;
+			mediatek,rdma-fifo-size = <0x1400>;
+			mediatek,gce-client-reg = <0x54 0x01 0xb000 0x1000>;
+		};
+
+		rdma@1400c000 {
+			compatible = "mediatek,mt8183-disp-rdma";
+			reg = <0x00 0x1400c000 0x00 0x1000>;
+			interrupts = <0x00 0xe5 0x08>;
+			power-domains = <0x42 0x07>;
+			clocks = <0x28 0x17>;
+			iommus = <0x55 0x04>;
+			mediatek,rdma-fifo-size = <0x800>;
+			mediatek,gce-client-reg = <0x54 0x01 0xc000 0x1000>;
+		};
+
+		color@1400e000 {
+			compatible = "mediatek,mt8183-disp-color", "mediatek,mt8173-disp-color";
+			reg = <0x00 0x1400e000 0x00 0x1000>;
+			interrupts = <0x00 0xe7 0x08>;
+			power-domains = <0x42 0x07>;
+			clocks = <0x28 0x19>;
+			mediatek,gce-client-reg = <0x54 0x01 0xe000 0x1000>;
+		};
+
+		ccorr@1400f000 {
+			compatible = "mediatek,mt8183-disp-ccorr";
+			reg = <0x00 0x1400f000 0x00 0x1000>;
+			interrupts = <0x00 0xe8 0x08>;
+			power-domains = <0x42 0x07>;
+			clocks = <0x28 0x1a>;
+			mediatek,gce-client-reg = <0x54 0x01 0xf000 0x1000>;
+		};
+
+		aal@14010000 {
+			compatible = "mediatek,mt8183-disp-aal";
+			reg = <0x00 0x14010000 0x00 0x1000>;
+			interrupts = <0x00 0xe9 0x08>;
+			power-domains = <0x42 0x07>;
+			clocks = <0x28 0x1b>;
+			mediatek,gce-client-reg = <0x54 0x02 0x00 0x1000>;
+		};
+
+		gamma@14011000 {
+			compatible = "mediatek,mt8183-disp-gamma";
+			reg = <0x00 0x14011000 0x00 0x1000>;
+			interrupts = <0x00 0xea 0x08>;
+			power-domains = <0x42 0x07>;
+			clocks = <0x28 0x1c>;
+			mediatek,gce-client-reg = <0x54 0x02 0x1000 0x1000>;
+		};
+
+		dither@14012000 {
+			compatible = "mediatek,mt8183-disp-dither";
+			reg = <0x00 0x14012000 0x00 0x1000>;
+			interrupts = <0x00 0xeb 0x08>;
+			power-domains = <0x42 0x07>;
+			clocks = <0x28 0x1d>;
+			mediatek,gce-client-reg = <0x54 0x02 0x2000 0x1000>;
+		};
+
+		dsi@14014000 {
+			compatible = "mediatek,mt8183-dsi";
+			reg = <0x00 0x14014000 0x00 0x1000>;
+			interrupts = <0x00 0xec 0x08>;
+			power-domains = <0x42 0x07>;
+			clocks = <0x28 0x1f 0x28 0x20 0x56>;
+			clock-names = "engine", "digital", "hs";
+			resets = <0x28 0x19>;
+			phys = <0x56>;
+			phy-names = "dphy";
+			status = "okay";
+			#address-cells = <0x01>;
+			#size-cells = <0x00>;
+
+			port {
+
+				endpoint {
+					remote-endpoint = <0x57>;
+					phandle = <0x59>;
+				};
+			};
+
+			panel@0 {
+				compatible = "boe,himax8279d8p";
+				reg = <0x00>;
+				backlight = <0x58>;
+				enable-gpios = <0x25 0x2d 0x00>;
+				pp18-gpios = <0x25 0x2c 0x00>;
+				pp33-gpios = <0x25 0x45 0x00>;
+
+				port {
+
+					endpoint {
+						remote-endpoint = <0x59>;
+						phandle = <0x57>;
+					};
+				};
+			};
+		};
+
+		dpi@14015000 {
+			compatible = "mediatek,mt8183-dpi";
+			reg = <0x00 0x14015000 0x00 0x1000>;
+			interrupts = <0x00 0xed 0x08>;
+			power-domains = <0x42 0x07>;
+			clocks = <0x28 0x22 0x28 0x21 0x3f 0x08>;
+			clock-names = "pixel", "engine", "pll";
+			status = "okay";
+
+			port {
+
+				endpoint {
+					remote-endpoint = <0x94>;
+					phandle = <0x92>;
+				};
+			};
+		};
+
+		mutex@14016000 {
+			compatible = "mediatek,mt8183-disp-mutex";
+			reg = <0x00 0x14016000 0x00 0x1000>;
+			interrupts = <0x00 0xd9 0x08>;
+			power-domains = <0x42 0x07>;
+			mediatek,gce-events = <0x82 0x83>;
+			mediatek,gce-client-reg = <0x54 0x02 0x6000 0x1000>;
+		};
+
+		larb@14017000 {
+			compatible = "mediatek,mt8183-smi-larb";
+			reg = <0x00 0x14017000 0x00 0x1000>;
+			mediatek,smi = <0x29>;
+			clocks = <0x28 0x01 0x28 0x01>;
+			power-domains = <0x42 0x07>;
+			clock-names = "apb", "smi";
+			phandle = <0x31>;
+		};
+
+		smi@14019000 {
+			compatible = "mediatek,mt8183-smi-common";
+			reg = <0x00 0x14019000 0x00 0x1000>;
+			clocks = <0x28 0x00 0x28 0x00 0x28 0x03 0x28 0x04>;
+			clock-names = "apb", "smi", "gals0", "gals1";
+			power-domains = <0x42 0x07>;
+			phandle = <0x29>;
+		};
+
+		mdp3-ccorr@1401c000 {
+			compatible = "mediatek,mt8183-mdp3-ccorr";
+			reg = <0x00 0x1401c000 0x00 0x1000>;
+			mediatek,gce-client-reg = <0x54 0x02 0xc000 0x1000>;
+			mediatek,gce-events = <0x18 0x31>;
+			clocks = <0x28 0x2b>;
+		};
+
+		syscon@15020000 {
+			compatible = "mediatek,mt8183-imgsys", "syscon";
+			reg = <0x00 0x15020000 0x00 0x1000>;
+			#clock-cells = <0x01>;
+			phandle = <0x2b>;
+		};
+
+		larb@15021000 {
+			compatible = "mediatek,mt8183-smi-larb";
+			reg = <0x00 0x15021000 0x00 0x1000>;
+			mediatek,smi = <0x29>;
+			clocks = <0x2b 0x09 0x2b 0x09 0x28 0x07>;
+			clock-names = "apb", "smi", "gals";
+			power-domains = <0x42 0x09>;
+			phandle = <0x36>;
+		};
+
+		larb@1502f000 {
+			compatible = "mediatek,mt8183-smi-larb";
+			reg = <0x00 0x1502f000 0x00 0x1000>;
+			mediatek,smi = <0x29>;
+			clocks = <0x2b 0x08 0x2b 0x08 0x28 0x09>;
+			clock-names = "apb", "smi", "gals";
+			power-domains = <0x42 0x09>;
+			phandle = <0x33>;
+		};
+
+		syscon@16000000 {
+			compatible = "mediatek,mt8183-vdecsys", "syscon";
+			reg = <0x00 0x16000000 0x00 0x1000>;
+			#clock-cells = <0x01>;
+			phandle = <0x5a>;
+		};
+
+		larb@16010000 {
+			compatible = "mediatek,mt8183-smi-larb";
+			reg = <0x00 0x16010000 0x00 0x1000>;
+			mediatek,smi = <0x29>;
+			clocks = <0x5a 0x00 0x5a 0x01>;
+			clock-names = "apb", "smi";
+			power-domains = <0x42 0x0a>;
+			phandle = <0x32>;
+		};
+
+		syscon@17000000 {
+			compatible = "mediatek,mt8183-vencsys", "syscon";
+			reg = <0x00 0x17000000 0x00 0x1000>;
+			#clock-cells = <0x01>;
+			phandle = <0x5b>;
+		};
+
+		larb@17010000 {
+			compatible = "mediatek,mt8183-smi-larb";
+			reg = <0x00 0x17010000 0x00 0x1000>;
+			mediatek,smi = <0x29>;
+			clocks = <0x5b 0x00 0x5b 0x00>;
+			clock-names = "apb", "smi";
+			power-domains = <0x42 0x0b>;
+			phandle = <0x35>;
+		};
+
+		jpeg-encoder@17030000 {
+			compatible = "mediatek,mt8183-jpgenc", "mediatek,mtk-jpgenc";
+			reg = <0x00 0x17030000 0x00 0x1000>;
+			interrupts = <0x00 0xf9 0x08>;
+			iommus = <0x55 0x85 0x55 0x86>;
+			power-domains = <0x42 0x0b>;
+			clocks = <0x5b 0x02>;
+			clock-names = "jpgenc";
+		};
+
+		syscon@19000000 {
+			compatible = "mediatek,mt8183-ipu_conn", "syscon";
+			reg = <0x00 0x19000000 0x00 0x1000>;
+			#clock-cells = <0x01>;
+			phandle = <0x2c>;
+		};
+
+		syscon@19010000 {
+			compatible = "mediatek,mt8183-ipu_adl", "syscon";
+			reg = <0x00 0x19010000 0x00 0x1000>;
+			#clock-cells = <0x01>;
+		};
+
+		syscon@19180000 {
+			compatible = "mediatek,mt8183-ipu_core0", "syscon";
+			reg = <0x00 0x19180000 0x00 0x1000>;
+			#clock-cells = <0x01>;
+		};
+
+		syscon@19280000 {
+			compatible = "mediatek,mt8183-ipu_core1", "syscon";
+			reg = <0x00 0x19280000 0x00 0x1000>;
+			#clock-cells = <0x01>;
+		};
+
+		syscon@1a000000 {
+			compatible = "mediatek,mt8183-camsys", "syscon";
+			reg = <0x00 0x1a000000 0x00 0x1000>;
+			#clock-cells = <0x01>;
+			phandle = <0x2a>;
+		};
+
+		larb@1a001000 {
+			compatible = "mediatek,mt8183-smi-larb";
+			reg = <0x00 0x1a001000 0x00 0x1000>;
+			mediatek,smi = <0x29>;
+			clocks = <0x2a 0x00 0x2a 0x00 0x28 0x08>;
+			clock-names = "apb", "smi", "gals";
+			power-domains = <0x42 0x08>;
+			phandle = <0x37>;
+		};
+
+		larb@1a002000 {
+			compatible = "mediatek,mt8183-smi-larb";
+			reg = <0x00 0x1a002000 0x00 0x1000>;
+			mediatek,smi = <0x29>;
+			clocks = <0x2a 0x09 0x2a 0x09 0x28 0x06>;
+			clock-names = "apb", "smi", "gals";
+			power-domains = <0x42 0x08>;
+			phandle = <0x34>;
+		};
+	};
+
+	thermal-zones {
+
+		cpu-thermal {
+			polling-delay-passive = <0x64>;
+			polling-delay = <0x1f4>;
+			thermal-sensors = <0x5c 0x00>;
+			sustainable-power = <0x1388>;
+
+			trips {
+
+				trip-point0 {
+					temperature = <0x109a0>;
+					hysteresis = <0x7d0>;
+					type = "passive";
+				};
+
+				trip-point1 {
+					temperature = <0x13880>;
+					hysteresis = <0x7d0>;
+					type = "passive";
+					phandle = <0x5d>;
+				};
+
+				cpu-crit {
+					temperature = <0x1c138>;
+					hysteresis = <0x7d0>;
+					type = "critical";
+				};
+			};
+
+			cooling-maps {
+
+				map0 {
+					trip = <0x5d>;
+					cooling-device = <0x15 0xffffffff 0xffffffff 0x16 0xffffffff 0xffffffff 0x17 0xffffffff 0xffffffff 0x18 0xffffffff 0xffffffff>;
+					contribution = <0xc00>;
+				};
+
+				map1 {
+					trip = <0x5d>;
+					cooling-device = <0x19 0xffffffff 0xffffffff 0x1a 0xffffffff 0xffffffff 0x1b 0xffffffff 0xffffffff 0x1c 0xffffffff 0xffffffff>;
+					contribution = <0x400>;
+				};
+			};
+		};
+
+		soc-thermal {
+			polling-delay = <0x3e8>;
+			polling-delay-passive = <0xfa>;
+			thermal-sensors = <0x5c 0x01>;
+			sustainable-power = <0x1388>;
+
+			trips {
+
+				trip-alert {
+					temperature = <0x14c08>;
+					hysteresis = <0x7d0>;
+					type = "passive";
+				};
+
+				trip-crit {
+					temperature = <0x186a0>;
+					hysteresis = <0x7d0>;
+					type = "critical";
+				};
+			};
+		};
+
+		gpu-thermal {
+			polling-delay = <0x3e8>;
+			polling-delay-passive = <0xfa>;
+			thermal-sensors = <0x5c 0x02>;
+			sustainable-power = <0x1388>;
+
+			trips {
+
+				trip-alert {
+					temperature = <0x14c08>;
+					hysteresis = <0x7d0>;
+					type = "passive";
+				};
+
+				trip-crit {
+					temperature = <0x186a0>;
+					hysteresis = <0x7d0>;
+					type = "critical";
+				};
+			};
+		};
+
+		md1-thermal {
+			polling-delay = <0x3e8>;
+			polling-delay-passive = <0xfa>;
+			thermal-sensors = <0x5c 0x03>;
+			sustainable-power = <0x1388>;
+
+			trips {
+
+				trip-alert {
+					temperature = <0x14c08>;
+					hysteresis = <0x7d0>;
+					type = "passive";
+				};
+
+				trip-crit {
+					temperature = <0x186a0>;
+					hysteresis = <0x7d0>;
+					type = "critical";
+				};
+			};
+		};
+
+		cpu-little-thermal {
+			polling-delay = <0x3e8>;
+			polling-delay-passive = <0xfa>;
+			thermal-sensors = <0x5c 0x04>;
+			sustainable-power = <0x1388>;
+
+			trips {
+
+				trip-alert {
+					temperature = <0x14c08>;
+					hysteresis = <0x7d0>;
+					type = "passive";
+				};
+
+				trip-crit {
+					temperature = <0x186a0>;
+					hysteresis = <0x7d0>;
+					type = "critical";
+				};
+			};
+		};
+
+		cpu-big-thermal {
+			polling-delay = <0x3e8>;
+			polling-delay-passive = <0xfa>;
+			thermal-sensors = <0x5c 0x05>;
+			sustainable-power = <0x1388>;
+
+			trips {
+
+				trip-alert {
+					temperature = <0x14c08>;
+					hysteresis = <0x7d0>;
+					type = "passive";
+				};
+
+				trip-crit {
+					temperature = <0x186a0>;
+					hysteresis = <0x7d0>;
+					type = "critical";
+				};
+			};
+		};
+
+		tsabb-thermal {
+			polling-delay = <0x3e8>;
+			polling-delay-passive = <0xfa>;
+			thermal-sensors = <0x5c 0x06>;
+			sustainable-power = <0x1388>;
+
+			trips {
+
+				trip-alert {
+					temperature = <0x14c08>;
+					hysteresis = <0x7d0>;
+					type = "passive";
+				};
+
+				trip-crit {
+					temperature = <0x186a0>;
+					hysteresis = <0x7d0>;
+					type = "critical";
+				};
+			};
+		};
+	};
+
+	reserved-memory {
+		#address-cells = <0x02>;
+		#size-cells = <0x02>;
+		ranges;
+
+		consys-reserve-memory {
+			phandle = <0xa3>;
+			alloc-ranges = <0x00 0x40000000 0x00 0x80000000>;
+			alignment = <0x00 0x200000>;
+			size = <0x00 0x200000>;
+			no-map = <0x00>;
+			compatible = "mediatek,consys-reserve-memory";
+		};
+
+	};
+
+	chosen: chosen {
+		bootargs = "console=tty0 maxcpus=8 loglevel=7 regulator_ignore_unused pstore.backend=ramoops panic=10";
+		phandle = <0x66>;
+	};
+
+	emi@10219000 {
+		compatible = "mediatek,emi";
+		reg = <0x00 0x10219000 0x00 0x1000 0x00 0x10226000 0x00 0x1000 0x00 0x1022d000 0x00 0x1000 0x00 0x10235000 0x00 0x1000>;
+		interrupts = <0x00 0x93 0x08 0x00 0x94 0x04 0x00 0x9b 0x04>;
+	};
+
+	dramc@1022a000 {
+		compatible = "mediatek,dramc";
+		reg = <0x00 0x1022a000 0x00 0x2000 0x00 0x10232000 0x00 0x2000 0x00 0x1022c000 0x00 0x1000 0x00 0x10234000 0x00 0x1000 0x00 0x10228000 0x00 0x2000 0x00 0x10230000 0x00 0x2000 0x00 0x1022e000 0x00 0x1000 0x00 0x10236000 0x00 0x1000>;
+	};
+
+	memory@40000000 {
+		device_type = "memory";
+		reg = <0x00 0x40000000 0x01 0x00>;
+	};
+
+	battery {
+		compatible = "simple-battery";
+		device-chemistry = "lithium-ion";
+		voltage-min-design-microvolt = <0x325aa0>;
+		voltage-max-design-microvolt = <0x426030>;
+		energy-full-design-microwatt-hours = <0x1aff9f0>;
+		charge-full-design-microamp-hours = <0x71ad90>;
+		phandle = <0x39>;
+	};
+
+	gpio-keys {
+		compatible = "gpio-keys";
+
+		key-volume-down {
+			gpios = <0x25 0x5d 0x01>;
+			label = "Volume Down";
+			linux,code = <0x72>;
+			debounce-interval = <0x64>;
+		};
+
+		hall {
+			gpios = <0x25 0x02 0x01>;
+			label = "Hall sensor";
+			linux,input-type = <0x05>;
+			linux,code = <0x00>;
+			debounce-interval = <0x32>;
+			wakeup-source;
+		};
+	};
+
+	regulator-i2c-vbus {
+		compatible = "regulator-fixed";
+		regulator-name = "i2c-vbus";
+		regulator-min-microvolt = <0x1b7740>;
+		regulator-max-microvolt = <0x1b7740>;
+		regulator-boot-on;
+		phandle = <0x38>;
+	};
+
+	regulator-vsys {
+		compatible = "regulator-fixed";
+		regulator-name = "vsys";
+		regulator-always-on;
+		regulator-boot-on;
+		phandle = <0x2d>;
+	};
+
+	odm: odm {
+		phandle = <0x5f>;
+
+		lcm {
+			compatible = "elink,lcm";
+			avdd-gpios = <0x25 0x45 0x00>;
+			rst-gpios = <0x25 0x2d 0x00>;
+			stby-gpios = <0x25 0x2c 0x00>;
+			bl-gpios = <0x25 0x35 0x00>;
+			ts-rst-gpios = <0x25 0x9e 0x00>;
+			status = "disabled";
+		};
+
+		lcd-backlight {
+			compatible = "mediatek,lcd-backlight";
+			led_mode = <0x05>;
+			data = <0x01>;
+			pwm_config = <0x04 0x00 0x00 0x00 0x00>;
+			status = "disabled";
+		};
+	};
+
+	i2c0-clock {
+		compatible = "fixed-factor-clock";
+		#clock-cells = <0x00>;
+		clocks = <0x24 0x0a>;
+		clock-div = <0x05>;
+		clock-mult = <0x01>;
+		phandle = <0x3c>;
+	};
+
+	backlight {
+		compatible = "pwm-backlight";
+		pwms = <0x5e 0x00 0x7a120>;
+		enable-gpios = <0x25 0x35 0x00>;
+		brightness-levels = <0x00 0x3ff>;
+		num-interpolated-steps = <0x3ff>;
+		default-brightness-level = <0x240>;
+		status = "okay";
+		phandle = <0x58>;
+	};
+
+	i2c-gpio-sensors {
+		compatible = "i2c-gpio";
+		#address-cells = <0x01>;
+		#size-cells = <0x00>;
+		sda-gpios = <0x25 0x51 0x06>;
+		scl-gpios = <0x25 0x54 0x06>;
+		i2c-gpio,delay-us = <0x05>;
+		status = "okay";
+
+		light-sensor@57 {
+			status = "okay";
+			pinctrl-0 = <0xa4>;
+			pinctrl-names = "default";
+			interrupts = <0x05 0x02>;
+			interrupt-parent = <0x25>;
+			reg = <0x57>;
+			compatible = "sensortek,stk3338";
+		};
+
+		icm42607@68 {
+			compatible = "invensense,icm42607";
+			invensense,mount-matrix = <0xffffffff 0x00 0x00 0x00 0xffffffff 0x00 0x00 0x00 0x01>;
+			reg = <0x68>;
+			vdd-supply = <0x3b>;
+			vddio-supply = <0x99>;
+			status = "okay";
+		};
+
+		mmc5603nj@30 {
+			compatible = "memsic,mmc5603";
+			reg = <0x30>;
+			status = "okay";
+		};
+	};
+
+	i2c-gpio {
+		pinctrl-0 = <0x304>;
+		pinctrl-names = "default";
+		compatible = "i2c-gpio";
+		#address-cells = <0x01>;
+		#size-cells = <0x00>;
+		sda-gpios = <0x25 0x52 0x06>;
+		scl-gpios = <0x25 0x53 0x06>;
+		i2c-gpio,delay-us = <0x01>;
+		status = "okay";
+
+		silead@40 {
+			power-gpios = <0x25 0x9e 0x00>;
+			pinctrl-0 = <0x303>;
+			pinctrl-names = "default";
+			compatible = "silead,gsl1680";
+			reg = <0x40>;
+			interrupt-parent = <0x25>;
+			interrupts = <0x01 0x01>;
+			vddio-supply = <0x3a>;
+			avdd-supply = <0x3b>;
+			touchscreen-size-x = <0x780>;
+			touchscreen-size-y = <0x4b0>;
+			silead,max-fingers = <0x05>;
+			status = "okay";
+		};
+	};
+
+	gpio: gpio@10005000 {
+		reg = <0x00 0x10005000 0x00 0x1000>;
+		phandle = <0x82>;
+	};
+
+	hdmi-connector {
+		compatible = "hdmi-connector";
+		type = "a";
+
+		port {
+
+			endpoint {
+				remote-endpoint = <0x95>;
+				phandle = <0x93>;
+			};
+		};
+	};
+
+	mtk-lk-sink {
+		lk-phandle-anchors = <0x5f 0x60 0x61 0x62 0x63 0x64 0x65 0x66 0x67 0x68 0x69 0x6a 0x6b 0x6c 0x6d 0x6e 0x6f 0x70 0x71 0x72 0x73 0x74 0x75 0x76 0x77 0x78 0x79 0x7a 0x7b 0x7c 0x7d 0x7e 0x7f 0x80 0x81 0x82 0x83 0x84 0x85 0x86 0x87 0x88 0x89 0x8a 0x8b 0x8c 0x8d 0x8e 0x8f 0x90 0x91>;
+
+		pio: pio {
+			phandle = <0x60>;
+		};
+
+		accdet: accdet {
+			phandle = <0x61>;
+		};
+
+		apuart0: apuart0 {
+			phandle = <0x62>;
+		};
+
+		audgpio: audgpio {
+			phandle = <0x63>;
+		};
+
+		lk_charger: lk-charger {
+			phandle = <0x64>;
+		};
+
+		charger: charger {
+			phandle = <0x65>;
+		};
+
+		consys: consys {
+			phandle = <0x67>;
+		};
+
+		i2c0: i2c0 {
+			id = <0x00>;
+			phandle = <0x68>;
+		};
+
+		i2c1: i2c1 {
+			id = <0x01>;
+			phandle = <0x69>;
+		};
+
+		i2c3: i2c3 {
+			id = <0x03>;
+			phandle = <0x6a>;
+		};
+
+		i2c4: i2c4 {
+			id = <0x04>;
+			phandle = <0x6b>;
+		};
+
+		i2c6: i2c6 {
+			id = <0x06>;
+			phandle = <0x6c>;
+		};
+
+		irtx_pwm: irtx-pwm {
+			phandle = <0x6d>;
+		};
+
+		kd_camera_hw1: kd-camera-hw1 {
+			phandle = <0x6e>;
+		};
+
+		mt6370_pmu: mt6370-pmu {
+			phandle = <0x6f>;
+		};
+
+		mt6370_typec: mt6370-typec {
+			phandle = <0x70>;
+		};
+
+		otg_iddig: otg-iddig {
+			phandle = <0x71>;
+		};
+
+		reserved_memory: reserved-memory {
+			phandle = <0x72>;
+		};
+
+		scp: scp {
+			compatible = "mediatek,scp";
+			status = "disabled";
+			phandle = <0x73>;
+		};
+
+		touch: touch {
+			phandle = <0x74>;
+		};
+
+		msdc1: msdc1 {
+			phandle = <0x75>;
+		};
+
+		spi0: spi0 {
+			phandle = <0x76>;
+		};
+
+		auxadc: auxadc {
+			phandle = <0x77>;
+		};
+
+		md_auxadc: md-auxadc {
+			phandle = <0x78>;
+		};
+
+		pmic_clock_buffer_ctrl: pmic-clock-buffer-ctrl {
+			mediatek,clkbuf-config = <0x02 0x01 0x01 0x02 0x00 0x00 0x01>;
+			mediatek,clkbuf-driving-current = <0xffffffff 0xffffffff 0xffffffff 0xffffffff 0xffffffff 0xffffffff 0xffffffff>;
+			mediatek,clkbuf-quantity = <0x07>;
+			compatible = "mediatek,pmic_clock_buffer";
+			phandle = <0x79>;
+		};
+
+		i2c2: i2c2 {
+			id = <0x02>;
+			phandle = <0x7a>;
+		};
+
+		i2c5: i2c5 {
+			id = <0x05>;
+			phandle = <0x7b>;
+		};
+
+		i2c7: i2c7 {
+			id = <0x07>;
+			phandle = <0x7c>;
+		};
+
+		i2c8: i2c8 {
+			id = <0x08>;
+			phandle = <0x7d>;
+		};
+
+		i2c9: i2c9 {
+			id = <0x09>;
+			phandle = <0x7e>;
+		};
+
+		i2c10: i2c10 {
+			id = <0x0a>;
+			phandle = <0x7f>;
+		};
+
+		i2c11: i2c11 {
+			id = <0x0b>;
+			phandle = <0x80>;
+		};
+
+		gpio_usage_mapping: gpio-usage-mapping {
+			phandle = <0x81>;
+		};
+
+		msdc1_ins: msdc1-ins {
+			phandle = <0x83>;
+		};
+
+		rt9465_slave_chr: rt9465-slave-chr {
+			phandle = <0x84>;
+		};
+
+		subpmic_pmu_eint: subpmic-pmu-eint {
+			phandle = <0x85>;
+		};
+
+		tcpc_pd: tcpc-pd {
+			phandle = <0x86>;
+		};
+
+		dsi_te: dsi-te {
+			phandle = <0x87>;
+		};
+
+		main_pmic: main-pmic {
+			phandle = <0x88>;
+		};
+
+		md1_sim1_hot_plug_eint: md1-sim1-hot-plug-eint {
+			phandle = <0x89>;
+		};
+
+		mt_pmic_vcama1_ldo_reg: mt-pmic-vcama1-ldo-reg {
+			phandle = <0x8a>;
+		};
+
+		mt_pmic_vcama2_ldo_reg: mt-pmic-vcama2-ldo-reg {
+			phandle = <0x8b>;
+		};
+
+		mt_pmic_vsim1_ldo_reg: mt-pmic-vsim1-ldo-reg {
+			phandle = <0x8c>;
+		};
+
+		mt_pmic_vsim2_ldo_reg: mt-pmic-vsim2-ldo-reg {
+			phandle = <0x8d>;
+		};
+
+		mt_pmic_vcamd_ldo_reg: mt-pmic-vcamd-ldo-reg {
+			phandle = <0x8e>;
+		};
+
+		mt_pmic_vcamio_ldo_reg: mt-pmic-vcamio-ldo-reg {
+			phandle = <0x8f>;
+		};
+
+		mt_pmic_vldo28_ldo_reg: mt-pmic-vldo28-ldo-reg {
+			phandle = <0x90>;
+		};
+
+		keypad: keypad {
+			phandle = <0x91>;
+		};
+	};
+
+	__symbols__ {
+		usb0 = "/soc/usb@11201000/";
+		touch_default = "/soc/pinctrl@10005000/touch-default";
+		i2c_gpio_pins = "/soc/pinctrl@10005000/i2c-gpio-pins";
+		touch_pwr_en = "/soc/pinctrl@10005000/touch-pwr-en";
+		odm = "/odm";
+		pio = "/mtk-lk-sink/pio";
+		accdet = "/mtk-lk-sink/accdet";
+		apuart0 = "/mtk-lk-sink/apuart0";
+		audgpio = "/mtk-lk-sink/audgpio";
+		lk_charger = "/mtk-lk-sink/lk-charger";
+		charger = "/mtk-lk-sink/charger";
+		chosen = "/chosen";
+		consys = "/mtk-lk-sink/consys";
+		i2c0 = "/mtk-lk-sink/i2c0";
+		i2c1 = "/mtk-lk-sink/i2c1";
+		i2c3 = "/mtk-lk-sink/i2c3";
+		i2c4 = "/mtk-lk-sink/i2c4";
+		i2c6 = "/mtk-lk-sink/i2c6";
+		irtx_pwm = "/mtk-lk-sink/irtx-pwm";
+		kd_camera_hw1 = "/mtk-lk-sink/kd-camera-hw1";
+		mt6370_pmu = "/mtk-lk-sink/mt6370-pmu";
+		mt6370_typec = "/mtk-lk-sink/mt6370-typec";
+		otg_iddig = "/mtk-lk-sink/otg-iddig";
+		reserved_memory = "/mtk-lk-sink/reserved-memory";
+		scp = "/mtk-lk-sink/scp";
+		touch = "/mtk-lk-sink/touch";
+		msdc1 = "/mtk-lk-sink/msdc1";
+		spi0 = "/mtk-lk-sink/spi0";
+		auxadc = "/mtk-lk-sink/auxadc";
+		md_auxadc = "/mtk-lk-sink/md-auxadc";
+		pmic_clock_buffer_ctrl = "/mtk-lk-sink/pmic-clock-buffer-ctrl";
+		i2c2 = "/mtk-lk-sink/i2c2";
+		i2c5 = "/mtk-lk-sink/i2c5";
+		i2c7 = "/mtk-lk-sink/i2c7";
+		i2c8 = "/mtk-lk-sink/i2c8";
+		i2c9 = "/mtk-lk-sink/i2c9";
+		i2c10 = "/mtk-lk-sink/i2c10";
+		i2c11 = "/mtk-lk-sink/i2c11";
+		gpio_usage_mapping = "/mtk-lk-sink/gpio-usage-mapping";
+		gpio = "/gpio@10005000";
+		msdc1_ins = "/mtk-lk-sink/msdc1-ins";
+		rt9465_slave_chr = "/mtk-lk-sink/rt9465-slave-chr";
+		subpmic_pmu_eint = "/mtk-lk-sink/subpmic-pmu-eint";
+		tcpc_pd = "/mtk-lk-sink/tcpc-pd";
+		dsi_te = "/mtk-lk-sink/dsi-te";
+		main_pmic = "/mtk-lk-sink/main-pmic";
+		md1_sim1_hot_plug_eint = "/mtk-lk-sink/md1-sim1-hot-plug-eint";
+		mt_pmic_vcama1_ldo_reg = "/mtk-lk-sink/mt-pmic-vcama1-ldo-reg";
+		mt_pmic_vcama2_ldo_reg = "/mtk-lk-sink/mt-pmic-vcama2-ldo-reg";
+		mt_pmic_vsim1_ldo_reg = "/mtk-lk-sink/mt-pmic-vsim1-ldo-reg";
+		mt_pmic_vsim2_ldo_reg = "/mtk-lk-sink/mt-pmic-vsim2-ldo-reg";
+		mt_pmic_vcamd_ldo_reg = "/mtk-lk-sink/mt-pmic-vcamd-ldo-reg";
+		mt_pmic_vcamio_ldo_reg = "/mtk-lk-sink/mt-pmic-vcamio-ldo-reg";
+		mt_pmic_vldo28_ldo_reg = "/mtk-lk-sink/mt-pmic-vldo28-ldo-reg";
+		keypad = "/mtk-lk-sink/keypad";
+	};
+
+	t800-vibrator {
+		compatible = "t800,vibrator";
+		vibr-supply = <0x301>;
+	};
+
+	gpu-opp-table {
+		compatible = "operating-points-v2";
+		phandle = <0x302>;
+
+		opp-698000000 {
+			opp-hz = <0x00 0x299aa280>;
+			opp-microvolt = <0xbbaee>;
+		};
+
+		opp-743000000 {
+			opp-hz = <0x00 0x2c4947c0>;
+			opp-microvolt = <0xc1c96>;
+		};
+
+		opp-800000000 {
+			opp-hz = <0x00 0x2faf0800>;
+			opp-microvolt = <0xc96a8>;
+		};
+	};
+};

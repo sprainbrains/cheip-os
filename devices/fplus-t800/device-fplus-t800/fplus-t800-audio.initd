@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+description="Fplus T800 audio route and speaker amplifier gate"
+
+depend() {
+	need localmount
+	after udev
+	before cheip-shell
+}
+
+start() {
+	ebegin "Starting Fplus T800 audio route"
+	/usr/libexec/fplus-t800-audio >/dev/null 2>&1 &
+	eend 0
+}

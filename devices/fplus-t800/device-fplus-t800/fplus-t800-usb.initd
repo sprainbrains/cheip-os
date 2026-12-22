@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+description="Fplus T800 USB role: device/sink for the Cheip USB gadget"
+
+depend() {
+	need localmount
+	after udev
+	before cheip-usb
+}
+
+start() {
+	ebegin "Setting Fplus T800 USB role to device"
+	/usr/libexec/fplus-t800-usb
+	eend $?
+}

@@ -1,0 +1,35 @@
+{
+  "name": "Fplus T800",
+  "codename": "fplus-t800",
+  "arch": "aarch64",
+  "soc": "MediaTek MT6771V/C (Helio P60) + MT6358 + MT6370 + MT6631",
+  "ram": "4 GB",
+  "pmos_device": "fplus-t800",
+  "status": "port",
+  "maintainer": "sprainbrains",
+  "works": [
+    "display",
+    "touch",
+    "gpu",
+    "wifi",
+    "bluetooth",
+    "audio",
+    "audio-speaker",
+    "ambient-light",
+    "rotation",
+    "charging",
+    "battery",
+    "backlight",
+    "usb"
+  ],
+  "missing": [
+    "suspend",
+    "headphone-jack",
+    "camera",
+    "modem",
+    "gps",
+    "video-decode"
+  ],
+  "install": "fastboot",
+  "notes": "Fplus T800 (O621PQ, tb8788p1_64_bsp): MT6771V/C, 4 GB RAM, 1200x1920 HX8279 DSI panel, Silead gslX680 touch on bit-banged I2C, MT6358/MT6370 charger and gauge, MT6631 Wi-Fi/BT. Mainline Linux 7.3.6-wifi1 with the T800 patches from the t800-linux port. Cheip OS boots from a microSD card and boot.img goes to boot_a via fastboot; the internal rootfs is kept but restore the boot_a backup to boot the internal system again. Vendor Wi-Fi/BT firmware and modules are not in git: install the optional fplus-t800-firmware package built from the tablet's own stock blobs, or put them under /lib/firmware and /lib/modules/7.3.6-wifi1/updates/wifi (see README)."
+}

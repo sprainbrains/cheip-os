@@ -1,0 +1,14 @@
+#!/sbin/openrc-run
+description="Fplus T800 Wi-Fi and Bluetooth (MT6631 / WMT)"
+
+depend() {
+	need localmount
+	after udev
+	before networkmanager
+}
+
+start() {
+	ebegin "Starting Fplus T800 connectivity"
+	/usr/libexec/fplus-t800-connectivity >/dev/null 2>&1 &
+	eend 0
+}

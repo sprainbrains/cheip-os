@@ -1,0 +1,84 @@
+From 9d2253360cfc2deecff256f452e720aadaf5df9e Mon Sep 17 00:00:00 2001
+From: Leonid <leonidy.1985@yandex.ru>
+Date: Fri, 27 Nov 2026 13:02:49 +0300
+Subject: [PATCH 2/4] ASoC: mediatek: keep the AFE runtime-resumed for the PCM
+ stream
+
+---
+ sound/soc/mediatek/common/mtk-afe-fe-dai.c          | 9 +++++++++
+ sound/soc/mediatek/common/mtk-afe-platform-driver.c | 8 ++++++--
+ 2 files changed, 15 insertions(+), 2 deletions(-)
+
+diff --git a/sound/soc/mediatek/common/mtk-afe-fe-dai.c b/sound/soc/mediatek/common/mtk-afe-fe-dai.c
+index 002953400..4fedea8df 100644
+--- a/sound/soc/mediatek/common/mtk-afe-fe-dai.c
++++ b/sound/soc/mediatek/common/mtk-afe-fe-dai.c
+@@ -45,6 +45,10 @@ int mtk_afe_fe_startup(struct snd_pcm_substream *substream,
+ 	const struct snd_pcm_hardware *mtk_afe_hardware = afe->mtk_afe_hardware;
+ 	int ret;
+ 
++	ret = pm_runtime_get_sync(afe->dev);
++	if (ret < 0)
++		return ret;
++
+ 	memif->substream = substream;
+ 
+ 	snd_pcm_hw_constraint_step(substream->runtime, 0,
+@@ -69,6 +73,7 @@ int mtk_afe_fe_startup(struct snd_pcm_substream *substream,
+ 						   3, periods_max);
+ 		if (ret < 0) {
+ 			dev_err(afe->dev, "hw_constraint_minmax failed\n");
++			pm_runtime_put(afe->dev);
+ 			return ret;
+ 		}
+ 	}
+@@ -77,6 +82,7 @@ int mtk_afe_fe_startup(struct snd_pcm_substream *substream,
+ 					    SNDRV_PCM_HW_PARAM_PERIODS);
+ 	if (ret < 0) {
+ 		dev_err(afe->dev, "snd_pcm_hw_constraint_integer failed\n");
++		pm_runtime_put(afe->dev);
+ 		return ret;
+ 	}
+ 
+@@ -90,6 +96,7 @@ int mtk_afe_fe_startup(struct snd_pcm_substream *substream,
+ 		} else {
+ 			dev_err(afe->dev, "%s() error: no more asys irq\n",
+ 				__func__);
++			pm_runtime_put(afe->dev);
+ 			return -EBUSY;
+ 		}
+ 	}
+@@ -115,6 +122,8 @@ void mtk_afe_fe_shutdown(struct snd_pcm_substream *substream,
+ 		memif->irq_usage = -1;
+ 		memif->substream = NULL;
+ 	}
++
++	pm_runtime_put(afe->dev);
+ }
+ EXPORT_SYMBOL_GPL(mtk_afe_fe_shutdown);
+ 
+diff --git a/sound/soc/mediatek/common/mtk-afe-platform-driver.c b/sound/soc/mediatek/common/mtk-afe-platform-driver.c
+index 477284e12..1b4e6cd3e 100644
+--- a/sound/soc/mediatek/common/mtk-afe-platform-driver.c
++++ b/sound/soc/mediatek/common/mtk-afe-platform-driver.c
+@@ -123,11 +123,15 @@ snd_pcm_uframes_t mtk_afe_pcm_pointer(struct snd_soc_component *component,
+ 	hw_ptr = ((unsigned long long)hw_ptr_upper32 << 32) | hw_ptr_lower32;
+ 	hw_base = ((unsigned long long)hw_base_upper32 << 32) | hw_base_lower32;
+ 
+-	if (!hw_ptr || !hw_base) {
+-		dev_err(dev, "hw_ptr or hw_base = 0 err\n");
++	if (!hw_base) {
++		dev_err(dev, "hw_base = 0 err\n");
+ 		return 0;
+ 	}
+ 
++	/* The current pointer stays at zero until the DMA starts. */
++	if (hw_ptr < hw_base)
++		return 0;
++
+ 	pcm_ptr_bytes = MTK_ALIGN_16BYTES(hw_ptr - hw_base);
+ 	return bytes_to_frames(substream->runtime, (ssize_t)pcm_ptr_bytes);
+ }
+-- 
+2.54.0
+

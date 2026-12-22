@@ -1,0 +1,115 @@
+diff --git a/drivers/input/touchscreen/silead.c b/drivers/input/touchscreen/silead.c
+index 7c6fc2372..e456d5cb1 100644
+--- a/drivers/input/touchscreen/silead.c
++++ b/drivers/input/touchscreen/silead.c
+@@ -56,6 +56,17 @@
+ #define SILEAD_POWER_SLEEP	20
+ #define SILEAD_STARTUP_SLEEP	30
+ 
++/*
++ * gslX680 boot ROM answers the 0xF0 handshake very soon after reset is
++ * released (vendor: ~0.3 ms).  The mainline probe currently waits 70 ms.
++ * Keep the delay configurable so it can be tuned without rebuilding.
++ */
++static int silead_ts_post_reset_delay_ms;
++module_param_named(post_reset_delay_ms, silead_ts_post_reset_delay_ms,
++		   int, 0644);
++MODULE_PARM_DESC(post_reset_delay_ms,
++		 "Delay after releasing reset before the first I2C transfer (ms)");
++
+ #define SILEAD_MAX_FINGERS	10
+ 
+ enum silead_ts_power {
+@@ -200,6 +211,15 @@ static void silead_ts_set_power(struct i2c_client *client,
+ 	}
+ }
+ 
++static void silead_ts_set_power_raw(struct i2c_client *client,
++				    enum silead_ts_power state)
++{
++	struct silead_ts_data *data = i2c_get_clientdata(client);
++
++	if (data->gpio_power)
++		gpiod_set_value_cansleep(data->gpio_power, state);
++}
++
+ static bool silead_ts_handle_pen_data(struct silead_ts_data *data, u8 *buf)
+ {
+ 	u8 *coord = buf + SILEAD_POINT_DATA_LEN;
+@@ -316,14 +336,13 @@ static int silead_ts_init(struct i2c_client *client)
+ {
+ 	int error;
+ 
+-	error = i2c_smbus_write_byte_data(client, SILEAD_REG_RESET,
+-					  SILEAD_CMD_RESET);
+-	if (error)
+-		goto i2c_write_err;
+-	usleep_range(SILEAD_CMD_SLEEP_MIN, SILEAD_CMD_SLEEP_MAX);
+-
+-	error = i2c_smbus_write_byte_data(client, SILEAD_REG_TOUCH_NR,
+-					  SILEAD_MAX_FINGERS);
++	/*
++	 * The GSL1680 in the T800 (firmware X621_8_HT_GG) NAKs a write of
++	 * SILEAD_CMD_RESET (0x88) to 0xE0, so the generic mainline sequence
++	 * fails with -EIO before it ever reaches the chip.  Use the vendor
++	 * clr_reg order instead: 0x80 = 0x03, 0xE4 = 0x04, 0xE0 = 0x00.
++	 */
++	error = i2c_smbus_write_byte_data(client, SILEAD_REG_TOUCH_NR, 0x03);
+ 	if (error)
+ 		goto i2c_write_err;
+ 	usleep_range(SILEAD_CMD_SLEEP_MIN, SILEAD_CMD_SLEEP_MAX);
+@@ -349,13 +368,22 @@ static int silead_ts_init(struct i2c_client *client)
+ 
+ static int silead_ts_reset(struct i2c_client *client)
+ {
++	u8 zeros[4] = { 0 };
++	struct silead_ts_data *data = i2c_get_clientdata(client);
+ 	int error;
+ 
+-	error = i2c_smbus_write_byte_data(client, SILEAD_REG_RESET,
+-					  SILEAD_CMD_RESET);
+-	if (error)
+-		goto i2c_write_err;
+-	usleep_range(SILEAD_CMD_SLEEP_MIN, SILEAD_CMD_SLEEP_MAX);
++	/*
++	 * The vendor's init_chip() pulses the reset line again (10 ms low,
++	 * 10 ms high) after clr_reg() and *before* the firmware download.
++	 * Without this pulse the GSL1680 in the T800 accepts the firmware
++	 * image but never starts it (0xB0 never becomes 0x5A5A5A5A).
++	 */
++	if (data->gpio_power) {
++		gpiod_set_value_cansleep(data->gpio_power, 0);
++		msleep(10);
++		gpiod_set_value_cansleep(data->gpio_power, 1);
++		msleep(10);
++	}
+ 
+ 	error = i2c_smbus_write_byte_data(client, SILEAD_REG_CLOCK,
+ 					  SILEAD_CLOCK);
+@@ -363,8 +391,8 @@ static int silead_ts_reset(struct i2c_client *client)
+ 		goto i2c_write_err;
+ 	usleep_range(SILEAD_CMD_SLEEP_MIN, SILEAD_CMD_SLEEP_MAX);
+ 
+-	error = i2c_smbus_write_byte_data(client, SILEAD_REG_POWER,
+-					  SILEAD_CMD_START);
++	error = i2c_smbus_write_i2c_block_data(client, SILEAD_REG_POWER, 4,
++					       zeros);
+ 	if (error)
+ 		goto i2c_write_err;
+ 	usleep_range(SILEAD_CMD_SLEEP_MIN, SILEAD_CMD_SLEEP_MAX);
+@@ -583,8 +611,13 @@ static int silead_ts_setup(struct i2c_client *client)
+ 
+ 	silead_ts_set_power(client, SILEAD_POWER_OFF);
+ 	msleep(100);
+-	silead_ts_set_power(client, SILEAD_POWER_ON);
+-	msleep(50);
++	/*
++	 * Do not use silead_ts_set_power() here: it waits 20 ms, and the
++	 * gslX680 boot ROM may only answer immediately after reset release.
++	 */
++	silead_ts_set_power_raw(client, SILEAD_POWER_ON);
++	if (silead_ts_post_reset_delay_ms)
++		msleep(silead_ts_post_reset_delay_ms);
+ 
+ 	error = silead_ts_check_alive(client);
+ 	if (error) {

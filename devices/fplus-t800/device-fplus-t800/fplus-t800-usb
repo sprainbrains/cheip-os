@@ -1,0 +1,18 @@
+#!/bin/sh
+# Fplus T800: put the Type-C port in device/sink role before the Cheip OS
+# USB gadget starts.  With the DT connector try-power-role=source, TCPM can
+# leave the port in host role, so the gadget never enumerates.
+ROLE=/sys/class/usb_role/11201000.usb-role-switch/role
+TC=/sys/class/typec/port0
+i=0
+while [ ! -w "$ROLE" ] && [ "$i" -lt 40 ]; do
+	i=$((i + 1))
+	sleep 0.25
+done
+if [ -w "$ROLE" ]; then
+	echo device > "$ROLE" 2>/dev/null || true
+fi
+if [ -w "$TC/power_role" ]; then
+	echo sink > "$TC/power_role" 2>/dev/null || true
+fi
+exit 0

@@ -1,0 +1,26 @@
+#!/sbin/openrc-run
+description="Fplus T800 touchscreen rebind once rootfs firmware is available"
+
+depend() {
+	need localmount
+	after udev
+	before cheip-shell
+}
+
+start() {
+	ebegin "Binding Fplus T800 touchscreen"
+	# The driver probes during initramfs before /lib/firmware from the rootfs
+	# is mounted, fails with -ENOENT and is not retried. Bind it again now
+	# that silead/gsl1680.fw is available.
+	if [ ! -e /lib/firmware/silead/gsl1680.fw ]; then
+		eend 0
+		return 0
+	fi
+	for d in /sys/bus/i2c/devices/*-0040; do
+		[ -e "$d" ] || continue
+		n=${d##*/}
+		[ -e "/sys/bus/i2c/drivers/silead_ts/$n" ] && continue
+		echo "$n" > /sys/bus/i2c/drivers/silead_ts/bind 2>/dev/null
+	done
+	eend 0
+}

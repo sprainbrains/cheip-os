@@ -1,0 +1,126 @@
+# Fplus T800 (`fplus-t800`)
+
+Fplus T800 / product O621PQ (`tb8788p1_64_bsp`): MediaTek **MT6771V/C**
+(Helio P60, 8 cores), 4 GB RAM, 1200×1920 Himax HX8279 panel on DSI0,
+Silead gslX680 touch, MT6358 PMIC, MT6370 charger/TCPC/fuel gauge, MT6631
+Wi-Fi/Bluetooth/GPS. 64-bit (`aarch64`).
+
+The kernel is mainline **Linux 7.3.6** with the T800 patch set from the
+`t800-linux` port (`7.3.6-wifi1`). The userland is Cheip OS (postmarketOS
+edge, OpenRC): the shell renders straight on KMS/DRM with the Panfrost
+GPU, and the kernel command line keeps the MediaTek `bootopt` option.
+
+## Install
+
+The tested installation keeps the stock T800 partition table: `boot.img`
+goes to **`boot_a`** (`p29`, 32 MiB) and the ext4 root filesystem
+`fplus-t800-root.img` goes to **`userdata`** (`p50`).  The internal rootfs
+is therefore replaced; nothing is repartitioned, and Cheip OS does not
+need a microSD card.
+
+1. Back up `boot_a` and `userdata` if you may want to return to the
+   stock Android system: `dd if=/dev/block/by-name/boot_a
+   of=boot_a-backup.img bs=1M` (and the same for `userdata`).
+2. Flash both images, either from fastboot:
+   ```sh
+   fastboot flash boot_a boot.img
+   fastboot flash userdata fplus-t800-root.img
+   ```
+   or through MediaTek preloader/DA with `mtkclient`:
+   ```sh
+   mtk.py w boot_a boot.img
+   mtk.py w userdata fplus-t800-root.img
+   ```
+   (`fastboot boot` does not work on the T800 LK; `flash` does.)
+3. Reboot. First boot takes about 40–60 seconds.
+4. Cheip OS starts `cheip-shell` on the 1200×1920 panel.  The USB gadget
+   `Cheip OS` comes up automatically; the device is `172.16.42.1` and
+   hands the host a DHCP lease (172.16.42.x).  SSH: user `cheip`,
+   password `147147`.
+
+To return to the stock system, restore the saved `boot_a` and `userdata`
+images.  `boot-fallback.img` is a rescue boot image (stock 4.14 kernel +
+small USB-NCM shell) that can be written to `boot_a` if the mainline
+kernel ever fails to boot; it does not touch `userdata`.
+
+The web installer steps are in [`install.json`](install.json).
+
+## What's here
+
+- [`kernel/`](kernel): the 18 T800 kernel patches (panfrost OPP/IRQ fix,
+  Silead gslX680 bring-up, MT6771/MT6358 audio, cpufreq, thermal zones,
+  MT6370 gauge/charger, xHCI IPPC, `phy-mtk-tphy` force-device-mode for
+  peripheral-only USB, L2CAP compat), the consolidated
+  `mt6771-fplus-t800.dts` (valid `/chosen` bootargs, stock EMI/DRAM nodes,
+  LK-safe reserved-memory, LK-provided ramoops parameters), the working
+  `7.3.6-wifi1` config and `dtbwrap.py` (wraps the FDT in the MediaTek
+  DTBO table that LK expects in `boot.img`).
+- [`pmaports/linux-fplus-t800/APKBUILD`](pmaports/linux-fplus-t800/APKBUILD):
+  mainline kernel package; `build/prepare-aports.sh` copies the patches,
+  DTS and config next to it.
+- [`device-fplus-t800/`](device-fplus-t800): `device-fplus-t800` package:
+  `deviceinfo` (fastboot/v2 geometry matching stock T800), Silead
+  calibration rule, boot-time touch rebind (`fplus-t800-touch`), audio
+  route + speaker-amp gate service, Wi-Fi/BT bring-up service (vendor WMT
+  order), `shell.env`.
+- [`build.sh`](build.sh): builds the kernel and device package with
+  `pmbootstrap`.
+- [`STATUS.md`](STATUS.md): per-component status and known limits.
+
+## Vendor firmware and modules (not in git)
+
+The MT6631 Wi-Fi/Bluetooth and the Silead touch firmware are vendor blobs
+and cannot be committed here. They are the same files used by the
+`t800-linux` port. Create an ignored `blobs/` directory with the files
+from the tablet's own stock system (or from a trusted `t800-linux` dump):
+
+```
+blobs/modules/  wmt_drv.ko wlan_drv_gen3.ko mtk_btif_drv.ko t1100_bt.ko
+                gps_drv.ko stk3338.ko
+blobs/firmware/ WIFI_RAM_CODE_6759 ROMv4_be_patch_1_1_hdr.bin
+                ROMv4_be_patch_1_0_hdr.bin soc3_0_ram_mcu_e1_hdr.bin
+                soc3_0_ram_bt_1_1_hdr.bin soc3_0_ram_bt_1a_1_hdr.bin
+                BT_FW.cfg WMT_SOC.cfg
+blobs/silead/   gsl1680.fw        (stock Silead X621_8_HT_GG.fw)
+```
+
+The optional `fplus-t800-firmware` package (built locally from `blobs/`,
+not committed) installs all of them into `/lib/firmware` and
+`/lib/modules/7.3.6-wifi1/updates/wifi/` and runs `depmod`. Without it
+Cheip OS still boots; the touchscreen stays unconfigured (no firmware),
+and Wi-Fi/Bluetooth/GPS are unavailable until the package is installed.
+
+## Build
+
+With pmbootstrap initialised for `fplus-t800` (pmaports on edge):
+
+```sh
+sh devices/fplus-t800/build.sh                     # kernel + device package
+# Cheip OS packages (official prebuilt aarch64 shell or your cross build)
+sh scripts/pmaports-cheip.sh                       # when building from this repo
+pmbootstrap build --arch aarch64 cheip-shell postmarketos-ui-cheip
+# optional, if devices/fplus-t800/blobs/ has the vendor files:
+sh devices/fplus-t800/build/make-blobs-aport.sh
+pmbootstrap checksum fplus-t800-firmware
+pmbootstrap build --arch aarch64 fplus-t800-firmware
+pmbootstrap -y install --zap --password 147147 --add fplus-t800-firmware
+pmbootstrap export out
+```
+
+The prebuilt shell used for the local image is the official aarch64
+`cheip-shell` package from the Cheip OS OTA repository (the release
+workflow builds the shell from `shell/` on CI).  `boot.img` is produced by
+`boot-deploy` from the kernel package's `vmlinuz` and compressed initramfs
+and the `mt6771-fplus-t800.dtb` wrapped by `dtbwrap.py`.
+
+## Status
+
+See [`STATUS.md`](STATUS.md). Verified on a real T800: the kernel boots
+from `boot_a` with the stock partition table, the rootfs lives on
+`userdata`, `cheip-shell` renders on the DSI panel through GPU
+linuxkms/femtovg, touch binds automatically, battery charging is
+reported, and the `Cheip OS` NCM/ACM gadget provides SSH at
+172.16.42.1. Display, touch, GPU, battery/charging, speaker/mic route,
+USB gadget, ambient light and auto-rotate are wired; host OTG, suspend,
+headphone-jack detection, camera, modem, GPS and hardware video decode
+are not enabled.

@@ -1,0 +1,80 @@
+#!/bin/sh
+# Fplus T800: MT6631 (CONSYS) Wi-Fi and Bluetooth bring-up for kernel
+# 7.3.6-wifi1. Runs in the background at boot so it never blocks the shell.
+LOG=/var/log/fplus-t800-connectivity.log
+exec >>"$LOG" 2>&1
+echo "=== $(date) Fplus T800 connectivity ==="
+
+KREL=$(uname -r 2>/dev/null)
+if [ "$KREL" != "7.3.6-wifi1" ]; then
+	echo "kernel $KREL is not 7.3.6-wifi1; vendor modules need 7.3.6-wifi1, skipping"
+	exit 0
+fi
+
+if [ ! -f /lib/firmware/WIFI_RAM_CODE_6759 ]; then
+	echo "vendor firmware missing (install the fplus-t800-firmware package)"
+	exit 0
+fi
+if [ ! -f "/lib/modules/$KREL/updates/wifi/wlan_drv_gen3.ko" ]; then
+	echo "vendor Wi-Fi modules missing in /lib/modules/$KREL/updates/wifi"
+	exit 0
+fi
+
+# Consistency: the modules are built for the exact 7.3.6-wifi1 release.
+depmod -a "$KREL" >/dev/null 2>&1 || true
+
+modprobe mtk_btif_drv 2>&1 || echo "modprobe mtk_btif_drv failed"
+modprobe wmt_drv 2>&1 || echo "modprobe wmt_drv failed"
+i=0
+while [ ! -c /dev/stpwmt ] && [ "$i" -lt 40 ]; do
+	i=$((i + 1))
+	sleep 1
+done
+echo "/dev/stpwmt: $(ls -l /dev/stpwmt 2>&1)"
+
+modprobe wlan_drv_gen3 2>&1 || echo "modprobe wlan_drv_gen3 failed"
+i=0
+while [ ! -e /sys/class/net/wlan0 ] && [ "$i" -lt 30 ]; do
+	i=$((i + 1))
+	sleep 1
+done
+
+if [ -e /sys/class/net/wlan0 ]; then
+	ip link set wlan0 up 2>&1 || true
+	iw dev wlan0 set power_save off 2>&1 || true
+	echo "wlan0 ready"
+	nmcli -t -f DEVICE,STATE,CONNECTION device status 2>&1 || true
+else
+	echo "wlan0 did not appear after 30 s"
+	dmesg | tail -n 40
+fi
+
+# Ambient light sensor (driver is out-of-tree, chip id 0x5A/0x5B).
+[ -f "/lib/modules/$KREL/updates/wifi/stk3338.ko" ] && modprobe stk3338 2>&1
+
+# Bluetooth HCI over STP. It must only be loaded after WMT is up (wlan0
+# exists); otherwise HCI_SETUP stays stuck and BlueZ sees no controller.
+if [ -e /sys/class/net/wlan0 ]; then
+	modprobe bluetooth 2>&1 || true
+	rc-service bluetooth start >/dev/null 2>&1 || true
+	modprobe t1100_bt 2>&1 || echo "modprobe t1100_bt failed"
+	i=0
+	while [ ! -d /sys/class/bluetooth/hci0 ] && [ "$i" -lt 20 ]; do
+		i=$((i + 1))
+		sleep 0.5
+	done
+	if [ -d /sys/class/bluetooth/hci0 ]; then
+		n=0
+		while [ "$n" -lt 5 ]; do
+			n=$((n + 1))
+			bluetoothctl power on >/dev/null 2>&1 && break
+			sleep 2
+		done
+		bluetoothctl list 2>&1 | tail -n 2
+	else
+		echo "hci0 did not appear"
+	fi
+else
+	echo "no wlan0: not loading t1100_bt, keeping WMT sane"
+fi
+exit 0

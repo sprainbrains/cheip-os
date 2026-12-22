@@ -1,0 +1,100 @@
+# Maintainer: sprainbrains <sprainbrains@users.noreply.github.com>
+# Mainline Linux 7.3.6 for the Fplus T800 (MediaTek MT6771, MT6358/MT6370).
+# The patches and device tree are copied next to this APKBUILD by the
+# device's build/prepare-aports.sh before checksum and build.
+pkgname=linux-fplus-t800
+pkgver=7.3.6
+pkgrel=1
+pkgdesc="Mainline Linux for the Fplus T800 tablet (MT6771)"
+url="https://kernel.org"
+arch="aarch64"
+license="GPL-2.0-only"
+options="!strip !check !tracedeps pmb:cross-native"
+makedepends="bash bc bison findutils flex gcc gmp-dev linux-headers make
+	mpc1-dev mpfr-dev openssl-dev perl python3 xz zstd"
+_flavor=fplus-t800
+_carch="arm64"
+source="https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz
+	0001-drm-panfrost-skip-opp-handling.patch
+	0002-input-silead-add-gslx680-handshake.patch
+	0003-input-silead-t800-init.patch
+	0004-asoc-mediatek-keep-afe-resumed.patch
+	0005-asoc-mediatek-enable-adda-block.patch
+	0006-asoc-mediatek-clear-afe-power-down.patch
+	0007-cpufreq-mediatek-add-mt6771.patch
+	0008-thermal-mediatek-auxadc-multi-zone.patch
+	0009-phy-mediatek-tphy-software-role-switch.patch
+	0010-usb-xhci-mtk-share-ippc-region.patch
+	0011-mfd-mt6397-add-mt6358-gauge-cell.patch
+	0012-power-mt6370-charger-use-gauge.patch
+	0013-power-mt6370-charger-fastcharge.patch
+	0014-drm-panfrost-bound-job-irq-loop.patch
+	0015-bluetooth-l2cap-old-getsockopt.patch
+	0016-asoc-mediatek-add-mt6771-mt6358-machine-driver.patch
+	0017-power-supply-add-mt6358-gauge.patch
+	0018-phy-mediatek-tphy-force-device-mode.patch
+	mt6771-fplus-t800.dts
+	config-fplus-t800.aarch64
+	dtbwrap.py"
+builddir="$srcdir/linux-$pkgver"
+
+prepare() {
+	default_prepare
+	cp "$srcdir"/mt6771-fplus-t800.dts arch/arm64/boot/dts/mediatek/
+	echo 'dtb-$(CONFIG_ARCH_MEDIATEK) += mt6771-fplus-t800.dtb' \
+		>> arch/arm64/boot/dts/mediatek/Makefile
+	cp "$srcdir"/config-fplus-t800.aarch64 .config
+	make ARCH="$_carch" olddefconfig
+}
+
+build() {
+	unset LDFLAGS
+	make -j"$(nproc)" ARCH="$_carch" CC="${CC:-gcc}" \
+		KBUILD_BUILD_VERSION="$((pkgrel + 1))-$_flavor"
+}
+
+package() {
+	mkdir -p "$pkgdir"/boot
+	make zinstall modules_install dtbs_install \
+		ARCH="$_carch" \
+		CC="${CC:-gcc}" \
+		INSTALL_PATH="$pkgdir"/boot \
+		INSTALL_MOD_PATH="$pkgdir" \
+		INSTALL_MOD_STRIP=1 \
+		INSTALL_DTBS_PATH="$pkgdir"/boot/dtbs
+
+	# MediaTek LK reads a DTBO image (d7b7ab1e table) containing the base FDT
+	# from the boot image's dtb field.  Wrap the plain dtb the kernel installs
+	# so boot-deploy puts the table LK expects into boot.img.
+	python3 "$srcdir"/dtbwrap.py \
+		"$pkgdir"/boot/dtbs/mediatek/mt6771-fplus-t800.dtb
+
+	rm -f "$pkgdir"/lib/modules/*/build "$pkgdir"/lib/modules/*/source
+	install -Dm644 "$builddir"/include/config/kernel.release \
+		"$pkgdir"/usr/share/kernel/$_flavor/kernel.release
+}
+
+sha512sums="
+2fe38d23748aaf916a15e57b1e3ac44191d70a1cd006dc1a1fc2e2ae4827275bc36cecf2a3d45e11cc979da85ab33cbfbc8d1270da3738929fa8032527a410ff  linux-7.3.6.tar.xz
+281eb31ab3f3429d44563444294b53d6b592f51eba2740be98a024ebdd431cbf35a6462b28f2f167900131cbcdd6d2c8b4eca6ad5be225ff94aa47c278d5499c  0001-drm-panfrost-skip-opp-handling.patch
+348b6a369bba5959ab7a7974770ebe760be074d519042af8ec2e9adfef96b088b978ad250c93973f10ce78797d6050884d878bcaf76d02cd2627276067a7e8e8  0002-input-silead-add-gslx680-handshake.patch
+6480a10b3b9cf0b51156243c03941cf9ffe94d0d3a05de78556e1f5532573aac33f30d7ad997dbdec1756bfb533690915122ca5aeefae403f8b807c2b562b051  0003-input-silead-t800-init.patch
+54ca490ad9f3ad1176a1c5377d1dd521ba10c5d4d1580f10250ca066cbe866a5f9ea663ccdc2250430fd20eb961852bbd98529a4453f2261eb2f84406f9bf3d5  0004-asoc-mediatek-keep-afe-resumed.patch
+001502dee6c0865d0ef8996e2e2843fea4fae5cf817faa1c08b220d3bf9ea7aea9f36ac947a7b0962ff27511eb1cac866703d5f4fdb94fa55b439806d3dea7dc  0005-asoc-mediatek-enable-adda-block.patch
+c2645992204a346d60ff042cd4b74dbee071f1f3e4395d4cce0245887352757a5ad8ae6820a3abbb43dd2e5fb99d757e94eab2359c9a0d3f65b6761b2e9441cb  0006-asoc-mediatek-clear-afe-power-down.patch
+ba95428d7ae180930a0179546bf00365faab21bc2e2d9393b57dd8b51bb8ab42d88a2f6ff7e7f6c327304755aa54bd5bc5b9d50796fac26712ac065c0cf49136  0007-cpufreq-mediatek-add-mt6771.patch
+40222c254b3fe7da6c09033c7ac19e1852de4bd68484ad6d1c1b6992c319f6160ea1eb4719dec2fd046a6fc9018b8b9ff357ac28d3289123212eaabf784489af  0008-thermal-mediatek-auxadc-multi-zone.patch
+3601a1e0458fabb2e9e46dfc580f72c8267e841d11f0b428f3e03aa5e8ad793a3231a316ea4539d0ffa78202dfee5fd3b32feebbd4de39b5065350057ed4a89f  0009-phy-mediatek-tphy-software-role-switch.patch
+7638d1228fa09ca8a57aa617113557fff7400fa4496917b3c5cc2709bb7cb4320c50990635dd1494c5bba4f9507d0deb807cda9f5ddfe16471defd5e56eaca1d  0010-usb-xhci-mtk-share-ippc-region.patch
+96194b64440e649da3b387d962d26ad4240847538d6b8f246f6946fecc7b85b80aed0a3954b8376c3fcf1b69a347279ba5463f31381252aaf2fea9cb7e3fde18  0011-mfd-mt6397-add-mt6358-gauge-cell.patch
+b3b286011f0e57ed976eaa49750107d46258fba381cda832a3dc62293b415849df4536174099af1598b0ce557e73e6358378874708627715accdce9e42299587  0012-power-mt6370-charger-use-gauge.patch
+b1ed23b6bd70985cf6ee47726c01e181985b9b8e5d10afc77fdd09000e3bcfcf470eb1af4753be717ebb8319f12341ff7ebda4491377b68a5a58a282e94f61b6  0013-power-mt6370-charger-fastcharge.patch
+a648f2ec071d4ec330c065477290e3d65615c9f124d4b2d81d5de7aee7b2c4ac94519fd8fa59a78daea42faa26d54d9845bba6e52fd22db488d669d9b146edcc  0014-drm-panfrost-bound-job-irq-loop.patch
+9bb84b700dc4526e079ec4b288b0e81eff0c852479b4fd917349bfaed8133700b8e5bd847c1ed3d799cb754fb93983a48a066ebedf39bf7b0972b7a8a95c4539  0015-bluetooth-l2cap-old-getsockopt.patch
+255999b6e2496575793cf99a9978271c1d6cbd4ecc434124f373073a56193ac081c5512dd9817ddc84d3c54b8c58a309af1b64a3aa96160d308bb6f3e2d41098  0016-asoc-mediatek-add-mt6771-mt6358-machine-driver.patch
+5dfec27fca91dd70ec54ea06ecff33386f19535631bc5775b095c311e42cb0a83b33a56912dca071d228686963c6f2836531961c180f28d2eea7557b3afdcc83  0017-power-supply-add-mt6358-gauge.patch
+0b1e3db7a16a9a021c2a72352fb96643839f5d0af9e155dbe8258006c68ce3d70077a3aac48dec95891f87c0b20d8643354d98a993320cdb05b8921c70e616e1  0018-phy-mediatek-tphy-force-device-mode.patch
+f58310617861ebd12949a76a78ddbc71308c3f2cba7ee145f936e19930734e6da62c70d51bb5daae454be9353fdaa4a51701cf45b87770755ef75c045ee73bf0  mt6771-fplus-t800.dts
+a8a8d8dcb34c3dfbf70deac1478cb39346df727ebf087fc8e56d70874fddc22f36506f5ebb136e0aa5ef4b1454ae0ed0e4c049a64c84db24051c104bd33a1e2c  config-fplus-t800.aarch64
+871b458ee10172da9c539e2a464da70b4aa5d1c3d01eaa82bcc25f8fbb511e127b4ce01f33ecaf10b7e73fe3002f8f0dd506548e5554dd539316f4f3b7d2d898  dtbwrap.py
+"

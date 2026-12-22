@@ -1,0 +1,26 @@
+{
+  "_": "Install steps for the Fplus T800 (MT6771). The stock partition table is kept: boot.img is written to boot_a (p29) and fplus-t800-root.img replaces the ext4 root filesystem in userdata (p50). Back up both partitions to return to the stock system.",
+  "method": "fastboot",
+  "before": [
+    "Fplus T800 (MT6771, 4 GB RAM). The bootloader must accept `fastboot flash boot_a` and `fastboot flash userdata`; unlock it first if it refuses. On this LK use `fastboot flash` (not `fastboot boot`), or MediaTek preloader/DA via `mtkclient` (`mtk.py w boot_a boot.img` and `mtk.py w userdata fplus-t800-root.img`).",
+    "Back up boot_a and userdata first, e.g. `dd if=/dev/block/by-name/boot_a of=boot_a-backup.img bs=1M` and the same for userdata (or fastboot/mtkclient readback). Flashing replaces both the boot image and the internal root filesystem; the rest of the eMMC partition table is untouched.",
+    "Charge the tablet to at least 50% and keep a USB data cable."
+  ],
+  "flash": [
+    {
+      "partition": "boot_a",
+      "file": "boot.img"
+    },
+    {
+      "partition": "userdata",
+      "file": "fplus-t800-root.img"
+    }
+  ],
+  "after": [
+    "`fastboot reboot`",
+    "First boot takes about 40-60 seconds. Cheip OS starts `cheip-shell` on the 1200x1920 panel (GPU linuxkms/femtovg); touch is rebound automatically once the rootfs firmware is available.",
+    "The Cheip OS USB gadget (NCM/ACM) enumerates; the device is `172.16.42.1` and hands the host a DHCP lease (172.16.42.x). SSH user `cheip`, password `147147`.",
+    "Wi-Fi is joined from the shell; Bluetooth is powered on automatically when `fplus-t800-firmware` is installed."
+  ],
+  "revert": "Restore the saved boot_a and userdata backups (`fastboot flash boot_a boot_a-backup.img`, `fastboot flash userdata userdata-backup.img`, or via mtkclient/preloader) and reboot. `boot-fallback.img` can be placed in boot_a as a rescue USB-NCM shell if the mainline kernel does not boot."
+}

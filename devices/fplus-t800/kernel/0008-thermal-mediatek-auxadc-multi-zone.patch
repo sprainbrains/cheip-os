@@ -1,0 +1,116 @@
+--- a/drivers/thermal/mediatek/auxadc_thermal.c	2026-11-23 10:44:24.000000000 +0300
++++ b/drivers/thermal/mediatek/auxadc_thermal.c	2026-12-07 21:56:58.059343373 +0300
+@@ -350,6 +350,11 @@
+ 	int (*raw_to_mcelsius)(struct mtk_thermal *mt, int sensno, s32 raw);
+ };
+ 
++struct mtk_thermal_zone {
++	struct mtk_thermal *mt;
++	int sid;
++};
++
+ /* MT8183 thermal sensor data */
+ static const int mt8183_bank_data[MT8183_NUM_SENSORS] = {
+ 	MT8183_TS1, MT8183_TS2, MT8183_TS3, MT8183_TS4, MT8183_TS5, MT8183_TSABB
+@@ -807,6 +812,33 @@
+ }
+ 
+ /**
++ * mtk_thermal_sensor_temperature - get one sensor temperature of a bank
++ * @bank:	The bank
++ * @sid:	Sensor id (VTS index)
++ */
++static int mtk_thermal_sensor_temperature(struct mtk_thermal_bank *bank,
++					  int sid)
++{
++	struct mtk_thermal *mt = bank->mt;
++	const struct mtk_thermal_data *conf = mt->conf;
++	int i, temp;
++	u32 raw;
++
++	for (i = 0; i < conf->bank_data[bank->id].num_sensors; i++) {
++		if (conf->bank_data[bank->id].sensors[i] != sid)
++			continue;
++
++		raw = readl(mt->thermal_base + conf->msr[i]);
++		temp = mt->raw_to_mcelsius(mt, sid, raw);
++		if (!mtk_thermal_temp_is_valid(temp))
++			temp = THERMAL_TEMP_INVALID;
++		return temp;
++	}
++
++	return THERMAL_TEMP_INVALID;
++}
++
++/**
+  * mtk_thermal_bank_temperature - get the temperature of a bank
+  * @bank:	The bank
+  *
+@@ -847,8 +879,10 @@
+ 
+ static int mtk_read_temp(struct thermal_zone_device *tz, int *temperature)
+ {
+-	struct mtk_thermal *mt = thermal_zone_device_priv(tz);
+-	int i;
++	struct mtk_thermal_zone *zone = thermal_zone_device_priv(tz);
++	struct mtk_thermal *mt = zone->mt;
++	int i, temp;
++	int sid = zone->sid;
+ 	int tempmax = INT_MIN;
+ 
+ 	for (i = 0; i < mt->conf->num_banks; i++) {
+@@ -856,7 +890,10 @@
+ 
+ 		mtk_thermal_get_bank(bank);
+ 
+-		tempmax = max(tempmax, mtk_thermal_bank_temperature(bank));
++		temp = mtk_thermal_sensor_temperature(bank, sid);
++		if (temp == THERMAL_TEMP_INVALID)
++			temp = mtk_thermal_bank_temperature(bank);
++		tempmax = max(tempmax, temp);
+ 
+ 		mtk_thermal_put_bank(bank);
+ 	}
+@@ -1198,6 +1235,7 @@
+ 	struct mtk_thermal *mt;
+ 	u64 auxadc_phys_base, apmixed_phys_base;
+ 	struct thermal_zone_device *tzdev;
++	struct mtk_thermal_zone *zones;
+ 	void __iomem *apmixed_base, *auxadc_base;
+ 
+ 	mt = devm_kzalloc(&pdev->dev, sizeof(*mt), GFP_KERNEL);
+@@ -1285,10 +1323,30 @@
+ 			mtk_thermal_init_bank(mt, i, apmixed_phys_base,
+ 					      auxadc_phys_base, ctrl_id);
+ 
+-	tzdev = devm_thermal_of_zone_register(&pdev->dev, 0, mt,
+-					      &mtk_thermal_ops);
+-	if (IS_ERR(tzdev))
+-		return PTR_ERR(tzdev);
++	tzdev = NULL;
++	zones = devm_kcalloc(&pdev->dev, mt->conf->num_sensors,
++			     sizeof(*zones), GFP_KERNEL);
++	if (!zones)
++		return -ENOMEM;
++	for (i = 0; i < mt->conf->num_sensors; i++) {
++		struct thermal_zone_device *tz;
++
++		zones[i].mt = mt;
++		zones[i].sid = i;
++		tz = devm_thermal_of_zone_register(&pdev->dev, i, &zones[i],
++						   &mtk_thermal_ops);
++		if (IS_ERR(tz)) {
++			if (PTR_ERR(tz) != -ENODEV)
++				dev_warn(&pdev->dev,
++					 "no thermal zone for sensor %d: %ld\n",
++					 i, PTR_ERR(tz));
++			continue;
++		}
++		if (!tzdev)
++			tzdev = tz;
++	}
++	if (!tzdev)
++		return -ENODEV;
+ 
+ 	ret = devm_thermal_add_hwmon_sysfs(&pdev->dev, tzdev);
+ 	if (ret)

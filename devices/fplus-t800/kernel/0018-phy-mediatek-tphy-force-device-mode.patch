@@ -1,0 +1,61 @@
+From: Leonid <leonidy.1985@yandex.ru>
+Date: Thu, 26 Nov 2026 15:09:14 +0300
+Subject: [PATCH] phy: mediatek: tphy: force device mode for peripheral-only T800
+
+The Fplus T800 DTS describes a peripheral-only USB port with
+"mediatek,force-device-mode".  The vendor PHY driver forces IDDIG to
+device and enables the U2 session/AVALID/VBUSVALID force bits in
+power_on; mainline leaves the U2 PHY in host role, so the gadget's D+
+pull-up never reaches the host and the RNDIS/NCM gadget does not
+enumerate.  Apply the same force-device-mode fallback when the property
+is present, and clear those bits again on power_off.
+
+----
+--- a/drivers/phy/mediatek/phy-mtk-tphy.c
++++ b/drivers/phy/mediatek/phy-mtk-tphy.c
+@@ -349,6 +349,7 @@
+ 	bool bc12_en;
+ 	bool type_force_mode;
+ 	bool software_role_switch;
++	bool force_device_mode;
+ };
+ 
+ struct mtk_tphy {
+@@ -1019,6 +1020,16 @@
+ 		if (!instance->role_switch) {
+ 			schedule_delayed_work(&instance->dr_work, msecs_to_jiffies(100));
+ 		}
++	} else if (instance->force_device_mode) {
++		u32 dtm1 = readl(com + U3P_U2PHYDTM1);
++
++		mtk_phy_set_bits(com + U3P_U2PHYDTM1,
++			P2C_FORCE_IDDIG | P2C_RG_IDDIG |
++			P2C_FORCE_AVALID | P2C_FORCE_SESSEND |
++			P2C_FORCE_VBUSVALID);
++		dev_info(&instance->phy->dev,
++			 "forced device session: DTM1 %#08x -> %#08x\n",
++			 dtm1, readl(com + U3P_U2PHYDTM1));
+ 	}
+ 
+ 	dev_dbg(tphy->dev, "%s(%d)\n", __func__, index);
+@@ -1048,6 +1059,11 @@
+ 		cancel_delayed_work_sync(&instance->dr_work);
+ 	}
+ 
++	if (instance->force_device_mode)
++		mtk_phy_clear_bits(com + U3P_U2PHYDTM1,
++			P2C_FORCE_IDDIG | P2C_FORCE_AVALID |
++			P2C_FORCE_SESSEND | P2C_FORCE_VBUSVALID);
++
+ 	dev_dbg(tphy->dev, "%s(%d)\n", __func__, index);
+ }
+ 
+@@ -1278,6 +1294,8 @@
+ 	if (instance->software_role_switch) {
+ 		dev_info(dev, "software role switch enabled\n");
+ 	}
++	instance->force_device_mode =
++		device_property_read_bool(dev, "mediatek,force-device-mode");
+ 
+ 	if (instance->type != PHY_TYPE_USB2)
+ 		return;

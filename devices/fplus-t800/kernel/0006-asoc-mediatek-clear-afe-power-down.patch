@@ -1,0 +1,30 @@
+From 46bc90752bfb612c9e3c71d3e42eac14eaa25e94 Mon Sep 17 00:00:00 2001
+From: Leonid <leonidy.1985@yandex.ru>
+Date: Fri, 27 Nov 2026 15:43:30 +0300
+Subject: [PATCH 4/4] ASoC: mediatek: clear the AFE power-down bit on resume
+
+---
+ sound/soc/mediatek/mt8183/mt8183-afe-pcm.c | 7 +++++++
+ 1 file changed, 7 insertions(+)
+
+diff --git a/sound/soc/mediatek/mt8183/mt8183-afe-pcm.c b/sound/soc/mediatek/mt8183/mt8183-afe-pcm.c
+index 96a136b7b..955c13ca7 100644
+--- a/sound/soc/mediatek/mt8183/mt8183-afe-pcm.c
++++ b/sound/soc/mediatek/mt8183/mt8183-afe-pcm.c
+@@ -733,6 +733,13 @@ static int mt8183_afe_runtime_resume(struct device *dev)
+ 	regmap_write(afe->regmap, AFE_CONN_24BIT, 0xffffffff);
+ 	regmap_write(afe->regmap, AFE_CONN_24BIT_1, 0xffffffff);
+ 
++	/*
++	 * Some bootloaders leave the AFE power-down bit set.  The AFE does
++	 * not acknowledge AFE_ON (AFE_DAC_MON.AFE_ON_RETM stays 0) and the
++	 * DMA never starts until it is cleared.
++	 */
++	regmap_update_bits(afe->regmap, AUDIO_TOP_CON0, 0x1 << 2, 0);
++
+ 	/* enable AFE */
+ 	regmap_update_bits(afe->regmap, AFE_DAC_CON0, 0x1, 0x1);
+ 
+-- 
+2.54.0
+

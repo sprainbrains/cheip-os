@@ -1,0 +1,5 @@
+#!/bin/sh
+# The default Cheip OS cheip-firmware service is the Lumia 735's Windows
+# partition lookup; nothing in it applies to the T800.
+rc-update del cheip-firmware default >/dev/null 2>&1
+exit 0

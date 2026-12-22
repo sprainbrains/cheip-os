@@ -1,0 +1,90 @@
+From 862ed7a032176fff8e9366311bd03e8920a03ce6 Mon Sep 17 00:00:00 2001
+From: Leonid <leonidy.1985@yandex.ru>
+Date: Thu, 26 Nov 2026 15:20:14 +0300
+Subject: [PATCH 3/3] Input: silead - add gslX680 0xF0 liveness handshake
+
+---
+ drivers/input/touchscreen/silead.c | 57 ++++++++++++++++++++++++++++--
+ 1 file changed, 54 insertions(+), 3 deletions(-)
+
+diff --git a/drivers/input/touchscreen/silead.c b/drivers/input/touchscreen/silead.c
+index 44d714110..7c6fc2372 100644
+--- a/drivers/input/touchscreen/silead.c
++++ b/drivers/input/touchscreen/silead.c
+@@ -497,6 +497,50 @@ static int silead_ts_get_id(struct i2c_client *client)
+ 	return 0;
+ }
+ 
++/*
++ * The gslX680 boot ROM does not implement the 0xFC ID register used by the
++ * mainline driver. Its liveness handshake is a write/read of 0xF0, followed
++ * by writing 0x12 to 0xF0 and reading it back. Only the ACK matters.
++ */
++static int silead_ts_check_alive(struct i2c_client *client)
++{
++	u8 cmd = 0xF0;
++	u8 data[2] = { 0xF0, 0x12 };
++	u8 buf;
++	int error;
++
++	error = i2c_master_send(client, &cmd, 1);
++	if (error < 0)
++		return error;
++
++	error = i2c_master_recv(client, &buf, 1);
++	if (error < 0)
++		return error;
++
++	dev_info(&client->dev, "alive check 1: 0x%02x\n", buf);
++
++	msleep(2);
++
++	error = i2c_master_send(client, data, sizeof(data));
++	if (error < 0)
++		return error;
++
++	msleep(2);
++
++	cmd = 0xF0;
++	error = i2c_master_send(client, &cmd, 1);
++	if (error < 0)
++		return error;
++
++	error = i2c_master_recv(client, &buf, 1);
++	if (error < 0)
++		return error;
++
++	dev_info(&client->dev, "alive check 2: 0x%02x\n", buf);
++
++	return 0;
++}
++
+ static int silead_ts_setup(struct i2c_client *client)
+ {
+ 	int error;
+@@ -538,12 +582,19 @@ static int silead_ts_setup(struct i2c_client *client)
+ 	}
+ 
+ 	silead_ts_set_power(client, SILEAD_POWER_OFF);
++	msleep(100);
+ 	silead_ts_set_power(client, SILEAD_POWER_ON);
++	msleep(50);
+ 
+-	error = silead_ts_get_id(client);
++	error = silead_ts_check_alive(client);
+ 	if (error) {
+-		dev_err(&client->dev, "Chip ID read error %d\n", error);
+-		return error;
++		dev_info(&client->dev,
++			 "0xF0 handshake failed (%d), trying 0xFC ID\n", error);
++		error = silead_ts_get_id(client);
++		if (error) {
++			dev_err(&client->dev, "Chip ID read error %d\n", error);
++			return error;
++		}
+ 	}
+ 
+ 	error = silead_ts_init(client);
+-- 
+2.54.0
+
