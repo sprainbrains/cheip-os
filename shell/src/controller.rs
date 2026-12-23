@@ -2819,6 +2819,17 @@ fn install_update(ui: &AppWindow, live: bool) {
 
 // ---------- collegamento ----------
 
+/// Choose the on-screen keyboard layout ("en" Latin, "ru" Cyrillic).
+pub fn apply_keyboard_lang(ui: &AppWindow, code: &str) {
+    let code = if code == "ru" { "ru" } else { "en" };
+    let k = ui.global::<Kbd>();
+    k.set_lang(code.into());
+    k.set_shift(false);
+    k.set_symbols(false);
+    k.set_sym2(false);
+    k.set_selecting(false);
+}
+
 /// `live = false` per screenshot e test: niente timer, niente comandi di sistema.
 fn set_pref_ui(ui: &AppWindow, k: &str, v: i32) {
     let s = ui.global::<Sys>();

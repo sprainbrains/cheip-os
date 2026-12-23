@@ -430,6 +430,10 @@ fn opt(st: &State, k: &str) -> String {
         let cur = crate::i18n::current();
         return crate::i18n::languages().iter().find(|(c, _)| *c == cur).map(|(_, n)| n.to_string()).unwrap_or_else(|| "English".into());
     }
+    if k == "kbd_lang" {
+        let cur = st.store.data.prefs.get("kbd_lang").map(|v| v.as_str()).unwrap_or(if crate::i18n::current() == "ru" { "ru" } else { "en" });
+        return if cur == "ru" { "Русский" } else { "English" }.into();
+    }
     if let Some(v) = st.store.data.prefs.get(k) {
         return v.clone();
     }
@@ -450,6 +454,8 @@ fn opt(st: &State, k: &str) -> String {
 fn opt_list(ui: &AppWindow, _st: &State, k: &str) -> Vec<String> {
     use slint::Model;
     match k {
+        "lang" => crate::i18n::languages().iter().map(|(_, n)| n.to_string()).collect(),
+        "kbd_lang" => vec!["English".into(), "Русский".into()],
         "lock_left" | "lock_right" | "powerapp" => {
             let mut v: Vec<String> = vec![if k == "powerapp" { "Off" } else { "None" }.into(), "Flashlight".into(), "Camera".into()];
             let mut apps: Vec<String> = ui.global::<Shell>().get_apps().iter()
@@ -468,6 +474,7 @@ fn opt_list(ui: &AppWindow, _st: &State, k: &str) -> Vec<String> {
 fn opt_title(k: &str) -> &'static str {
     match k {
         "lang" => "Languages",
+        "kbd_lang" => "Keyboard language",
         "lock_left" => "Left shortcut",
         "lock_right" => "Right shortcut",
         "lockscreen" => "Notifications on the lock screen",
@@ -481,10 +488,22 @@ fn opt_title(k: &str) -> &'static str {
 
 /// A choice from the sheet: saved and applied
 fn opt_picked(ui: &AppWindow, s: &mut State, k: &str, val: &str) {
+    if k == "kbd_lang" {
+        let code = if val == "Русский" { "ru" } else { "en" };
+        s.store.data.prefs.insert("kbd_lang".into(), code.into());
+        s.store.save();
+        crate::controller::apply_keyboard_lang(ui, code);
+        return;
+    }
     if k == "lang" {
         let Some(code) = crate::i18n::languages().iter().find(|(_, n)| *n == val).map(|(c, _)| c.to_string()) else { return };
         s.store.data.prefs.insert("lang".into(), code.clone());
+        // the keyboard follows the interface language; it can still be
+        // switched on its own with the globe/EN-RU key or Settings > Keyboard
+        let kbd = if code == "ru" { "ru" } else { "en" };
+        s.store.data.prefs.insert("kbd_lang".into(), kbd.into());
         s.store.save();
+        crate::controller::apply_keyboard_lang(ui, kbd);
         // a moment of "Changing language" first, so the switch never looks
         // like a freeze; then every word changes in place, no restart
         let g = ui.global::<Settings>();
@@ -1216,7 +1235,7 @@ const CUSTOM_INDEX: [(&str, &str, &str); 10] = [
     ("style", "Wallpaper & home", "labels names widget home theme dark light colors colour icons wallpaper grid background"),
     ("display", "Display & touch", "brightness adaptive screen timeout navigation buttons gestures hardware keys sleep rotate rotation night frame rate fps refresh hz smooth"),
     ("datetime", "Date & time", "clock time zone date hour"),
-    ("keyboard", "Keyboard", "typing vibration popup keys input"),
+    ("keyboard", "Keyboard", "typing vibration popup keys input language layout english russian"),
 ];
 
 fn search(ui: &AppWindow, st: &State, q: &str) -> Vec<SRow> {
@@ -1528,10 +1547,25 @@ fn fp_remove(ui: &AppWindow, slot: i32) {
 
 pub fn wire(ui: &AppWindow, st: &Shared) {
     // the language chosen in Settings > System > Language
-    if let Ok(s) = st.try_borrow() {
+    let kbd_lang = if let Ok(s) = st.try_borrow() {
         if let Some(l) = s.store.data.prefs.get("lang") {
             crate::i18n::set(l);
         }
+        s.store.data.prefs.get("kbd_lang").cloned().unwrap_or_else(|| if crate::i18n::current() == "ru" { "ru".into() } else { "en".into() })
+    } else {
+        "en".into()
+    };
+    crate::controller::apply_keyboard_lang(ui, &kbd_lang);
+    // the globe / EN-RU key on the keyboard: remember the layout
+    {
+        let st = st.clone();
+        ui.global::<Kbd>().on_lang_changed(move |l| {
+            let code = if l.as_str() == "ru" { "ru" } else { "en" };
+            if let Ok(mut s) = st.try_borrow_mut() {
+                s.store.data.prefs.insert("kbd_lang".into(), code.into());
+                s.store.save();
+            }
+        });
     }
     fp_refresh(ui);
     ui.global::<Sys>().on_fp_scan({

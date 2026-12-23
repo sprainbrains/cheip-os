@@ -14,6 +14,10 @@ export global Kbd {
     in-out property <bool> symbols: false;
     // the second page of symbols ($ [ ] { } \ | ~ ^ % < >)
     in-out property <bool> sym2: false;
+    // layout: "en" Latin or "ru" Cyrillic (the globe key on the bottom row
+    // and Settings > Keyboard switch it; saved by the shell)
+    in-out property <string> lang: "en";
+    callback lang-changed(string);
     // width of the keyboard: a held key's variants stay on screen
     in-out property <length> kw: 400px;
     // Settings > Keyboard
@@ -72,7 +76,7 @@ component KeyCap inherits Rectangle {
         text: root.label;
         color: ta.pressed ? Theme.on-primary : Theme.on-surface;
         font-family: Theme.body;
-        font-size: root.label.character-count > 1 ? 15px : 21px;
+        font-size: root.label.character-count > 1 ? 15px : (Kbd.lang == "ru" ? 19px : 21px);
         font-weight: 500;
         horizontal-alignment: center;
         vertical-alignment: center;
@@ -151,6 +155,8 @@ global Alts {
         if (k == "c") { return ["ç"]; }
         if (k == "n") { return ["ñ"]; }
         if (k == "s") { return ["ß", "$"]; }
+        // Russian: ё on holding е
+        if (k == "е") { return ["ё"]; }
         if (k == "y") { return ["ý", "ÿ"]; }
         if (k == "€") { return ["$", "£", "¥", "¢"]; }
         if (k == "?") { return ["¿"]; }
@@ -166,6 +172,8 @@ global Alts {
         if (k == "c") { return ["Ç"]; }
         if (k == "n") { return ["Ñ"]; }
         if (k == "y") { return ["Ý"]; }
+        // Russian: Ё on holding Е
+        if (k == "е") { return ["Ё"]; }
         return [];
     }
 }
@@ -175,7 +183,8 @@ component Row inherits HorizontalLayout {
     in property <length> inset: 0px;
     padding-left: self.inset;
     padding-right: self.inset;
-    spacing: 5px;
+    // 12 Russian letters need tighter gaps than 10 Latin ones
+    spacing: Kbd.lang == "ru" ? (root.keys.length >= 12 ? 2px : 3px) : 5px;
     for k in root.keys: KeyCap {
         label: Kbd.shift && !Kbd.symbols ? k.to-uppercase() : k;
         alts: Kbd.shift && !Kbd.symbols ? Alts.up(k) : Alts.of(k);
@@ -239,12 +248,12 @@ export component Keyboard inherits Rectangle {
             }
         }
 
-        if !Kbd.clip-open: Row { keys: Kbd.symbols ? (Kbd.sym2 ? ["~","`","|","\\","^","%","$","£","¥","°"] : ["1","2","3","4","5","6","7","8","9","0"]) : ["q","w","e","r","t","y","u","i","o","p"]; }
-        if !Kbd.clip-open: Row { inset: Kbd.symbols ? 0px : 16px; keys: Kbd.symbols ? (Kbd.sym2 ? ["<",">","[","]","{","}","¢","§","©","¶"] : ["@","#","€","_","&","-","+","(",")","/"]) : ["a","s","d","f","g","h","j","k","l"]; }
+        if !Kbd.clip-open: Row { keys: Kbd.symbols ? (Kbd.sym2 ? ["~","`","|","\\","^","%","$","£","¥","°"] : ["1","2","3","4","5","6","7","8","9","0"]) : (Kbd.lang == "ru" ? ["й","ц","у","к","е","н","г","ш","щ","з","х","ъ"] : ["q","w","e","r","t","y","u","i","o","p"]); }
+        if !Kbd.clip-open: Row { inset: Kbd.symbols || Kbd.lang == "ru" ? 0px : 16px; keys: Kbd.symbols ? (Kbd.sym2 ? ["<",">","[","]","{","}","¢","§","©","¶"] : ["@","#","€","_","&","-","+","(",")","/"]) : (Kbd.lang == "ru" ? ["ф","ы","в","а","п","р","о","л","д","ж","э"] : ["a","s","d","f","g","h","j","k","l"]); }
         if !Kbd.clip-open: HorizontalLayout {
-            spacing: 5px;
+            spacing: Kbd.lang == "ru" ? 3px : 5px;
             KeyCap {
-                horizontal-stretch: 1.5;
+                horizontal-stretch: Kbd.lang == "ru" ? 1 : 1.5;
                 // on the symbols: the other page of symbols
                 label: Kbd.sym2 ? "1/2" : "2/2";
                 icon: Kbd.symbols ? "" : (Kbd.shift ? Icons.up-f : Icons.up);
@@ -254,16 +263,29 @@ export component Keyboard inherits Rectangle {
                     if (Kbd.symbols) { Kbd.sym2 = !Kbd.sym2; } else { Kbd.shift = !Kbd.shift; }
                 }
             }
-            Row { horizontal-stretch: 7; keys: Kbd.symbols ? (Kbd.sym2 ? ["=","÷","×","«","»","•","…"] : ["*","\"","'",":",";","!","?"]) : ["z","x","c","v","b","n","m"]; }
-            KeyCap { horizontal-stretch: 1.5; icon: Icons.backspace; accent: true; repeat: true; tap => { Kbd.key(Key.Backspace); Kbd.selecting = false; } }
+            Row { horizontal-stretch: Kbd.lang == "ru" ? 10 : 7; keys: Kbd.symbols ? (Kbd.sym2 ? ["=","÷","×","«","»","•","…"] : ["*","\"","'",":",";","!","?"]) : (Kbd.lang == "ru" ? ["я","ч","с","м","и","т","ь","б","ю"] : ["z","x","c","v","b","n","m"]); }
+            KeyCap { horizontal-stretch: Kbd.lang == "ru" ? 1 : 1.5; icon: Icons.backspace; accent: true; repeat: true; tap => { Kbd.key(Key.Backspace); Kbd.selecting = false; } }
         }
         if !Kbd.clip-open: HorizontalLayout {
             spacing: 5px;
-            KeyCap { horizontal-stretch: 1.5; label: Kbd.symbols ? @tr("ABC") : "?123"; accent: true; tap => { Kbd.symbols = !Kbd.symbols; Kbd.sym2 = false; Kbd.shift = false; } }
-            KeyCap { horizontal-stretch: 1; label: ","; tap => { Kbd.key(","); } }
-            KeyCap { horizontal-stretch: 5; label: @tr("space"); tap => { Kbd.key(" "); } }
-            KeyCap { horizontal-stretch: 1; label: "."; tap => { Kbd.key("."); } }
-            KeyCap { horizontal-stretch: 1.5; icon: Icons.check; accent: true; tap => { Kbd.key(Key.Return); root.done(); } }
+            KeyCap { horizontal-stretch: 1.3; label: Kbd.symbols ? @tr("ABC") : "?123"; accent: true; tap => { Kbd.symbols = !Kbd.symbols; Kbd.sym2 = false; Kbd.shift = false; } }
+            KeyCap { horizontal-stretch: 0.8; label: ","; tap => { Kbd.key(","); } }
+            // language key: shows the layout in use and switches English <-> Russian
+            KeyCap {
+                horizontal-stretch: 1;
+                label: Kbd.lang == "ru" ? "РУ" : "EN";
+                accent: true;
+                tap => {
+                    Kbd.lang = Kbd.lang == "ru" ? "en" : "ru";
+                    Kbd.lang-changed(Kbd.lang);
+                    Kbd.shift = false;
+                    Kbd.selecting = false;
+                }
+            }
+            // the space bar shows the current layout; a tap types a space
+            KeyCap { horizontal-stretch: 3.6; label: Kbd.lang == "ru" ? "Русский" : "English"; tap => { Kbd.key(" "); } }
+            KeyCap { horizontal-stretch: 0.8; label: "."; tap => { Kbd.key("."); } }
+            KeyCap { horizontal-stretch: 1.3; icon: Icons.check; accent: true; tap => { Kbd.key(Key.Return); root.done(); } }
         }
     }
 }

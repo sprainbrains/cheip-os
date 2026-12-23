@@ -1506,8 +1506,11 @@ pub fn is_speaker_digital_pair(names: &[String], ctl: &str) -> bool {
 
 pub fn pick_control(names: &[String]) -> Option<String> {
     // The Lumia codec card has no Master: its speaker path ends in RX4
-    // (WCD9306) or RX3 (WCD9302, the Lumia 735)
-    for want in ["Master", "A2DP", "RX4 Digital", "RX3 Digital", "Speaker", "PCM"] {
+    // (WCD9306) or RX3 (WCD9302, the Lumia 735). On the T800's MT6358 the
+    // "Speaker" control is only a pswitch: the volume is "Headphone" (the
+    // speaker amp is fed from Headphone L/R Ext Spk Amp), so pick it before
+    // "Speaker" or amixer set Speaker would fail and the level never moved.
+    for want in ["Master", "A2DP", "RX4 Digital", "RX3 Digital", "Headphone", "Lineout", "Speaker", "PCM"] {
         // the codec names are exact: "Digital RX3 Digital" (PM660L) is not
         // the Lumia's "RX3 Digital" and does not drive a speaker there
         if let Some(n) = names.iter().find(|n| if want.starts_with("RX") { n.starts_with(want) } else { n.contains(want) }) {
@@ -1782,6 +1785,8 @@ mod tests {
         assert!(asound_mark(Some("11:22:33:44:55:66")).ends_with("11:22:33:44:55:66"));
         assert!(!asound_mark(None).contains("Bluetooth"));
         assert_eq!(pick_control(&["Mic".into(), "JBL A2DP".into()]).as_deref(), Some("JBL A2DP"));
+        // Fplus T800 MT6358: Speaker is only a pswitch, Headphone is the volume
+        assert_eq!(pick_control(&["Headphone".into(), "Speaker".into(), "Lineout".into()]).as_deref(), Some("Headphone"));
         assert_eq!(pick_control(&["ADC1".into(), "RX1 Digital".into(), "RX4 Digital".into()]).as_deref(), Some("RX4 Digital"));
         assert_eq!(parse_db("Mono: 104 [-20.00dB]"), Some(-20.0));
         assert_eq!(level_to_db(0.0), -84);

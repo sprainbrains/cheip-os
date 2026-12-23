@@ -5146,3 +5146,9 @@ msgstr "Inserita, non montata"
 
 msgid "Read-only"
 msgstr "Sola lettura"
+
+msgid "   Language"
+msgstr "   Lingua"
+
+msgid "Keyboard language"
+msgstr "Lingua della tastiera"

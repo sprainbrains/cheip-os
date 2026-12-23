@@ -127,6 +127,15 @@ aborts it. Each frame becomes a template under
 `/var/lib/cheip/fp/fingers/<slot>/` and verification loads all templates
 of all fingers in one pass, accepting any match.
 
+## Language and keyboard
+
+The interface language is switched in Settings > System > Languages
+(English, Italiano, Русский); the on-screen keyboard follows it. The
+keyboard also has its own layout switch: the `EN`/`РУ` key on the bottom
+row (and Settings > Keyboard > Keyboard language) switches between Latin
+QWERTY and Cyrillic ЙЦУКЕН, and the space bar shows the active layout.
+Russian letters support Shift and hold-е for ё.
+
 ## microSD card
 
 The microSD card (`/dev/mmcblk1p1`) is mounted automatically by
