@@ -64,11 +64,14 @@ The web installer steps are in [`install.json`](install.json).
   route + speaker-amp gate service, Wi-Fi/BT bring-up service (vendor WMT
   order plus the `t1100-wifi-func-on` helper that triggers WMT FUNC_ON so
   `wlan_drv_gen3` creates `wlan0`; Bluetooth HCI is loaded after `wlan0`),
-  `shell.env`, and `cheip-fingerprint` (GPIO bit-bang capture plus
-  FocalTech FT9348/FT9391 template enroll/match through the vendor HAL
-  and TA under the bundled bionic runtime; used by the lock screen and
-  Settings > Security & privacy via `cheip-helper fingerprint`). The kernel config also builds the MT6370 LED flash driver
-  and the DTS provides the MT6370 flashlight node for the torch.
+  `shell.env`, `cheip-fingerprint` (fast MMIO GPIO bit-bang capture plus
+  FocalTech FT9348/FT9391 multi-finger template enroll/match through the
+  vendor HAL and TA under the bundled bionic runtime; used by the lock
+  screen and Settings > Security & privacy via `cheip-helper
+  fingerprint`), and the `fplus-t800-sdcard` service/udev rule that mounts
+  the microSD card at `/media/sdcard`. The kernel config also builds the
+  MT6370 LED flash driver and the DTS provides the MT6370 flashlight node
+  for the torch.
 - [`build.sh`](build.sh): builds the kernel and device package with
   `pmbootstrap`.
 - [`STATUS.md`](STATUS.md): per-component status and known limits.
@@ -116,12 +119,21 @@ cheip-fingerprint status    # ready | no-template | unavailable
 On the lock screen a fingerprint button appears when templates are
 enrolled; Settings > Security & privacy lists each enrolled finger (up
 to 5) and has Add fingerprint / remove. Enrollment opens an animated
-wizard, takes 15 frames and shows the step and what to do (`1 / 15` ...
-`15 / 15`): touch with the centre, move slightly up/down/left/right,
-rotate, use the fingertip edge (like Android/GNOME enrollment), keeping
-the finger on the sensor between steps; Cancel aborts it. Each frame
-becomes a template under `/var/lib/cheip/fp/fingers/<slot>/` and
-verification accepts a match against any template of any finger.
+wizard, takes 15 fast frames (about 15 s) and shows the step and what to
+do (`1 / 15` ... `15 / 15`): touch with the centre, move slightly
+up/down/left/right, rotate, use the fingertip edge (like Android/GNOME
+enrollment), keeping the finger on the sensor between steps; Cancel
+aborts it. Each frame becomes a template under
+`/var/lib/cheip/fp/fingers/<slot>/` and verification loads all templates
+of all fingers in one pass, accepting any match.
+
+## microSD card
+
+The microSD card (`/dev/mmcblk1p1`) is mounted automatically by
+`fplus-t800-sdcard` (OpenRC service + udev rule) at `/media/sdcard` and
+shown in Settings > Storage and Files. If the card rejects writes in UHS
+mode on mainline `mtk-sd`, the service falls back to a read-only
+(`ro,noload`) mount so its contents remain visible and readable.
 
 ## Build
 

@@ -391,6 +391,59 @@ fn disk_usage_native(p: &Path) -> Option<(u64, u64)> {
     Some((used * 1024, total * 1024))
 }
 
+/// MicroSD card mounted by fplus-t800-sdcard (Fplus T800)
+pub fn sdcard_present() -> bool {
+    Path::new("/sys/class/block/mmcblk1p1").exists() || Path::new("/dev/mmcblk1p1").exists()
+}
+
+pub fn sdcard_mounted() -> bool {
+    if let Ok(info) = fs::read_to_string("/run/fplus-t800-sdcard.info") {
+        if info.lines().any(|l| l.trim() == "MOUNTED=1") {
+            return true;
+        }
+    }
+    fs::read_to_string("/proc/mounts")
+        .map(|m| m.lines().any(|l| l.split_whitespace().nth(1) == Some("/media/sdcard")))
+        .unwrap_or(false)
+}
+
+pub fn sdcard_label() -> String {
+    if let Ok(info) = fs::read_to_string("/run/fplus-t800-sdcard.info") {
+        for l in info.lines() {
+            if let Some(v) = l.strip_prefix("LABEL=") {
+                if !v.trim().is_empty() {
+                    return v.trim().to_string();
+                }
+            }
+        }
+    }
+    "SD card".to_string()
+}
+
+pub fn sdcard_readonly() -> bool {
+    if let Ok(info) = fs::read_to_string("/run/fplus-t800-sdcard.info") {
+        if info.lines().any(|l| l.trim() == "READONLY=1") {
+            return true;
+        }
+    }
+    fs::read_to_string("/proc/mounts")
+        .map(|m| {
+            m.lines().any(|l| {
+                let f: Vec<&str> = l.split_whitespace().collect();
+                f.len() > 3 && f[1] == "/media/sdcard" && f[3].split(',').any(|o| o == "ro")
+            })
+        })
+        .unwrap_or(false)
+}
+
+pub fn sdcard_usage() -> Option<(String, u64, u64)> {
+    if !sdcard_mounted() {
+        return None;
+    }
+    let (used, total) = disk_usage(Path::new("/media/sdcard"))?;
+    Some((sdcard_label(), used, total))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

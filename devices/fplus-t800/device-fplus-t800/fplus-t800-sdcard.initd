@@ -1,0 +1,15 @@
+#!/sbin/openrc-run
+description="Mount the Fplus T800 microSD card"
+
+depend() {
+	need localmount
+	after udev
+}
+
+start() {
+	/usr/libexec/fplus-t800-sdcard mount
+}
+
+stop() {
+	/usr/libexec/fplus-t800-sdcard umount
+}

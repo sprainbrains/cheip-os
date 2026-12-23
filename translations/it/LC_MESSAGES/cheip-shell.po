@@ -5131,3 +5131,18 @@ msgstr "Sensore di impronte non disponibile"
 
 msgid "Fingerprint sensor not available on this phone"
 msgstr "Sensore di impronte non disponibile su questo telefono"
+
+msgid "SD card"
+msgstr "Scheda SD"
+
+msgid "No SD card"
+msgstr "Nessuna scheda SD"
+
+msgid "Insert an SD card for photos, music and files"
+msgstr "Inserisci una scheda SD per foto, musica e file"
+
+msgid "Inserted, not mounted"
+msgstr "Inserita, non montata"
+
+msgid "Read-only"
+msgstr "Sola lettura"

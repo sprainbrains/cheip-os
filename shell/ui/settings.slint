@@ -808,7 +808,32 @@ export component SettingsApp inherits Rectangle {
                 }
             }
         }
-        Header { text: @tr("What uses the space"); }
+        Header { text: @tr("   SD card"); }
+        GroupItem {
+            first: true; last: true; height: Settings.sd-mounted && Settings.sd-present ? 128px : 100px;
+            Rectangle {
+                x: 16px; y: 16px; width: 40px; height: 40px; border-radius: 20px;
+                background: Settings.sd-mounted ? Theme.primary-container : Theme.container-highest;
+                Icon { d: Icons.sd; size: 22px; tint: Settings.sd-mounted ? Theme.on-primary-container : Theme.on-surface-variant; }
+            }
+            Text {
+                x: 68px; y: 16px; width: parent.width - 84px; overflow: elide;
+                text: Settings.sd-present ? (Settings.sd-label != "" ? Settings.sd-label : @tr("SD card")) : @tr("No SD card");
+                color: Theme.on-surface; font-family: Theme.body; font-size: 17px; font-weight: 600;
+            }
+            Text {
+                x: 68px; y: 40px; width: parent.width - 84px; overflow: elide;
+                text: !Settings.sd-present ? @tr("Insert an SD card for photos, music and files")
+                    : Settings.sd-mounted ? (Settings.sd-readonly ? @tr("Read-only") + "  ·  " : "") + Settings.sd-used + " / " + Settings.sd-total
+                    : @tr("Inserted, not mounted");
+                color: Theme.on-surface-variant; font-family: Theme.body; font-size: 14px;
+            }
+            if Settings.sd-present && Settings.sd-mounted: Rectangle {
+                x: 24px; y: 92px; width: parent.width - 48px; height: 8px; border-radius: 4px; background: Theme.secondary-container; clip: true;
+                Rectangle { x: 0; width: parent.width * max(0, min(1, Settings.sd-ratio)); height: parent.height; border-radius: 4px; background: Theme.primary; }
+            }
+        }
+Header { text: @tr("What uses the space"); }
         if Settings.storage-busy && Settings.storage-rows.length == 0: GroupItem {
             first: true; last: true; height: 120px;
             CheipLoader { y: 18px; size: 48px; }

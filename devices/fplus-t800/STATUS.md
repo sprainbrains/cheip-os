@@ -14,13 +14,14 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (18 patches in
 | Bluetooth | MT6631 HCI over STP | Works (with blobs) | `fplus-t800-connectivity` loads `t1100_bt` only after `wlan0` exists and starts BlueZ; verified `hci0` and default controller `Powered: yes` / Audio Sink+Source. |
 | Battery / charger | MT6358 gauge + MT6370 charger | Works | Gauge + fast-charge patches; `mt6370-battery` reports capacity/status, `mt6370-charger` online/charging (verified on device). |
 | Flashlight | MT6370 FLED (2 channels, joint torch/strobe) | Works | `CONFIG_LEDS_CLASS_FLASH=y` + `CONFIG_LEDS_MT6370_FLASH=y`; DTS `flashlight/led@0` (`led-sources = <0 1>`, 300 mA torch / 1.2 A strobe / 2.4 s timeout); `/sys/class/leds/white:flash`, writable by `cheip` (verified max brightness 23 and off). |
-| Sensors | STK3338 ALS, ICM42607 accel/gyro, MMC5603 compass on i2c-gpio | Works (with blobs for ALS) | IIO drivers; auto-rotate reads `in_accel_*` directly. |
+| Sensors | STK3338 ALS, ICM42607 accel/gyro, MMC5603 compass on i2c-gpio | Works (with blobs for ALS) | IIO drivers; auto-rotate reads the mount matrix from the device-tree `invensense,mount-matrix` property too (fixes the 180° landscape flip) then `in_accel_*`. |
+| microSD | MSDC1 `/dev/mmcblk1p1` (ext4/vfat/exfat) | Works (ro fallback) | `fplus-t800-sdcard` OpenRC service + udev rule mounts at `/media/sdcard`; Settings > Storage and Files show the card. The tested card hit UHS write I/O errors on mainline `mtk-sd`, so the service falls back to `ro,noload`. |
 | USB | MTU3 gadget (NCM/ACM) via `cheip-usb` | Works (verified) | Peripheral-only DT + `phy-mtk-tphy` `mediatek,force-device-mode` (patch 0018); `cheip-usb` brings up serial + NCM at 172.16.42.1, host DHCP 172.16.42.x, SSH user `cheip`. Host OTG is not enabled in this image. |
 | Storage | Internal eMMC `userdata` (`p50`); microSD MSDC1 | Works | Rootfs is ext4 on internal `userdata`; `boot_a` (`p29`) holds `boot.img`. Stock GPT is unchanged. microSD works as removable storage. |
 | Suspend | deep `mem` / s2idle | Not enabled | Deep suspend needs the `t800-deep-suspend` module (in t800-linux); not wired into this image yet. |
 | Headphone jack | MT6358 ACCDET | Not enabled | Jack detection (`t800-accdet`) and automatic speaker/headphone route are not built into this image. |
 | Camera | IMX214/OV8858 + CSI-RX | Not working | CSI2 capture not functional on mainline. |
-| Modem / LTE | MT6771 modem | Not working | Only on the separate vendor 4.14 image in t800-linux. |
+| Modem / LTE | MT6771 modem (CCCI) | Not supported in mainline 7.3.6 | The mainline kernel has no MTK CCCI/CCIF modem driver (`/dev/ccci*` absent, ModemManager finds no modem); LTE/SIM was only brought up on the separate vendor 4.14 image in `t800-linux`, and even there mobile data was not up. Porting CCCI is a large separate kernel task. |
 | GPS | MT6631 GNSS + bionic `mnld` | Not working | Needs the Android bionic userspace from t800-linux/gps. |
 | Video decode | MTK VDEC | Not working | No mainline VDEC driver; software decode only. |
 | HDMI | IT66121 + DPI0 | Partial | Present in DTS; tested to 720p60 on t800-linux (12-bit DPI limits 1080p). |

@@ -29,19 +29,46 @@ fn read(dir: &std::path::Path, axis: &str) -> Option<f32> {
     std::fs::read_to_string(dir.join(format!("in_accel_{axis}_raw"))).ok()?.trim().parse().ok()
 }
 
-/// "a, b, c; d, e, f; g, h, i" from in_mount_matrix (identity when missing)
+/// Sensor mount matrix: the device-tree property of the IIO node (standard
+/// "mount-matrix" or the older "invensense,mount-matrix"; the mainline
+/// inv_icm42607 driver ignores the latter, as on the T800), or the sysfs
+/// mount_matrix / in_mount_matrix / in_accel_mount_matrix text.  Identity
+/// when none is given.
 ///
 /// kxcjk-1013 (the Lumias' Kionix) names the file in_accel_mount_matrix and
 /// went unread: orientation() and roll_deg() were tuned on the Lumia 735's
-/// raw readings. Its matrix (1, -1, 1 on the diagonal) is applied with the
+/// raw readings.  Its matrix (1, -1, 1 on the diagonal) is applied with the
 /// y row turned back, so the 735 reads exactly as before and a Lumia whose
-/// chip sits another way round (the 636: -1, 1, 1) reads like the 735
+/// chip sits another way round (the 636: -1, 1, 1) reads like the 735.
 fn mount_matrix(dir: &std::path::Path) -> [[f32; 3]; 3] {
     let id = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let of = dir.join("of_node");
+    for prop in ["mount-matrix", "invensense,mount-matrix"] {
+        if let Ok(b) = std::fs::read(of.join(prop)) {
+            if b.len() == 36 {
+                let v: Vec<i32> = b
+                    .chunks_exact(4)
+                    .map(|c| i32::from_be_bytes([c[0], c[1], c[2], c[3]]))
+                    .collect();
+                if v.len() == 9 {
+                    return [
+                        [v[0] as f32, v[1] as f32, v[2] as f32],
+                        [v[3] as f32, v[4] as f32, v[5] as f32],
+                        [v[6] as f32, v[7] as f32, v[8] as f32],
+                    ];
+                }
+            }
+        }
+    }
     let parse = |t: String| -> Option<[[f32; 3]; 3]> {
         let v: Vec<f32> = t.split(|c| c == ',' || c == ';').filter_map(|x| x.trim().parse().ok()).collect();
         (v.len() == 9).then(|| [[v[0], v[1], v[2]], [v[3], v[4], v[5]], [v[6], v[7], v[8]]])
     };
+    if let Ok(t) = std::fs::read_to_string(dir.join("mount_matrix")) {
+        if let Some(m) = parse(t) {
+            return m;
+        }
+    }
     if let Ok(t) = std::fs::read_to_string(dir.join("in_mount_matrix")) {
         return parse(t).unwrap_or(id);
     }
@@ -50,6 +77,7 @@ fn mount_matrix(dir: &std::path::Path) -> [[f32; 3]; 3] {
         *c = -*c;
     }
     m
+}
 }
 
 /// How far the phone leans from level, in degrees (0 = upright or exactly

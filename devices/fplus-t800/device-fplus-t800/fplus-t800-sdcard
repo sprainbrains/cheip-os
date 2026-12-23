@@ -1,0 +1,70 @@
+#!/bin/sh
+# Mount/unmount the Fplus T800 microSD card and publish its info for the
+# shell (Settings > Storage and Files).  Runs as root from OpenRC and udev.
+set -u
+
+DEV=/dev/mmcblk1p1
+MNT=/media/sdcard
+INFO=/run/fplus-t800-sdcard.info
+USER_ID=10000
+
+is_mounted() {
+	grep -qs " $MNT " /proc/mounts
+}
+
+case "${1:-}" in
+	mount)
+		[ -b "$DEV" ] || exit 0
+		mkdir -p "$MNT"
+		TYPE=$(blkid -s TYPE -o value "$DEV" 2>/dev/null)
+		LABEL=$(blkid -s LABEL -o value "$DEV" 2>/dev/null)
+		READONLY=0
+		if ! is_mounted; then
+			OPTS=noatime
+			case "$TYPE" in
+				vfat|exfat|ntfs) OPTS="$OPTS,uid=$USER_ID,gid=$USER_ID,umask=0002" ;;
+			esac
+			if [ -n "$TYPE" ]; then
+				mount -t "$TYPE" -o "$OPTS" "$DEV" "$MNT" 2>/dev/null || mount -o "$OPTS" "$DEV" "$MNT" 2>/dev/null
+			else
+				mount -o "$OPTS" "$DEV" "$MNT" 2>/dev/null
+			fi
+			if ! is_mounted; then
+				# Some cards fail writes in UHS mode on mainline msdc:
+				# still show and mount their contents read-only.
+				READONLY=1
+				if [ -n "$TYPE" ]; then
+					mount -t "$TYPE" -o ro,noload "$DEV" "$MNT" 2>/dev/null || mount -t "$TYPE" -o ro "$DEV" "$MNT" 2>/dev/null
+				else
+					mount -o ro "$DEV" "$MNT" 2>/dev/null
+				fi
+			fi
+		fi
+		is_mounted || { rm -f "$INFO"; exit 0; }
+		set -- $(grep " $MNT " /proc/mounts | head -n 1)
+		case ",$4," in *,ro,*) READONLY=1 ;; esac
+		if [ "$READONLY" = 0 ]; then
+			# Android stored files as uid 1023; hand the card to the Cheip
+			# user once so Files can read and write it (few hundred inodes).
+			chown -R "$USER_ID:$USER_ID" "$MNT" 2>/dev/null || true
+		fi
+		[ -n "${LABEL:-}" ] || LABEL=$(blkid -s LABEL -o value "$DEV" 2>/dev/null)
+		[ -n "${TYPE:-}" ] || TYPE=$(blkid -s TYPE -o value "$DEV" 2>/dev/null)
+		printf 'MOUNTED=1\nREADONLY=%s\nLABEL=%s\nDEV=%s\nTYPE=%s\n' "$READONLY" "$LABEL" "$DEV" "$TYPE" > "$INFO"
+		chmod 644 "$INFO"
+		;;
+	umount)
+		if is_mounted; then
+			sync
+			umount "$MNT" 2>/dev/null || umount -l "$MNT" 2>/dev/null
+		fi
+		rm -f "$INFO"
+		;;
+	info)
+		[ -f "$INFO" ] && cat "$INFO"
+		;;
+	*)
+		echo "usage: $0 mount|umount|info" >&2
+		exit 2
+		;;
+esac

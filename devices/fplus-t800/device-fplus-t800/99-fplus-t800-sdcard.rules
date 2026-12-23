@@ -1,0 +1,4 @@
+# Fplus T800 microSD card: mount when it appears, unmount when removed
+# (the fplus-t800-sdcard script is idempotent and runs as root)
+KERNEL=="mmcblk1p1", SUBSYSTEM=="block", ACTION=="add", RUN+="/usr/libexec/fplus-t800-sdcard mount"
+KERNEL=="mmcblk1p1", SUBSYSTEM=="block", ACTION=="remove", RUN+="/usr/libexec/fplus-t800-sdcard umount"

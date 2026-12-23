@@ -29,7 +29,10 @@ source="deviceinfo
 	fplus-t800-touch.initd
 	fplus-t800-fp-capture.c
 	fplus-t800-fp-match.c
-	fplus-t800-fingerprint"
+	fplus-t800-fingerprint
+	fplus-t800-sdcard
+	fplus-t800-sdcard.initd
+	99-fplus-t800-sdcard.rules"
 
 build() {
 	devicepkg_build $startdir $pkgname
@@ -72,6 +75,12 @@ package() {
 		"$pkgdir"/usr/lib/fplus-t800-fp/libcheipfp-capture.so
 	install -Dm755 "$srcdir"/libcheipfp-match.so \
 		"$pkgdir"/usr/lib/fplus-t800-fp/libcheipfp-match.so
+	install -Dm755 "$srcdir"/fplus-t800-sdcard \
+		"$pkgdir"/usr/libexec/fplus-t800-sdcard
+	install -Dm755 "$srcdir"/fplus-t800-sdcard.initd \
+		"$pkgdir"/etc/init.d/fplus-t800-sdcard
+	install -Dm644 "$srcdir"/99-fplus-t800-sdcard.rules \
+		"$pkgdir"/etc/udev/rules.d/99-fplus-t800-sdcard.rules
 	mkdir -p "$pkgdir"/etc/runlevels/default
 	ln -s /etc/init.d/fplus-t800-connectivity \
 		"$pkgdir"/etc/runlevels/default/fplus-t800-connectivity
@@ -81,6 +90,8 @@ package() {
 		"$pkgdir"/etc/runlevels/default/fplus-t800-audio
 	ln -s /etc/init.d/fplus-t800-touch \
 		"$pkgdir"/etc/runlevels/default/fplus-t800-touch
+	ln -s /etc/init.d/fplus-t800-sdcard \
+		"$pkgdir"/etc/runlevels/default/fplus-t800-sdcard
 }
 
 sha512sums="
@@ -99,7 +110,10 @@ e1ff8cb4f2c23f0742398ffd365f460d8a5438ae28845b12b0cf6f09c74202d65c4e7da79edca215
 8a2a400151b9730339fa65043dfdb315981daa7905e21508be64d97c3b3f7495d65e1385dfdc33257ac4d57e269893d9cc4d710459573f7fa270c1e8065772ef  fplus-t800-audio
 ed27d82e7e21b6c3c9abc77f32ae664fa33f778f1617f220fda8b9f4077bfc25a1affee46e2b94944f3fe73328c593906c8dc45b2b9abb30feca6338f50f23ed  fplus-t800-audio.initd
 d79b6f41af559af62c60ae13310bfe0d44b8721c00c0f3a767ff64bd0e2670de4864c7f5767f8e5c2601770ca807c12b863c63eba00c3cf969c2011d3d08095b  fplus-t800-touch.initd
-5063514c939dd76991ef03c04188ef99dc834dfa1fa1a05dc31855d641d8007adacbe0424dc0524ed75acc249c301a75dceda56442d75a8323799ffb6dc4172e  fplus-t800-fp-capture.c
-24e260eace4106f66c581b49d91735208b292af3192d386ee5ec267b0da2294d992ea776f5c6b0af413e84d26dcc78fcf1e685a4021566705385b279cd4fd2a5  fplus-t800-fp-match.c
-6a4d0e686346a258c4d36043f1fac651c9bd51c85658d042b917a6e73ac969aebf08f070fb8b13d82bd64acbe30e9bca928f70a232f8c7cce763023dc5fd814f  fplus-t800-fingerprint
+5c360cd7ff0d13f2a977880c4d5df93de9bbc07e74a36b4c31ea12800c866e83d32fbca844367ddc1b628415585f046a057a2418209c1566cc6c02101704392f  fplus-t800-fp-capture.c
+cbc36656278daf95a174cefd3c84e53c30d08774cec1def3576e9e977d8d603877bc6575c6f53f14f7703fb1bf97f47651f86809270499ccb3bf948443c18024  fplus-t800-fp-match.c
+f33c80fb6de915c75a3af16279ca4b5b9e4883172abaa05aceebb404fe56b56d5db31b311dee6a0156a301eaa7d4b5dd34ddcd1749550199d30d892de8fc5ccd  fplus-t800-fingerprint
+3bba50cd57d5aac96cd84a0f9ad3c4e6c65a56ea3f0408655c77252547525dcd8f78658a9c52d1463a0f52be2334edd31c9f1d250ecb293d9e9557b6254e1a8a  fplus-t800-sdcard
+41ac1114838ce222abb5d10fc037becd867559b2ecaebaf32a8c329b2a49a5edb16605accc8e7562149696d3b8054178aa7142ceebc8092a600569a749b095aa  fplus-t800-sdcard.initd
+f71567ab042d9d378b1e3f79d3f7f530665f6bea5ea75de708c3a85242af3ddf61de849373f573ec0c14ee3ed158fb5a981f99ea7b31e6c784266abafebadf5e  99-fplus-t800-sdcard.rules
 "

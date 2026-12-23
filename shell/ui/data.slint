@@ -960,6 +960,10 @@ export global Files {
     in property <[CatRow]> categories;
     in property <string> storage: "";
     in property <float> storage-ratio: 0;
+    in property <bool> sd-ready: false;
+    in property <string> sd-label: "";
+    in property <string> sd-storage: "";
+    in property <float> sd-ratio: 0;
     in property <bool> scanning: false;
     in property <string> path-label: "Home";
     in property <bool> can-up: false;
@@ -1019,6 +1023,7 @@ export global Files {
     callback open-home();
     callback open-category(string);
     callback open-storage();
+    callback open-sd();
     callback open(int);
     callback up();
     callback mkdir(string);
@@ -1074,6 +1079,15 @@ export global Settings {
     in property <float> storage-ratio: 0;
     in property <string> storage-free: "";
     in property <[StorageRow]> storage-rows;
+    // microSD card (mounted at /media/sdcard by fplus-t800-sdcard)
+    in property <bool> sd-present: false;
+    in property <bool> sd-mounted: false;
+    in property <bool> sd-readonly: false;
+    in property <string> sd-label: "";
+    in property <string> sd-used: "";
+    in property <string> sd-total: "";
+    in property <string> sd-free: "";
+    in property <float> sd-ratio: 0;
     // the biggest share, so the row bars compare with each other
     in property <float> storage-top: 1;
     in property <bool> storage-busy: false;

@@ -21,7 +21,8 @@
     "battery",
     "backlight",
     "usb",
-    "fingerprint"
+    "fingerprint",
+    "sdcard"
   ],
   "missing": [
     "suspend",

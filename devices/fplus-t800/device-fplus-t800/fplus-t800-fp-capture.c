@@ -23,6 +23,8 @@
 #define O_CREAT 0100
 #define O_TRUNC 01000
 #define O_RDWR 2
+#define MAP_SHARED 1
+#define MAP_FAILED ((void *)-1)
 
 #define GPIOHANDLES_MAX 64
 #define GPIO_MAX_NAME_SIZE 32
@@ -58,6 +60,11 @@ extern int close(int);
 extern int ioctl(int, unsigned long, ...);
 extern int usleep(unsigned int);
 extern void *memset(void *, int, size_t);
+extern void *mmap(void *, size_t, int, int, int, long);
+extern int munmap(void *, size_t);
+struct timespec { long tv_sec; long tv_nsec; };
+extern int clock_gettime(int, struct timespec *);
+#define CLOCK_MONOTONIC 1
 
 /* Constructors of LD_PRELOAD libraries run before bionic libc sets up
  * environ, so getenv() returns NULL there. Read /proc/self/environ instead. */
@@ -115,6 +122,70 @@ static int out_fd = -1;
 static int in_fd = -1;
 static struct gpiohandle_data out_data;
 static int xfer_count;
+static long long xfer_tx_bytes, xfer_rx_bytes;
+static inline double now_ms(void) { struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts); return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec / 1000000.0; }
+static volatile uint32_t *mmio;
+static int use_mmio;
+
+/* MT8183/MT6771 pinctrl block at 0x10005000: GPIO DO/DI registers for
+ * pin group 2 (64..95) at 0x120/0x220, group 5 (160..191) at 0x150.
+ * Pins: PWR=79 (DO2 bit15), MISO=85 (DI2 bit21), CS=86 (DO2 bit22),
+ * MOSI=87 (DO2 bit23), CLK=88 (DO2 bit24), RST=162 (DO5 bit2). */
+#define MMIO_BASE 0x10005000UL
+#define MMIO_DO2 (0x120 / 4)
+#define MMIO_DI2 (0x220 / 4)
+#define MMIO_DO5 (0x150 / 4)
+#define PIN_PWR (1u << 15)
+#define PIN_CS (1u << 22)
+#define PIN_MOSI (1u << 23)
+#define PIN_CLK (1u << 24)
+#define PIN_MISO (1u << 21)
+#define PIN_RST (1u << 2)
+
+static inline void dsb(void) { __asm__ __volatile__("dmb ish" ::: "memory"); }
+
+static int init_mmio(void)
+{
+    int fd = open("/dev/mem", O_RDWR);
+    if (fd < 0) { LOG("FP: /dev/mem unavailable, using slow gpio ioctl\n"); return -1; }
+    void *p = mmap(0, 0x1000, PROT_READ | PROT_WRITE, MAP_SHARED, fd, (long)MMIO_BASE);
+    close(fd);
+    if (p == MAP_FAILED) { LOG("FP: /dev/mem mmap failed, using slow gpio ioctl\n"); return -1; }
+    mmio = (volatile uint32_t *)p;
+    use_mmio = 1;
+    return 0;
+}
+
+static inline void mmio_set_bus(int cs, int clk, int mosi)
+{
+    uint32_t v = mmio[MMIO_DO2] & ~(PIN_CS | PIN_CLK | PIN_MOSI);
+    if (cs) v |= PIN_CS;
+    if (clk) v |= PIN_CLK;
+    if (mosi) v |= PIN_MOSI;
+    mmio[MMIO_DO2] = v;
+    dsb();
+}
+
+static inline int mmio_get_miso(void)
+{
+    return (mmio[MMIO_DI2] & PIN_MISO) ? 1 : 0;
+}
+
+static inline void mmio_power(int on)
+{
+    uint32_t v = mmio[MMIO_DO2] & ~PIN_PWR;
+    if (on) v |= PIN_PWR;
+    mmio[MMIO_DO2] = v;
+    dsb();
+}
+
+static inline void mmio_reset(int on)
+{
+    uint32_t v = mmio[MMIO_DO5] & ~PIN_RST;
+    if (on) v |= PIN_RST;
+    mmio[MMIO_DO5] = v;
+    dsb();
+}
 
 static int init_gpio(void)
 {
@@ -154,6 +225,7 @@ static int init_gpio(void)
 
 static inline void set_bus(int cs, int clk, int mosi)
 {
+    if (use_mmio) { mmio_set_bus(cs, clk, mosi); return; }
     out_data.values[0] = (uint8_t)cs;
     out_data.values[1] = (uint8_t)clk;
     out_data.values[2] = (uint8_t)mosi;
@@ -162,20 +234,40 @@ static inline void set_bus(int cs, int clk, int mosi)
 
 static inline int get_miso(void)
 {
+    if (use_mmio) return mmio_get_miso();
     struct gpiohandle_data d;
     memset(&d, 0, sizeof(d));
     if (ioctl(in_fd, GPIOHANDLE_GET_LINE_VALUES_IOCTL, &d) < 0) return 0;
     return d.values[0] & 1;
 }
 
+#ifndef FP_DELAY_ITERS
+#define FP_DELAY_ITERS 20
+#endif
 static inline void fast_delay(void)
 {
-    for (volatile int i = 0; i < 400; i++) __asm__ __volatile__("nop");
+    for (volatile int i = 0; i < FP_DELAY_ITERS; i++) __asm__ __volatile__("nop");
 }
 
 static uint8_t spi_byte(uint8_t tx)
 {
     uint8_t rx = 0;
+    if (use_mmio) {
+        for (int b = 7; b >= 0; b--) {
+            int bit = (tx >> b) & 1;
+            uint32_t v = mmio[MMIO_DO2] & ~(PIN_CS | PIN_CLK | PIN_MOSI);
+            if (bit) v |= PIN_MOSI;
+            mmio[MMIO_DO2] = v;
+            dsb();
+            fast_delay();
+            v |= PIN_CLK;
+            mmio[MMIO_DO2] = v;
+            dsb();
+            fast_delay();
+            if (mmio[MMIO_DI2] & PIN_MISO) rx |= (uint8_t)(1u << b);
+        }
+        return rx;
+    }
     for (int b = 7; b >= 0; b--) {
         int bit = (tx >> b) & 1;
         set_bus(0, 0, bit);
@@ -195,6 +287,8 @@ int ff_trustlet_probe_chip(uint16_t *id) { if (id) *id = 0x9391; return 0; }
 int ff_trustlet_xfer_spi_data(const uint8_t *tx, int txl, uint8_t *rx, int rxl)
 {
     xfer_count++;
+    xfer_tx_bytes += txl;
+    xfer_rx_bytes += rxl;
     set_bus(0, 0, 0);
     usleep(5);
     if (tx) for (int i = 0; i < txl; i++) (void)spi_byte(tx[i]);
@@ -222,6 +316,15 @@ static int save_file(const char *path, const void *buf, size_t len)
 static void power_reset(void)
 {
     /* Verified T800 sequence: power high, reset high 1ms -> low 10ms -> high 10ms */
+    if (use_mmio) {
+        mmio_power(1);
+        usleep(50000);
+        mmio_reset(1); usleep(1000);
+
+        mmio_reset(0); usleep(10000);
+        mmio_reset(1); usleep(10000);
+        return;
+    }
     out_data.values[3] = 1;
     ioctl(out_fd, GPIOHANDLE_SET_LINE_VALUES_IOCTL, &out_data);
     usleep(50000);
@@ -239,9 +342,15 @@ static void power_reset(void)
 static void power_off(void)
 {
     /* release the sensor: CS high, clock low, power off */
-    out_data.values[0] = 1; out_data.values[1] = 0; out_data.values[2] = 0;
-    out_data.values[3] = 0; out_data.values[4] = 1;
-    ioctl(out_fd, GPIOHANDLE_SET_LINE_VALUES_IOCTL, &out_data);
+    if (use_mmio) {
+        mmio_set_bus(1, 0, 0);
+        mmio_power(0);
+        mmio_reset(1);
+    } else {
+        out_data.values[0] = 1; out_data.values[1] = 0; out_data.values[2] = 0;
+        out_data.values[3] = 0; out_data.values[4] = 1;
+        ioctl(out_fd, GPIOHANDLE_SET_LINE_VALUES_IOCTL, &out_data);
+    }
     if (out_fd >= 0) close(out_fd);
     if (in_fd >= 0) close(in_fd);
     if (gpio_fd >= 0) close(gpio_fd);
@@ -257,6 +366,8 @@ __attribute__((constructor)) static void run_capture(void)
 
     LOG("FP: start (out=%s)\n", out_path);
     if (init_gpio() < 0) _exit(10);
+    init_mmio();
+    LOG("FP: transport=%s\n", use_mmio ? "mmio" : "ioctl");
 
     void *h = dlopen(hal_path, RTLD_NOW | RTLD_GLOBAL);
     if (!h) { ERR("FP: dlopen HAL failed\n"); _exit(11); }
@@ -285,22 +396,28 @@ __attribute__((constructor)) static void run_capture(void)
     if (!fw_init || !cfg_init || !init_chip || !initmem || !imgget || !fixb || !white || !norm || !ibp) {
         ERR("FP: missing HAL symbols\n"); power_off(); _exit(14);
     }
+    double t0 = now_ms();
     fw_init();
     cfg_init();
     init_chip();
     initmem();
+    double t1 = now_ms();
     if (!ibp || !*ibp) { ERR("FP: image buffer null\n"); power_off(); _exit(15); }
     unsigned short *ib = *ibp;
     power_reset();
+    double t2 = now_ms();
     LOG("FP: scanning (bit-bang)\n");
     imgget(ib, 1);
-    LOG("FP: scan done, xfers=%d\n", xfer_count);
+    double t3 = now_ms();
+    LOG("FP: scan done, xfers=%d tx=%lld rx=%lld init=%.0fms reset=%.0fms scan=%.0fms\n", xfer_count, xfer_tx_bytes, xfer_rx_bytes, t1 - t0, t2 - t1, t3 - t2);
     fixb(ib);
     white(ib);
     uint8_t *out = (uint8_t *)malloc(16384);
     if (!out) { ERR("FP: out alloc failed\n"); power_off(); _exit(16); }
     for (int i = 0; i < 16384; i++) out[i] = 0;
     norm(ib, out);
+    double t4 = now_ms();
+    LOG("FP: post=%.0fms\n", t4 - t3);
     int rc = save_file(out_path, out, 7840);
     power_off();
     if (rc != 0) { ERR("FP: save failed\n"); _exit(17); }

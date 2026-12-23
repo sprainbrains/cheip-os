@@ -983,6 +983,27 @@ fn plural_apps(n: usize) -> String {
     if n == 1 { tr("1 app") } else { trf("%1 apps", &[&n.to_string()]) }
 }
 
+struct SdInfo {
+    present: bool,
+    mounted: bool,
+    readonly: bool,
+    label: String,
+    used: u64,
+    total: u64,
+}
+
+fn read_sd() -> SdInfo {
+    let present = crate::files::sdcard_present();
+    let mounted = crate::files::sdcard_mounted();
+    let label = crate::files::sdcard_label();
+    let (used, total) = if mounted {
+        crate::files::disk_usage(std::path::Path::new("/media/sdcard")).unwrap_or((0, 0))
+    } else {
+        (0, 0)
+    };
+    SdInfo { present, mounted, readonly: crate::files::sdcard_readonly(), label, used, total }
+}
+
 /// Slow (walks the home, asks the helper and apk): only on a thread
 fn compute_usage() -> Usage {
     use crate::files;
@@ -1049,9 +1070,29 @@ fn demo_usage() -> Usage {
     Usage { used: items.iter().map(|i| i.2).sum(), total: 6010 * M, items }
 }
 
-fn push_storage(ui: &AppWindow, mut u: Usage) {
+fn push_sd(g: &Settings, sd: &SdInfo) {
+    use crate::files::human_size;
+    g.set_sd_present(sd.present);
+    g.set_sd_mounted(sd.mounted);
+    g.set_sd_readonly(sd.readonly);
+    g.set_sd_label(sd.label.clone().into());
+    if sd.mounted && sd.total > 0 {
+        g.set_sd_used(human_size(sd.used).into());
+        g.set_sd_total(human_size(sd.total).into());
+        g.set_sd_free(format!("{} free", human_size(sd.total.saturating_sub(sd.used))).into());
+        g.set_sd_ratio(sd.used as f32 / sd.total as f32);
+    } else {
+        g.set_sd_used("".into());
+        g.set_sd_total("".into());
+        g.set_sd_free("".into());
+        g.set_sd_ratio(0.0);
+    }
+}
+
+fn push_storage(ui: &AppWindow, mut u: Usage, sd: &SdInfo) {
     use crate::files::human_size;
     let g = ui.global::<Settings>();
+    push_sd(&g, sd);
     let ic = ui.global::<Icons>();
     let total = u.total.max(1) as f32;
     // biggest first; System stays last, it is what is left
@@ -1095,16 +1136,19 @@ pub fn storage_scan(ui: &AppWindow, st: &State) {
         return;
     }
     if !st.live {
-        push_storage(ui, demo_usage());
+        push_storage(ui, demo_usage(), &SdInfo { present: false, mounted: false, readonly: false, label: "SD card".into(), used: 0, total: 0 });
         return;
     }
     g.set_storage_busy(true);
+    // the card info is instant: show it while the space is still measured
+    push_sd(&g, &read_sd());
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let u = compute_usage();
+        let sd = read_sd();
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = weak.upgrade() {
-                push_storage(&ui, u);
+                push_storage(&ui, u, &sd);
             }
         });
     });

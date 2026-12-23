@@ -5062,3 +5062,129 @@ msgstr "наушники и номер телефона"
 msgid "This phone has a 32-bit processor"
 msgstr "У этого телефона 32-битный процессор"
 
+
+# Fingerprint unlock (Fplus T800)
+#: shell/ui/screens.slint
+msgid "Scanning fingerprint…"
+msgstr "Сканирую отпечаток…"
+
+#: shell/ui/screens.slint
+msgid "Fingerprint recognised"
+msgstr "Отпечаток распознан"
+
+#: shell/ui/screens.slint
+msgid "Fingerprint not recognised"
+msgstr "Отпечаток не распознан"
+
+#: shell/ui/screens.slint
+msgid "Place your finger again"
+msgstr "Приложите палец ещё раз"
+
+#: shell/ui/screens.slint
+msgid "Fingerprint failed"
+msgstr "Ошибка отпечатка"
+
+#: shell/src/ctl_settings.rs
+msgid "Fingerprint"
+msgstr "Отпечаток"
+
+#: shell/src/ctl_settings.rs
+msgid "Tap again to remove"
+msgstr "Нажмите ещё раз, чтобы удалить"
+
+#: shell/src/ctl_settings.rs
+msgid "Enrolled: tap to remove"
+msgstr "Записан: нажмите, чтобы удалить"
+
+#: shell/src/ctl_settings.rs
+msgid "Add fingerprint"
+msgstr "Добавить отпечаток"
+
+#: shell/src/ctl_settings.rs
+msgid "Touch the sensor to enroll"
+msgstr "Коснитесь датчика, чтобы записать"
+
+#: shell/src/ctl_settings.rs
+msgid "Fingerprint sensor not available on this phone"
+msgstr "Датчик отпечатков на этом телефоне недоступен"
+
+#: shell/src/ctl_settings.rs
+msgid "Touch the fingerprint sensor"
+msgstr "Приложите палец к датчику отпечатков"
+
+#: shell/src/ctl_settings.rs
+msgid "Fingerprint enrolled"
+msgstr "Отпечаток записан"
+
+#: shell/src/ctl_settings.rs
+msgid "Fingerprint not clear, try again"
+msgstr "Отпечаток нечёткий, попробуйте ещё раз"
+
+#: shell/src/ctl_settings.rs
+msgid "Fingerprint enrollment failed"
+msgstr "Не удалось записать отпечаток"
+
+#: shell/src/ctl_settings.rs
+msgid "Fingerprint removed"
+msgstr "Отпечаток удалён"
+
+#: shell/src/ctl_settings.rs
+msgid "Could not remove the fingerprint"
+msgstr "Не удалось удалить отпечаток"
+
+#: shell/src/ctl_settings.rs
+msgid "Fingerprint sensor not available"
+msgstr "Датчик отпечатков недоступен"
+
+#: shell/src/ctl_settings.rs
+msgid "Tap again to remove the fingerprint"
+msgstr "Нажмите ещё раз, чтобы удалить отпечаток"
+
+#: shell/src/ctl_settings.rs
+msgid "Touch the sensor and move finger"
+msgstr "Коснитесь датчика и меняйте положение пальца"
+
+msgid "Touch the sensor with the center of your finger"
+msgstr "Приложите к датчику центр подушечки пальца"
+
+msgid "Move the finger slightly up and touch again"
+msgstr "Слегка сдвиньте палец вверх и коснитесь снова"
+
+msgid "Move the finger slightly down and touch again"
+msgstr "Слегка сдвиньте палец вниз и коснитесь снова"
+
+msgid "Move the finger a little to the left and touch again"
+msgstr "Слегка сдвиньте палец влево и коснитесь снова"
+
+msgid "Move the finger a little to the right and touch again"
+msgstr "Слегка сдвиньте палец вправо и коснитесь снова"
+
+msgid "Rotate the finger slightly and touch again"
+msgstr "Слегка поверните палец и коснитесь снова"
+
+msgid "Touch with the edge of the fingertip"
+msgstr "Коснитесь краем подушечки пальца"
+
+msgid "Keep the finger on the sensor and move it to a new position at each step"
+msgstr "Держите палец на датчике и на каждом шаге меняйте его положение"
+
+msgid "Enrollment cancelled"
+msgstr "Запись отменена"
+
+msgid "Five fingerprints is the maximum"
+msgstr "Можно записать не больше пяти отпечатков"
+
+msgid "SD card"
+msgstr "SD-карта"
+
+msgid "No SD card"
+msgstr "SD-карта не найдена"
+
+msgid "Insert an SD card for photos, music and files"
+msgstr "Вставьте SD-карту для фото, музыки и файлов"
+
+msgid "Inserted, not mounted"
+msgstr "Вставлена, но не смонтирована"
+
+msgid "Read-only"
+msgstr "Только чтение"

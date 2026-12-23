@@ -198,6 +198,17 @@ pub fn push_home(ui: &AppWindow, st: &State) {
         s.set_storage_total(files::human_size(total).into());
         s.set_storage_ratio(if total > 0 { used as f32 / total as f32 } else { 0.0 });
     }
+    if let Some((label, used, total)) = files::sdcard_usage() {
+        f.set_sd_ready(true);
+        f.set_sd_label(label.into());
+        let ro = if files::sdcard_readonly() { format!("{} · ", crate::i18n::tr("Read-only")) } else { String::new() };
+        f.set_sd_storage(format!("{}{} free of {}", ro, files::human_size(total.saturating_sub(used)), files::human_size(total)).into());
+        f.set_sd_ratio(if total > 0 { used as f32 / total as f32 } else { 0.0 });
+    } else {
+        f.set_sd_ready(false);
+        f.set_sd_storage("".into());
+        f.set_sd_ratio(0.0);
+    }
 }
 
 fn push_list(ui: &AppWindow, st: &mut State) {
@@ -211,7 +222,14 @@ fn push_list(ui: &AppWindow, st: &mut State) {
     push_sel(ui, fx);
     let home = files::home();
     let at_home = st.cwd == home;
-    f.set_path_label((if at_home { "Internal storage".to_string() } else { st.cwd.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default() }).into());
+    let at_sd = st.cwd == std::path::Path::new("/media/sdcard");
+    f.set_path_label((if at_home {
+        "Internal storage".to_string()
+    } else if at_sd {
+        "SD card".to_string()
+    } else {
+        st.cwd.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+    }).into());
     f.set_can_up(!at_home);
 }
 
@@ -535,6 +553,10 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         s.cwd = files::home();
         open_category(&ui, &mut s, "folder");
     }));
+    f.on_open_sd(with!(ui, st, |ui, s| {
+        s.cwd = std::path::PathBuf::from("/media/sdcard");
+        open_category(&ui, &mut s, "folder");
+    }));
     f.on_open_category(with!(ui, st, |ui, s, id| { open_category(&ui, &mut s, &id); }));
     f.on_open(with!(ui, st, |ui, s, i| {
         let Some(e) = s.fx.list.get(i as usize).cloned() else { return };
@@ -668,6 +690,12 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     }));
     f.on_stop_audio(with!(ui, st, |ui, s| { stop_player(&ui, &mut s); }));
     f.on_up(with!(ui, st, |ui, s| {
+        if s.cwd == std::path::Path::new("/media/sdcard") {
+            s.fx.view = "home".into();
+            ui.global::<Files>().set_view("home".into());
+            push_home(&ui, &s);
+            return;
+        }
         if let Some(p) = s.cwd.parent().map(|p| p.to_path_buf()) {
             if files::allowed(&p) {
                 s.cwd = p;

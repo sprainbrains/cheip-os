@@ -81,10 +81,10 @@ run_capture() {
 }
 
 run_match() {
-	match_action=$1; match_image=$2; match_tpl=$3
+	match_action=$1; match_image=$2; match_tpl=${3:-}; match_many=${4:-}
 	LD_LIBRARY_PATH="$DIR/lib64" LD_PRELOAD="$DIR/libcheipfp-match.so" \
 	FP_ACTION="$match_action" FP_IMAGE="$match_image" FP_TEMPLATE="$match_tpl" \
-	FP_TA="$DIR/ff_ta.elf" FP_CFG="$DIR/halcfg.bin" \
+	FP_TEMPLATES="$match_many" FP_TA="$DIR/ff_ta.elf" FP_CFG="$DIR/halcfg.bin" \
 		"$DIR/bin/linker64" "$DIR/bin/sh" -c true
 }
 
@@ -101,18 +101,12 @@ make_tmp() {
 	trap 'rm -rf "$TMPD"; rm -f "$CANCEL"' EXIT INT TERM
 }
 
-# Enroll one image into one template file and check that it verifies
+# Enroll one image into one template file (the matcher also verifies the
+# new template against the image before writing it)
 enroll_frame() {
 	frame_img=$1; frame_out=$2
 	rm -f "$frame_out"
-	run_match enroll "$frame_img" "$frame_out"; frame_rc=$?
-	[ "$frame_rc" = 0 ] || return "$frame_rc"
-	run_match verify "$frame_img" "$frame_out"; frame_rc=$?
-	if [ "$frame_rc" != 0 ]; then
-		rm -f "$frame_out"
-		return "$frame_rc"
-	fi
-	return 0
+	run_match enroll "$frame_img" "$frame_out"
 }
 
 # Install the template files collected in $1 as finger slot $2
@@ -140,27 +134,31 @@ install_templates() {
 	return 0
 }
 
-# Capture one frame and match it against every saved finger/template
+# Capture one frame and match it against every saved finger/template in one
+# matcher process (one / manifest list of template paths)
 verify_frame() {
 	ver_img=$1
+	ver_manifest="/run/cheip-fingerprint.tpl.$$"
+	: > "$ver_manifest" || return 5
 	ver_found=0
-	ver_poor=0
 	ver_slot=0
 	while [ "$ver_slot" -lt "$MAX_FINGERS" ]; do
 		if slot_has "$ver_slot"; then
-			ver_found=1
 			for ver_tpl in "$FINGERS/$ver_slot"/*.bin; do
 				[ -s "$ver_tpl" ] || continue
-				run_match verify "$ver_img" "$ver_tpl"; ver_rc=$?
-				[ "$ver_rc" = 0 ] && return 0
-				[ "$ver_rc" = 3 ] && ver_poor=1
+				/bin/echo "$ver_tpl" >> "$ver_manifest"
+				ver_found=1
 			done
 		fi
 		ver_slot=$((ver_slot + 1))
 	done
-	[ "$ver_found" = 1 ] || return 4
-	[ "$ver_poor" = 1 ] && return 3
-	return 2
+	if [ "$ver_found" = 0 ]; then
+		rm -f "$ver_manifest"
+		return 4
+	fi
+	run_match verify "$ver_img" "" "$ver_manifest"; ver_rc=$?
+	rm -f "$ver_manifest"
+	return "$ver_rc"
 }
 
 cmd=${1:-}
@@ -223,7 +221,7 @@ case "$cmd" in
 			# External echo exits at once, so the shell sees each step
 			# without stdout buffering; the user moves the finger in the pause.
 			/bin/echo "STEP $step $FRAMES"
-			sleep 1
+			sleep 0.5
 			if run_capture "$TMPD/scan.raw"; then
 				if enroll_frame "$TMPD/scan.raw" "$TMPD/tpls/$step.bin"; then
 					good=$((good + 1))

@@ -225,6 +225,16 @@ __attribute__((constructor)) static void run_match(void)
                 r, tpl_type, tpl_size);
             _exit(5);
         }
+        /* The frame must verify against the template just enrolled, in the
+         * same process: saves a second TA startup during enrollment. */
+        {
+            int (*inittpl)(int, unsigned char, unsigned int, void *) =
+                (int (*)(int, unsigned char, unsigned int, void *))(base + TA_INIT_ALG_TPL);
+            int (*identify)(const void *) = (int (*)(const void *))(base + TA_IDENTIFY);
+            r = inittpl(0, tpl_type, tpl_size, g_out);
+            if (r == 0) r = identify(g_img);
+            if (r != 0) _exit(r == -3 ? 3 : 5);
+        }
         if (write_file_atomic(tpl_path, g_out, tpl_size) != 0) {
             fp_err("cheip-fingerprint: cannot write template %s\n", tpl_path);
             _exit(5);
@@ -233,14 +243,51 @@ __attribute__((constructor)) static void run_match(void)
     }
 
     if (action[0] == 'v' && action[1] == 'e') {
+        int (*inittpl)(int, unsigned char, unsigned int, void *) =
+            (int (*)(int, unsigned char, unsigned int, void *))(base + TA_INIT_ALG_TPL);
+        int (*identify)(const void *) = (int (*)(const void *))(base + TA_IDENTIFY);
+        const char *manifest = fp_getenv("FP_TEMPLATES");
+        if (manifest && *manifest) {
+            /* Several templates of all enrolled fingers in one TA process */
+            static char man[16384];
+            long mlen = read_file(manifest, man, sizeof(man) - 1);
+            if (mlen <= 0) _exit(4);
+            man[mlen] = 0;
+            int found = 0, loaded = 0, poor = 0, last = -2;
+            char *p = man;
+            while (*p) {
+                char *e = p;
+                while (*e && *e != '\n' && *e != '\r') e++;
+                char save = *e;
+                *e = 0;
+                if (*p) {
+                    found = 1;
+                    long tlen = read_file(p, g_tpl, sizeof(g_tpl));
+                    if (tlen >= 16) {
+                        int r = inittpl(0, 0x79, (unsigned int)tlen, g_tpl);
+                        if (r == 0) {
+                            loaded = 1;
+                            r = identify(g_img);
+                            if (r == 0) _exit(0);
+                            if (r == -3) { poor = 1; break; }
+                            else if (r != -2) last = r;
+                        }
+                    }
+                }
+                if (!save) break;
+                p = e + 1;
+            }
+            if (!found) _exit(4);
+            if (!loaded) _exit(4);
+            if (poor) _exit(3);
+            if (last != -2) _exit(5);
+            _exit(2);
+        }
         long tlen = read_file(tpl_path, g_tpl, sizeof(g_tpl));
         if (tlen < 16) {
             fp_err("cheip-fingerprint: no fingerprint template file\n");
             _exit(4);
         }
-        int (*inittpl)(int, unsigned char, unsigned int, void *) =
-            (int (*)(int, unsigned char, unsigned int, void *))(base + TA_INIT_ALG_TPL);
-        int (*identify)(const void *) = (int (*)(const void *))(base + TA_IDENTIFY);
         int r = inittpl(0, 0x79, (unsigned int)tlen, g_tpl);
         if (r != 0) {
             fp_err("cheip-fingerprint: template load failed (%d)\n", r);
