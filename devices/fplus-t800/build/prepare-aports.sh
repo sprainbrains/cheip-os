@@ -13,5 +13,6 @@ rm -rf "$K" "$D"
 cp -r "$DEV/pmaports/linux-fplus-t800" "$K"
 cp -r "$DEV/device-fplus-t800" "$D"
 cp "$DEV"/kernel/*.patch "$DEV"/kernel/mt6771-fplus-t800.dts \
+	"$DEV"/kernel/t800-modem.dtsi \
 	"$DEV"/kernel/config-fplus-t800.aarch64 "$DEV"/kernel/dtbwrap.py "$K/"
 echo "prepared $K and $D"
