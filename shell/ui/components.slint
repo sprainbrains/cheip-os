@@ -174,8 +174,7 @@ export component StatusBar inherits Rectangle {
         if Sys.has-cell: HorizontalLayout {
             spacing: 4px;
             horizontal-stretch: 0;
-            if Sys.operator-name != "": Text { text: Sys.operator-name; color: root.fg; font-family: Theme.body; font-size: 11px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 0; }
-            if Sys.cell-tech != "": Text { text: Sys.cell-tech; color: root.fg; font-family: Theme.body; font-size: 10px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 0; }
+            if Sys.operator-name != "": Text { height: 28px; text: Sys.operator-name; color: root.fg; font-family: Theme.body; font-size: 11px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 0; }
             Rectangle {
                 width: 15px; height: 28px;
                 for b in 4: Rectangle {
@@ -183,6 +182,7 @@ export component StatusBar inherits Rectangle {
                     background: b < Sys.cell-bars ? root.fg : root.fg.with-alpha(0.3);
                 }
             }
+            if Sys.cell-tech != "": Text { height: 28px; text: Sys.cell-tech; color: root.fg; font-family: Theme.body; font-size: 10px; font-weight: 700; vertical-alignment: center; horizontal-stretch: 0; }
         }
         if Sys.has-battery && root.pct: Text {
             text: Sys.battery + "%"; color: root.fg; font-family: Theme.body; font-size: 13px; font-weight: 600; vertical-alignment: center; horizontal-stretch: 0;

@@ -138,7 +138,12 @@ FIXED = ["January", "February", "March", "April", "May", "June", "July", "August
          "Suspended. It starts by itself when you open an Android app", "Setting up Android…", "Not reported", "Not reported by the driver",
          "System and updates", "Updates of Cheip OS, Android", "App updates",
          "Notes, messages, contacts, alarms", "Tap again to erase notes, messages, calls and alarms",
-         "In", "nothing", "Once", "Every day", "Weekdays", "Weekends", "Clear", "Mostly clear", "Partly cloudy", "Cloudy", "Fog", "Drizzle", "Rain", "Heavy rain", "Snow", "Showers", "Heavy showers", "Snow showers", "Thunderstorm"]
+         "In", "nothing", "Once", "Every day", "Weekdays", "Weekends", "Clear", "Mostly clear", "Partly cloudy", "Cloudy", "Fog", "Drizzle", "Rain", "Heavy rain", "Snow", "Showers", "Heavy showers", "Snow showers", "Thunderstorm",
+         # T800 modem UI: values built dynamically in Rust
+         "Not set", "Connected", "Disconnected", "Connecting…", "MMS APN", "LTE", "3G", "2G", "Auto", "Modem mode",
+         "Share mobile data over USB", "Mobile data settings for this SIM", "Mobile data settings for %1",
+         "Leave a field not set to use the operator default.", "Invalid value", "Network mode", "Access Point Names",
+         "APN", "Username", "Password", "MMS", "MMSC", "MMS proxy"]
 
 def entry(k):
     if "\x04" in k:

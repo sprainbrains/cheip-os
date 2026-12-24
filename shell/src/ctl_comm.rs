@@ -913,6 +913,7 @@ pub fn timers(ui: &AppWindow, st: &Shared) -> Vec<slint::Timer> {
             set.set_modem_signal(if ok { format!("{}%", ms.signal) } else { "--".into() }.into());
             set.set_modem_state(ms.state.clone().into());
             set.set_modem_data(ms.data.clone().into());
+            set.set_modem_mode(ms.mode.clone().into());
             crate::ctl_settings::refresh_modem(&ui);
             // SIM PIN or PUK: its screen comes first, once per start unless
             // a code was wrong (then it stays until the SIM is open or skipped)

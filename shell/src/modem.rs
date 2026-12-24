@@ -87,10 +87,23 @@ pub struct Status {
     pub failed: String,
     /// mobile data bearer state from modemd: "up", "down" or "connecting"
     pub data: String,
+    /// SIM IMSI reported by modemd
+    pub imsi: String,
+    /// preferred network mode: auto, lte, 3g or 2g
+    pub mode: String,
 }
 
 /// Airplane mode on: the modem is never switched on by keep_up
 pub static AIRPLANE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Last SIM IMSI seen by status(), for provider/APN lookups without blocking.
+static LAST_IMSI: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+fn pref(key: &str) -> Option<String> {
+    let st = crate::controller::shared()?;
+    let s = st.try_borrow().ok()?;
+    s.store.data.prefs.get(key).cloned()
+}
 
 /// Called every few seconds with the modem status, on the modem thread.
 /// ModemManager leaves the modem off ("disabled") after the PIN and never
@@ -141,6 +154,12 @@ pub fn status() -> Status {
         _ => String::new(),
     };
     let csq = net.get("signal").and_then(|v| v.parse::<i32>().ok()).unwrap_or(-1);
+    let imsi = net.get("imsi").cloned().unwrap_or_default();
+    if !imsi.is_empty() {
+        if let Ok(mut last) = LAST_IMSI.lock() {
+            *last = imsi.clone();
+        }
+    }
     Status {
         present,
         operator: operator_label(net.get("operator").map(|s| s.as_str()).unwrap_or("")),
@@ -152,6 +171,8 @@ pub fn status() -> Status {
         sim: "modem".into(),
         failed: if sim == "absent" { "sim-missing".into() } else { String::new() },
         data: kv.get("data").cloned().unwrap_or_else(|| "down".into()),
+        imsi,
+        mode: net.get("mode").cloned().unwrap_or_else(|| kv.get("mode").cloned().unwrap_or_else(|| "auto".into())),
     }
 }
 
@@ -246,6 +267,8 @@ pub fn status_from(kv: &HashMap<String, String>) -> Status {
         sim: get("modem.generic.sim"),
         failed: get("modem.generic.state-failed-reason"),
         data: String::new(),
+        imsi: String::new(),
+        mode: String::new(),
     }
 }
 
@@ -361,8 +384,38 @@ pub fn call_from(path: &str, kv: &HashMap<String, String>) -> Call {
     }
 }
 
+static CALLS: std::sync::Mutex<Vec<Call>> = std::sync::Mutex::new(Vec::new());
+
+/// Query the modem for the current call; safe to call off the UI thread only.
+pub fn poll_calls() {
+    let list = query_calls();
+    if let Ok(mut c) = CALLS.lock() {
+        *c = list;
+    }
+}
+
+fn query_calls() -> Vec<Call> {
+    let Ok(body) = crate::modem_client::cmd("call status") else { return vec![] };
+    let kv: HashMap<String, String> = body
+        .lines()
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .collect();
+    let state = kv.get("state").cloned().unwrap_or_default();
+    if state.is_empty() || state == "idle" {
+        return vec![];
+    }
+    vec![Call {
+        path: "call".into(),
+        number: kv.get("number").cloned().unwrap_or_default(),
+        incoming: kv.get("incoming").map(|v| v == "1").unwrap_or(false),
+        state,
+    }]
+}
+
+/// Last call state polled by the background modem-call thread (never blocks UI).
 pub fn calls() -> Vec<Call> {
-    Vec::new()
+    CALLS.lock().map(|c| c.clone()).unwrap_or_default()
 }
 
 /// Avvia una chiamata, restituisce il percorso D-Bus
@@ -565,9 +618,24 @@ pub fn ensure_data_connection() -> bool {
     if have {
         return true;
     }
+    let up = |apn: &str| -> bool {
+        let user = pref("apn_user").map(|v| v.trim().to_string()).unwrap_or_default();
+        let pass = pref("apn_pass").map(|v| v.trim().to_string()).unwrap_or_default();
+        let line = if user.is_empty() {
+            format!("data up {apn}")
+        } else if pass.is_empty() {
+            format!("data up {apn} {user}")
+        } else {
+            format!("data up {apn} {user} {pass}")
+        };
+        crate::modem_client::cmd(&line).is_ok()
+    };
+    if let Some(apn) = pref("apn_internet").map(|v| v.trim().to_string()).filter(|v| !v.is_empty()) {
+        return up(&apn);
+    }
     if let Ok(apn) = std::env::var("FPLUS_T800_APN") {
         if !apn.is_empty() {
-            return crate::modem_client::cmd(&format!("data up {apn}")).is_ok();
+            return up(&apn);
         }
     }
     // T800 standalone modemd: derive the APN from the SIM IMSI (first five
@@ -575,16 +643,75 @@ pub fn ensure_data_connection() -> bool {
     if let Ok(body) = crate::modem_client::cmd("network") {
         if let Some(imsi) = body.lines().find_map(|l| l.strip_prefix("imsi=")) {
             if let Some(apn) = apn_for(imsi.get(..5).unwrap_or("")) {
-                return crate::modem_client::cmd(&format!("data up {apn}")).is_ok();
+                return up(&apn);
             }
         }
     }
-    crate::modem_client::cmd("data up internet").is_ok()
+    up("internet")
 }
 
 /// Take down the T800 mobile data interface/route without tearing the bearer.
 pub fn disconnect_data() -> bool {
     crate::modem_client::cmd("data down").is_ok()
+}
+
+/// Preferred radio mode: auto (LTE/3G/2G), lte, 3g or 2g.
+pub fn set_network_mode(mode: &str) -> bool {
+    crate::modem_client::cmd(&format!("network setmode {mode}")).is_ok()
+}
+
+pub fn provider_xml() -> String {
+    std::fs::read_to_string("/usr/share/mobile-broadband-provider-info/serviceproviders.xml").unwrap_or_default()
+}
+
+fn last_imsi() -> String {
+    LAST_IMSI.lock().map(|s| s.clone()).unwrap_or_default()
+}
+
+/// The default internet APN of the SIM in the modem, if known.
+pub fn default_apn() -> String {
+    let imsi = last_imsi();
+    if imsi.len() >= 5 {
+        if let Some(apn) = apn_for(&imsi[..5]) {
+            return apn;
+        }
+    }
+    String::new()
+}
+
+/// (APN, MMSC, MMS proxy) of the SIM's operator from the provider table.
+pub fn mms_defaults() -> (String, String, String) {
+    let imsi = last_imsi();
+    if imsi.len() < 5 {
+        return (String::new(), String::new(), String::new());
+    }
+    let code = &imsi[..5];
+    let (mcc, mnc) = code.split_at(3);
+    let xml = provider_xml();
+    mms_in(&xml, mcc, mnc).unwrap_or_default()
+}
+
+/// Parse the first MMS APN block of a matching provider.
+pub fn mms_in(xml: &str, mcc: &str, mnc: &str) -> Option<(String, String, String)> {
+    let mnc_alt = mnc.trim_start_matches('0');
+    for prov in xml.split("<provider").skip(1) {
+        let prov = prov.split("</provider>").next().unwrap_or("");
+        let Some(gsm) = prov.split("<gsm>").nth(1).and_then(|v| v.split("</gsm>").next()) else { continue };
+        let matches = gsm.split("<network-id").skip(1).any(|n| {
+            let get = |k: &str| n.split(&format!("{k}=\"")).nth(1).and_then(|v| v.split('"').next()).unwrap_or("");
+            get("mcc") == mcc && (get("mnc") == mnc || get("mnc").trim_start_matches('0') == mnc_alt)
+        });
+        if !matches {
+            continue;
+        }
+        let Some(pick) = gsm.split("<apn ").skip(1).find(|a| a.contains("usage type=\"mms\"")) else { continue };
+        let Some(apn) = pick.split("value=\"").nth(1).and_then(|v| v.split('"').next()) else { continue };
+        let tag = |name: &str| -> String {
+            pick.split(&format!("<{name}>")).nth(1).and_then(|v| v.split(&format!("</{name}>")).next()).map(|v| v.trim().to_string()).unwrap_or_default()
+        };
+        return Some((apn.to_string(), tag("mmsc"), tag("mmsproxy")));
+    }
+    None
 }
 
 /// The internet APN of an operator (MCC+MNC, "22201") from

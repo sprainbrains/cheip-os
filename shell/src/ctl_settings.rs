@@ -66,6 +66,28 @@ thread_local! {
     static BT_BUSY: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
     static BT_TICK: std::cell::RefCell<Option<slint::Timer>> = const { std::cell::RefCell::new(None) };
     static FP_ERASE_ARMED: std::cell::Cell<i32> = const { std::cell::Cell::new(-1) };
+    static EDIT_KEY: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
+}
+static TETHER_LOCK: Mutex<()> = Mutex::new(());
+
+fn apply_tether() {
+    let _g = TETHER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let (live, want) = match shared() {
+        Some(st) => match st.try_borrow() {
+            Ok(s) => (s.live, s.store.data.prefs.get("t_hotspot").map(|v| v == "1").unwrap_or(false)),
+            Err(_) => return,
+        },
+        None => return,
+    };
+    if !live {
+        return;
+    }
+    if want {
+        crate::system::helper(&["tether", "on"]);
+        crate::modem::ensure_data_connection();
+    } else {
+        crate::system::helper(&["tether", "off"]);
+    }
 }
 
 /// 20 s scan; the list refreshes every 3 s while it runs
@@ -434,6 +456,14 @@ fn opt(st: &State, k: &str) -> String {
         let cur = st.store.data.prefs.get("kbd_lang").map(|v| v.as_str()).unwrap_or(if crate::i18n::current() == "ru" { "ru" } else { "en" });
         return if cur == "ru" { "Русский" } else { "English" }.into();
     }
+    if k == "net_mode" {
+        return match st.store.data.prefs.get(k).map(String::as_str) {
+            Some("lte") => "LTE",
+            Some("3g") => "3G",
+            Some("2g") => "2G",
+            _ => "Auto",
+        }.into();
+    }
     if let Some(v) = st.store.data.prefs.get(k) {
         return v.clone();
     }
@@ -456,6 +486,7 @@ fn opt_list(ui: &AppWindow, _st: &State, k: &str) -> Vec<String> {
     match k {
         "lang" => crate::i18n::languages().iter().map(|(_, n)| n.to_string()).collect(),
         "kbd_lang" => vec!["English".into(), "Русский".into()],
+        "net_mode" => vec!["Auto".into(), "LTE".into(), "3G".into(), "2G".into()],
         "lock_left" | "lock_right" | "powerapp" => {
             let mut v: Vec<String> = vec![if k == "powerapp" { "Off" } else { "None" }.into(), "Flashlight".into(), "Camera".into()];
             let mut apps: Vec<String> = ui.global::<Shell>().get_apps().iter()
@@ -482,6 +513,7 @@ fn opt_title(k: &str) -> &'static str {
         "nightsched" => "Night Light turns on",
         "gridcols" | "gridtab" => "Home grid",
         "iconsize" => "Icon size",
+        "net_mode" => "Network mode",
         _ => "Choose",
     }
 }
@@ -525,6 +557,27 @@ fn opt_picked(ui: &AppWindow, s: &mut State, k: &str, val: &str) {
                 }
             });
         });
+        return;
+    }
+    if k == "net_mode" {
+        let code = match val {
+            "LTE" => "lte",
+            "3G" => "3g",
+            "2G" => "2g",
+            _ => "auto",
+        };
+        s.store.data.prefs.insert("net_mode".into(), code.into());
+        s.store.save();
+        let want = s.store.data.prefs.get("t_dati").map(|v| v == "1").unwrap_or(false);
+        if s.live {
+            let mode = code.to_string();
+            std::thread::spawn(move || {
+                if crate::modem::set_network_mode(&mode) && want {
+                    std::thread::sleep(std::time::Duration::from_secs(3));
+                    crate::modem::ensure_data_connection();
+                }
+            });
+        }
         return;
     }
     s.store.data.prefs.insert(k.to_string(), val.to_string());
@@ -666,6 +719,42 @@ fn pb(st: &State, k: &str, def: bool) -> bool {
     st.store.data.prefs.get(k).map(|v| v == "1").unwrap_or(def)
 }
 
+fn apn_default(key: &str) -> String {
+    match key {
+        "apn_internet" => crate::modem::default_apn(),
+        "apn_mms" => crate::modem::mms_defaults().0,
+        "mmsc" => crate::modem::mms_defaults().1,
+        "mms_proxy" => crate::modem::mms_defaults().2,
+        _ => String::new(),
+    }
+}
+
+fn apn_field(st: &State, key: &str) -> String {
+    st.store.data.prefs.get(key).cloned().filter(|v| !v.trim().is_empty()).unwrap_or_else(|| apn_default(key))
+}
+
+fn apn_title(key: &str) -> &'static str {
+    match key {
+        "apn_internet" => "APN",
+        "apn_user" => "Username",
+        "apn_pass" => "Password",
+        "apn_mms" => "MMS APN",
+        "mmsc" => "MMSC",
+        "mms_proxy" => "MMS proxy",
+        _ => "Value",
+    }
+}
+
+fn apn_value_ok(key: &str, v: &str) -> bool {
+    if v.is_empty() {
+        return true;
+    }
+    if v.len() > 256 || v.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    !matches!(key, "apn_internet" | "apn_mms") || v.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+}
+
 fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
     let i = ui.global::<Icons>();
     let t = |id: &str| st.toggle_on(id);
@@ -683,17 +772,47 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                 "connecting" => "Connecting…",
                 _ => "Disconnected",
             };
+            let mode_label = opt(st, "net_mode");
+            let apn_raw = apn_field(st, "apn_internet");
+            let apn_sum = if apn_raw.is_empty() { "Not set".to_string() } else { apn_raw };
             v.extend([
                 // no modem: the switch could only lie, so it is shown off with the reason
                 if st.modem_ok { sw("t:dati", "Mobile data", "Use data over the mobile network", t("dati")) } else { off("Mobile data", "Needs a modem driver") },
+                if st.modem_ok { sw("t:hotspot", "Modem mode", "Share mobile data over USB", pb(st, "t_hotspot", false)) } else { off("Modem mode", "Needs a modem driver") },
                 sw("t:airplane", "Airplane mode", "Turns off all radios", t("airplane")),
-                off("Hotspot", "Needs mobile data and tethering support"),
                 h("SIM"),
                 val("", "Carrier", if carrier.is_empty() { "No SIM card found" } else { &carrier }),
                 val("", "Signal", if signal.is_empty() { "No signal" } else { &signal }),
+                val("opt:net_mode", "Network mode", &mode_label),
+                nav("nav:apn", "Access Point Names", &apn_sum, i.get_data_f()),
                 val("", "Data connection", data_label),
             ]);
             ("Network & internet".into(), v)
+        }
+        "apn" => {
+            let carrier = ui.global::<Settings>().get_modem_operator().to_string();
+            let note_txt = if carrier.is_empty() { crate::i18n::tr("Mobile data settings for this SIM") } else { crate::i18n::trf("Mobile data settings for %1", &[&carrier]) };
+            let hdr = note(&note_txt);
+            let raw_apn = apn_field(st, "apn_internet");
+            let raw_user = apn_field(st, "apn_user");
+            let raw_pass = apn_field(st, "apn_pass");
+            let raw_mms = apn_field(st, "apn_mms");
+            let raw_mmsc = apn_field(st, "mmsc");
+            let raw_proxy = apn_field(st, "mms_proxy");
+            let show = |v: &str| if v.is_empty() { "Not set".to_string() } else { v.to_string() };
+            let v = vec![
+                hdr,
+                h("Mobile data"),
+                val("act:apn_internet", "APN", &show(&raw_apn)),
+                val("act:apn_user", "Username", &show(&raw_user)),
+                val("act:apn_pass", "Password", &show(&raw_pass)),
+                h("MMS"),
+                val("act:apn_mms", "APN", &show(&raw_mms)),
+                val("act:mmsc", "MMSC", &show(&raw_mmsc)),
+                val("act:mms_proxy", "MMS proxy", &show(&raw_proxy)),
+                note("Leave a field not set to use the operator default."),
+            ];
+            ("Access Point Names".into(), v)
         }
         "devices" => {
             let mut v = vec![sw("t:bt", "Bluetooth", "Headphones, speakers and cars", t("bt"))];
@@ -1239,7 +1358,7 @@ pub fn push_page(ui: &AppWindow, st: &State, page: &str) {
 }
 
 /// Pages made of generated rows: their rows are searched one by one
-const GEN_PAGES: [&str; 15] = ["network", "devices", "apps", "notifications", "display", "nightlight", "security", "lockscreen", "location", "system", "gestures", "datetime", "reset", "developer", "about"];
+const GEN_PAGES: [&str; 16] = ["network", "apn", "devices", "apps", "notifications", "display", "nightlight", "security", "lockscreen", "location", "system", "gestures", "datetime", "reset", "developer", "about"];
 /// Hand-made pages: searched by title and these words
 const CUSTOM_INDEX: [(&str, &str, &str); 10] = [
     ("wifi", "Wi-Fi", "internet wireless network password connect"),
@@ -1562,6 +1681,13 @@ fn fp_remove(ui: &AppWindow, slot: i32) {
 }
 
 pub fn wire(ui: &AppWindow, st: &Shared) {
+    // Restore USB tethering if it was left on across a reboot.
+    {
+        let live_on = st.try_borrow().ok().map(|s| s.live && s.store.data.prefs.get("t_hotspot").map(|v| v == "1").unwrap_or(false)).unwrap_or(false);
+        if live_on {
+            std::thread::spawn(apply_tether);
+        }
+    }
     // the language chosen in Settings > System > Language
     let kbd_lang = if let Ok(s) = st.try_borrow() {
         if let Some(l) = s.store.data.prefs.get("lang") {
@@ -1635,6 +1761,38 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         move |t| {
             let Some(ui) = w.upgrade() else { return };
             let Some(st) = shared() else { return };
+            let edit_key = EDIT_KEY.with(|k| k.borrow().clone());
+            if !edit_key.is_empty() {
+                let val = t.trim().to_string();
+                if !apn_value_ok(&edit_key, &val) {
+                    toast(&ui, "Invalid value");
+                    return;
+                }
+                ui.global::<Settings>().set_name_open(false);
+                let live = {
+                    let Ok(mut s) = st.try_borrow_mut() else { return };
+                    if val.is_empty() {
+                        s.store.data.prefs.remove(&edit_key);
+                    } else {
+                        s.store.data.prefs.insert(edit_key.clone(), val.clone());
+                    }
+                    s.store.save();
+                    s.live
+                };
+                EDIT_KEY.with(|k| k.borrow_mut().clear());
+                if live && edit_key == "apn_internet" {
+                    let want = st.try_borrow().ok().and_then(|s| s.store.data.prefs.get("t_dati").map(|v| v == "1")).unwrap_or(false);
+                    std::thread::spawn(move || {
+                        let _ = crate::modem::disconnect_data();
+                        if want {
+                            crate::modem::ensure_data_connection();
+                        }
+                    });
+                }
+                refresh(&ui);
+                toast(&ui, "Saved");
+                return;
+            }
             let name = clean_name(&t);
             if name.is_empty() {
                 toast(&ui, "Letters and numbers only");
@@ -1827,7 +1985,16 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 g.set_choice_items(slint::ModelRc::new(slint::VecModel::from(list.into_iter().map(|x| slint::SharedString::from(tr(&x))).collect::<Vec<_>>())));
                 g.set_choice_open(true);
             }
+        } else if matches!(key.as_str(), "act:apn_internet" | "act:apn_user" | "act:apn_pass" | "act:apn_mms" | "act:mmsc" | "act:mms_proxy") {
+            let k = key.strip_prefix("act:").unwrap_or("").to_string();
+            let raw = apn_field(&s, &k);
+            EDIT_KEY.with(|e| *e.borrow_mut() = k.clone());
+            let g = ui.global::<Settings>();
+            g.set_name_title(crate::i18n::tr(apn_title(&k)).into());
+            g.set_name_text(raw.into());
+            g.set_name_open(true);
         } else if key == "act:devname" {
+            EDIT_KEY.with(|e| e.borrow_mut().clear());
             let g = ui.global::<Settings>();
             g.set_name_title(crate::i18n::tr("Device name").into());
             g.set_name_text(device_name(&s).into());
@@ -1983,6 +2150,25 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     s.on_row_toggled(|key, on| {
         let Some(ui) = crate::controller::ui_handle() else { return };
         let key = key.to_string();
+        if key == "t:hotspot" {
+            let live = if let Some(st) = shared() {
+                if let Ok(mut s) = st.try_borrow_mut() {
+                    s.store.data.prefs.insert("t_hotspot".into(), if on { "1" } else { "0" }.into());
+                    s.store.save();
+                    s.live
+                } else { false }
+            } else { false };
+            if live {
+                std::thread::spawn(apply_tether);
+            }
+            if let Some(st) = shared() {
+                if let Ok(s) = st.try_borrow() {
+                    refresh(&ui);
+                    let _ = s;
+                }
+            }
+            return;
+        }
         if let Some(id) = key.strip_prefix("t:") {
             ui.global::<Sys>().invoke_toggle(id.into());
         } else if let Some(id) = key.strip_prefix("n:") {

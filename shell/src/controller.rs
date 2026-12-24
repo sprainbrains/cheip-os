@@ -1471,6 +1471,12 @@ pub fn start_hw_thread() {
         }
         std::thread::sleep(std::time::Duration::from_secs(6));
     });
+    // Calls are polled off the UI thread: AT+CLCC / the single-threaded
+    // modemd must never stall the Slint event loop.
+    let _ = std::thread::Builder::new().name("modem-calls".into()).spawn(|| loop {
+        let _ = std::panic::catch_unwind(crate::modem::poll_calls);
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    });
     let _ = std::thread::Builder::new().name("hw-reader".into()).spawn(|| {
         let mut ticks = None;
         let mut n: u32 = 0;
@@ -1850,9 +1856,10 @@ fn push_hw(ui: &AppWindow) {
         s.set_cell_bars(((m.signal.clamp(0, 100) + 12) / 25).min(4));
         let t = m.tech.to_lowercase();
         s.set_cell_tech(
-            if t.contains("lte") || t.contains("5g") { "4G" }
-            else if t.contains("hspa") || t.contains("umts") || t.contains("evdo") { "3G" }
-            else if t.contains("edge") || t.contains("gprs") || t.contains("gsm") { "2G" }
+            if t.contains("5g") || t.contains("nr") { "5G" }
+            else if t.contains("lte") { "LTE" }
+            else if t.contains("3g") || t.contains("hspa") || t.contains("hsupa") || t.contains("hsdpa") || t.contains("umts") || t.contains("evdo") { "3G" }
+            else if t.contains("2g") || t.contains("edge") || t.contains("gprs") || t.contains("gsm") { "2G" }
             else { "" }
             .into(),
         );
