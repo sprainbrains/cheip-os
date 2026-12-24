@@ -1,0 +1,61 @@
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include "../modemd.h"
+
+/* stubs for unresolved at functions in modemd_sms.c */
+int modemd_at_open(const char *d, int b) { (void)d; (void)b; return -1; }
+void modemd_at_close(struct modemd_at *a) { (void)a; }
+int modemd_at_cmd(struct modemd_at *a, const char *c, char *r, size_t l, int t)
+{ (void)a; (void)c; (void)r; (void)l; (void)t; return -1; }
+int modemd_at_cmd_prompt(struct modemd_at *a, const char *c, const char *p, size_t pl, char e, char *r, size_t l, int t)
+{ (void)a; (void)c; (void)p; (void)pl; (void)e; (void)r; (void)l; (void)t; return -1; }
+int modemd_at_expect(struct modemd_at *a, const char *p, char *o, size_t l)
+{ (void)a; (void)p; (void)o; (void)l; return -1; }
+
+int main(void)
+{
+	char pdu[1024];
+	struct modemd_sms sms;
+	struct modemd_sms *items = NULL;
+	size_t n = 0;
+	const char *ucs2_deliver =
+		"00000B919700214365F70008622142214365000C041F04400438043204350442";
+	const char *gsm7_deliver =
+		"00000281210000621042214365000141";
+	const char *cmgl =
+		"AT+CMGL=4\r\r\n+CMGL: 7,0,,25\r\n"
+		"00000B919700214365F70008622142214365000C041F04400438043204350442\r\n"
+		"OK\r\n";
+
+	assert(modemd_sms_encode_submit("1234", "Hello", pdu, sizeof(pdu)) == 0);
+	assert(!strncmp(pdu, "0001000481", 10));
+	assert(strstr(pdu, "0000") != NULL);
+
+	assert(modemd_sms_encode_submit("+79001234567", "Привет", pdu, sizeof(pdu)) == 0);
+	assert(!strncmp(pdu, "0001000B91", 10));
+	assert(strstr(pdu, "08") != NULL);
+
+	memset(&sms, 0, sizeof(sms));
+	assert(modemd_sms_decode_deliver(ucs2_deliver, &sms) == 0);
+	assert(!strcmp(sms.number, "+79001234567"));
+	assert(sms.text && !strcmp(sms.text, "Привет"));
+	assert(strstr(sms.ts, "26-12-24 12:34:56") != NULL);
+	free(sms.text);
+
+	memset(&sms, 0, sizeof(sms));
+	assert(modemd_sms_decode_deliver(gsm7_deliver, &sms) == 0);
+	assert(!strcmp(sms.number, "12"));
+	assert(sms.text && !strcmp(sms.text, "A"));
+	free(sms.text);
+
+	assert(modemd_sms_parse_list_response(cmgl, &items, &n) == 0);
+	assert(n == 1);
+	assert(!strcmp(items[0].id, "7"));
+	assert(!strcmp(items[0].number, "+79001234567"));
+	assert(!strcmp(items[0].text, "Привет"));
+	modemd_sms_free(items, n);
+	puts("test_sms_pdu: OK");
+	return 0;
+}

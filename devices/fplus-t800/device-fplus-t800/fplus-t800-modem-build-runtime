@@ -1,0 +1,82 @@
+#!/bin/sh
+# Build the compact vendor modem runtime from the user's stock dump.
+# No vendor binaries live in git.  Usage:
+#   build-runtime.sh --vendor-root VENDOR_A --system-root SYSTEM_A --out DIR
+set -eu
+SRC=$(CDPATH= cd -- "$(dirname "$0")" && pwd)
+VENDOR=; SYSTEM=; OUT=/usr/lib/fplus-t800-modem
+while [ $# -gt 0 ]; do
+	case "$1" in
+		--vendor-root) VENDOR=$2; shift 2 ;;
+		--system-root) SYSTEM=$2; shift 2 ;;
+		--out) OUT=$2; shift 2 ;;
+		*) echo "usage: $0 --vendor-root VENDOR_A --system-root SYSTEM_A --out DIR" >&2; exit 2 ;;
+	esac
+done
+[ -n "$VENDOR" ] && [ -d "$VENDOR" ] || { echo "missing --vendor-root" >&2; exit 2; }
+mkdir -p "$OUT/bin" "$OUT/lib" "$OUT/lib64" "$OUT/system/bin" "$OUT/system/lib" "$OUT/system/lib64"
+for f in bin/ccci_fsd bin/ccci_mdinit bin/ccci_rpcd; do
+	[ -f "$VENDOR/$f" ] || { echo "missing $VENDOR/$f" >&2; exit 1; }
+	cp "$VENDOR/$f" "$OUT/bin/$(basename "$f")"
+	chmod 755 "$OUT/bin/$(basename "$f")"
+done
+for f in lib/libnvram.so lib/libnvram_platform.so lib/libnvram_sec.so \
+	lib/libcustom_nvram.so lib/libsysenv.so lib/libstorage_otp.so \
+	lib/libccci_util.so lib/libmtk-ril.so lib/libril.so; do
+	[ -f "$VENDOR/$f" ] && cp "$VENDOR/$f" "$OUT/lib/"
+done
+for f in lib64/libnvram.so lib64/libnvram_platform.so lib64/libnvram_sec.so \
+	lib64/libcustom_nvram.so lib64/libsysenv.so lib64/libccci_util.so \
+	lib64/libmtk-ril.so lib64/libril.so lib64/libmtkrillog.so; do
+	[ -f "$VENDOR/$f" ] && cp "$VENDOR/$f" "$OUT/lib64/"
+done
+if [ -n "$SYSTEM" ] && [ -d "$SYSTEM" ]; then
+	for f in bin/linker bin/linker64; do [ -f "$SYSTEM/$f" ] && cp "$SYSTEM/$f" "$OUT/system/bin/"; done
+	for f in lib/libc.so lib/libm.so lib/libdl.so lib/libdl_android.so \
+		lib/liblog.so lib/libcutils.so lib/libutils.so lib/libbase.so \
+		lib/libc++.so lib/libc++abi.so lib/libhardware_legacy.so \
+		lib/libbinder.so lib/libcgrouprc.so lib/libhidlbase.so \
+		lib/libprocessgroup.so lib/libvndksupport.so \
+		lib/android.system.suspend@1.0.so; do
+		[ -f "$SYSTEM/$f" ] && cp "$SYSTEM/$f" "$OUT/system/lib/"
+	done
+	for f in lib64/libc.so lib64/libm.so lib64/libdl.so lib64/libdl_android.so \
+		lib64/liblog.so lib64/libcutils.so lib64/libutils.so lib64/libbase.so \
+		lib64/libc++.so lib64/libc++abi.so lib64/libhardware_legacy.so \
+		lib64/libbinder.so lib64/libcgrouprc.so lib64/libhidlbase.so \
+		lib64/libprocessgroup.so lib64/libvndksupport.so; do
+		[ -f "$SYSTEM/$f" ] && cp "$SYSTEM/$f" "$OUT/system/lib64/"
+	done
+	for f in etc/fstab.mt8788 etc/fstab.mt6771; do
+		if [ -f "$VENDOR/$f" ]; then
+			mkdir -p "$OUT/etc"
+			cp "$VENDOR/$f" "$OUT/etc/"
+		fi
+	done
+fi
+# Build tiny helper binaries when a suitable toolchain is available.
+# The property shim is freestanding ARMv7 (loaded into 32-bit ccci_mdinit).
+if command -v "${T800_CC:-aarch64-linux-gnu-gcc}" >/dev/null 2>&1; then
+	"${T800_CC:-aarch64-linux-gnu-gcc}" -static -O2 "$SRC/atprobe.c" \
+		-o "$OUT/bin/atprobe" && chmod 755 "$OUT/bin/atprobe"
+else
+	echo "warning: aarch64 C compiler not found; atprobe not built" >&2
+fi
+CLANG=${T800_CLANG:-clang}
+LDLLD=${T800_LD_LLD:-ld.lld}
+if [ -n "${T800_ARM_CC:-}" ]; then
+	"${T800_ARM_CC}" -shared -fPIC -nostdlib -O2 "$SRC/prop_shim.c" \
+		-o "$OUT/lib/libprop_shim.so"
+elif command -v "$CLANG" >/dev/null 2>&1 && command -v "$LDLLD" >/dev/null 2>&1; then
+	TMPD=$(mktemp -d)
+	"$CLANG" --target=armv7-linux-androideabi21 -fPIC -O2 -fno-builtin \
+		-fno-stack-protector -nostdlib -c "$SRC/prop_shim.c" \
+		-o "$TMPD/prop_shim.o"
+	"$LDLLD" -m armelf_linux_eabi -shared --soname=libprop_shim.so \
+		"$TMPD/prop_shim.o" -o "$OUT/lib/libprop_shim.so"
+	rm -rf "$TMPD"
+else
+	echo "warning: ARMv7 clang/ld.lld not found; libprop_shim.so not built" >&2
+fi
+if [ -f "$OUT/lib/libprop_shim.so" ]; then chmod 644 "$OUT/lib/libprop_shim.so"; fi
+echo "runtime staged in $OUT"

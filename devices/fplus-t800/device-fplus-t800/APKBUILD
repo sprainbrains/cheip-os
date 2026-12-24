@@ -2,15 +2,16 @@
 # Device package for the Fplus T800 (MT6771, aarch64).
 pkgname=device-fplus-t800
 pkgver=1
-pkgrel=1
+pkgrel=2
 pkgdesc="Fplus T800 (MT6771) Cheip OS device package"
 url="https://github.com/sprainbrains/cheip-os"
 arch="aarch64"
 license="MIT"
 options="!check !archcheck"
 depends="linux-fplus-t800 postmarketos-base mkbootimg python3
-	alsa-utils bluez networkmanager networkmanager-wifi iw wireless-regdb"
-makedepends="devicepkg-dev"
+	alsa-utils bluez networkmanager networkmanager-wifi iw wireless-regdb
+	iproute2"
+makedepends="devicepkg-dev clang lld"
 install="$pkgname.post-install"
 source="deviceinfo
 	kernel-cmdline.conf
@@ -32,7 +33,24 @@ source="deviceinfo
 	fplus-t800-fingerprint
 	fplus-t800-sdcard
 	fplus-t800-sdcard.initd
-	99-fplus-t800-sdcard.rules"
+	99-fplus-t800-sdcard.rules
+	fplus-t800-modem-mounts
+	fplus-t800-modem-supervisor
+	t800-modem.env
+	fplus-t800-modem.initd
+	fplus-t800-modem-runtime-build
+	fplus-t800-modem-build-runtime
+	fplus-t800-modem-prop-shim.c
+	fplus-t800-modem-atprobe.c
+	modemd.h
+	modemd_main.c
+	modemd_server.c
+	modemd_at.c
+	modemd_sms.c
+	modemd_call.c
+	modemd_data.c
+	modemd_ril.c
+	modemd_ctl.c"
 
 build() {
 	devicepkg_build $startdir $pkgname
@@ -42,6 +60,24 @@ build() {
 		-o "$srcdir"/libcheipfp-capture.so "$srcdir"/fplus-t800-fp-capture.c
 	${CC:-gcc} -nostdlib -shared -fPIC -O2 -Wall -fno-stack-protector \
 		-o "$srcdir"/libcheipfp-match.so "$srcdir"/fplus-t800-fp-match.c
+	${CC:-gcc} -static -O2 -Wall -std=gnu11 -D_GNU_SOURCE -I"$srcdir" \
+		-o "$srcdir"/fplus-t800-modemd \
+		"$srcdir"/modemd_main.c "$srcdir"/modemd_server.c \
+		"$srcdir"/modemd_at.c "$srcdir"/modemd_sms.c \
+		"$srcdir"/modemd_call.c "$srcdir"/modemd_data.c \
+		"$srcdir"/modemd_ril.c
+	${CC:-gcc} -static -O2 -Wall -std=gnu11 -D_GNU_SOURCE -I"$srcdir" \
+		-o "$srcdir"/fplus-t800-modem-ctl "$srcdir"/modemd_ctl.c
+	${CC:-gcc} -static -O2 -Wall -o "$srcdir"/atprobe \
+		"$srcdir"/fplus-t800-modem-atprobe.c
+	if command -v clang >/dev/null 2>&1 && command -v ld.lld >/dev/null 2>&1; then
+		clang --target=armv7-linux-androideabi21 -fPIC -O2 -fno-builtin \
+			-fno-stack-protector -nostdlib -c \
+			"$srcdir"/fplus-t800-modem-prop-shim.c \
+			-o "$srcdir"/prop_shim.o
+		ld.lld -m armelf_linux_eabi -shared --soname=libprop_shim.so \
+			"$srcdir"/prop_shim.o -o "$srcdir"/libprop_shim.so
+	fi
 }
 
 package() {
@@ -81,6 +117,32 @@ package() {
 		"$pkgdir"/etc/init.d/fplus-t800-sdcard
 	install -Dm644 "$srcdir"/99-fplus-t800-sdcard.rules \
 		"$pkgdir"/etc/udev/rules.d/99-fplus-t800-sdcard.rules
+	install -Dm755 "$srcdir"/fplus-t800-modemd "$pkgdir"/usr/bin/fplus-t800-modemd
+	install -Dm755 "$srcdir"/fplus-t800-modem-ctl "$pkgdir"/usr/bin/fplus-t800-modem-ctl
+	install -Dm755 "$srcdir"/atprobe "$pkgdir"/usr/bin/atprobe
+	install -Dm755 "$srcdir"/fplus-t800-modem-mounts \
+		"$pkgdir"/usr/libexec/fplus-t800-modem-mounts
+	install -Dm755 "$srcdir"/fplus-t800-modem-supervisor \
+		"$pkgdir"/usr/libexec/fplus-t800-modem-supervisor
+	install -Dm644 "$srcdir"/t800-modem.env "$pkgdir"/usr/libexec/t800-modem.env
+	install -Dm755 "$srcdir"/fplus-t800-modem-runtime-build \
+		"$pkgdir"/usr/libexec/fplus-t800-modem-runtime-build
+	install -Dm755 "$srcdir"/fplus-t800-modem.initd \
+		"$pkgdir"/etc/init.d/fplus-t800-modem
+	mkdir -p "$pkgdir"/usr/lib/fplus-t800-modem/bin \
+		"$pkgdir"/usr/lib/fplus-t800-modem/lib
+	install -Dm755 "$srcdir"/fplus-t800-modem-build-runtime \
+		"$pkgdir"/usr/lib/fplus-t800-modem/build-runtime.sh
+	install -Dm644 "$srcdir"/fplus-t800-modem-prop-shim.c \
+		"$pkgdir"/usr/lib/fplus-t800-modem/prop_shim.c
+	install -Dm644 "$srcdir"/fplus-t800-modem-atprobe.c \
+		"$pkgdir"/usr/lib/fplus-t800-modem/atprobe.c
+	install -Dm755 "$srcdir"/atprobe \
+		"$pkgdir"/usr/lib/fplus-t800-modem/bin/atprobe
+	if [ -f "$srcdir"/libprop_shim.so ]; then
+		install -Dm644 "$srcdir"/libprop_shim.so \
+			"$pkgdir"/usr/lib/fplus-t800-modem/lib/libprop_shim.so
+	fi
 	mkdir -p "$pkgdir"/etc/runlevels/default
 	ln -s /etc/init.d/fplus-t800-connectivity \
 		"$pkgdir"/etc/runlevels/default/fplus-t800-connectivity
@@ -92,6 +154,8 @@ package() {
 		"$pkgdir"/etc/runlevels/default/fplus-t800-touch
 	ln -s /etc/init.d/fplus-t800-sdcard \
 		"$pkgdir"/etc/runlevels/default/fplus-t800-sdcard
+	ln -s /etc/init.d/fplus-t800-modem \
+		"$pkgdir"/etc/runlevels/default/fplus-t800-modem
 }
 
 sha512sums="
@@ -116,4 +180,21 @@ f33c80fb6de915c75a3af16279ca4b5b9e4883172abaa05aceebb404fe56b56d5db31b311dee6a01
 3bba50cd57d5aac96cd84a0f9ad3c4e6c65a56ea3f0408655c77252547525dcd8f78658a9c52d1463a0f52be2334edd31c9f1d250ecb293d9e9557b6254e1a8a  fplus-t800-sdcard
 41ac1114838ce222abb5d10fc037becd867559b2ecaebaf32a8c329b2a49a5edb16605accc8e7562149696d3b8054178aa7142ceebc8092a600569a749b095aa  fplus-t800-sdcard.initd
 f71567ab042d9d378b1e3f79d3f7f530665f6bea5ea75de708c3a85242af3ddf61de849373f573ec0c14ee3ed158fb5a981f99ea7b31e6c784266abafebadf5e  99-fplus-t800-sdcard.rules
+d4993265af678c661a43b07333ec253bb46c2c2e601a32dc2b7e9e100df709d12a33c586ec251036b60d163dfd64e77bd2547f10d60cb0ddb22a66a7343b6812  fplus-t800-modem-mounts
+051294fcc053563dfd34fbd0d479d9880a211dd52ef48f61b5f51d63f7fb9589e6c609d7aa75e09799cb6dfc3a73a0d6f722c166f935c853145c65212933c2ed  fplus-t800-modem-supervisor
+bc3e7c67a8cd4d75c2bf6ac477ffe87bf16b2306bf144afb6bda7439f95a8902c881dec55b468ffd27b4221797bfc502a620db4a6b9b9382969cc6a24267e2b0  t800-modem.env
+ab980b989a9a20844051c77729e7445d07048fb4ba3501c65eb08f199792134c38eca8737461f21527f715fc9fcf18838ba9279f1f7a15e94da84158992f6115  fplus-t800-modem.initd
+9e8979ff0e7e278abedc86dd2e777777548f7f30024192f57a280af7ee2a10fc3caca9317b190df1930092fce236342d6f887d70eb88c16f3633b6070851495f  fplus-t800-modem-runtime-build
+a1a0f103c25691a7d305bf9885681a899b71132026275d2d59390c396b19ceb2cdfe9deff615d06bca6d74c27bef017a2ad6aa0578affd8bec698ef9e6f77f4e  fplus-t800-modem-build-runtime
+e329b998885a4811f29fe34aa077b18138bff33f69bdefc942d581d2960480254e7c5fe6f98179fb7ca9a5a310caedb921632884e62cec31b5b5f0cb8a7325c6  fplus-t800-modem-prop-shim.c
+a47a28354a70f8c3059d63ca5066552486f54cd74f8d30908e0b68e3acc75edfaf45fb5df5ba574dfafd135bfa442882a9536203c0ba590b467e2b490b1b9056  fplus-t800-modem-atprobe.c
+9d737660e91b9284d725a91e46b45d8da4d0afa3895cfe5d5cb11db88ffa403eac044929d813af1c4eeaeb3ef1d5ea8a0f2c668fb48048eae0960ee1e177e3d7  modemd.h
+5362c1666dcf77d6b4ead5278ac18b307e556bd677a0e74263276b7690fb6a299dd2e305204f6fab67d5f9012ad66607e2a546b3d0b35642b5fa4d1c811b2766  modemd_main.c
+44762d90d62b6ce90daa5bcb4248c09e34d9c24c530de73113ee47cf115db6a9cbd1d34245da5f8a94bd159552f21c23ad7be1b2e123d4dc05229d483a6bfbb8  modemd_server.c
+69949b3e18b7b79b8c061a814478b92de3f288e7c8ba4d8c34251bbb9ce8aff3d21ad61dc9eac6684d5fd117caf64d43d005d47d4b20dcabefe748d943b46c31  modemd_at.c
+7c363284513dedd7f80fda9edf47d870d78781468fdc0506875ab7d9bdb88053d7aede2df19f9ec62a737c01a39d8b2fc7629ad721110811e8245bded83d5d9b  modemd_sms.c
+75400d8b7e31ce9d3a564d29fbe4967a95993b152b89c60ce0356ab298ed1fdd111edd1351e4551a1c29f622f9bf568cd5f9eedb2b7f51a8a4a6a8d46d37f4fb  modemd_call.c
+39213337be9c596fad9bbe9f9adc7330822492d96bba815e3bd3e9221a27f14935d0ef200841675dd0ee8e1846636f93f76645bbf0a7098febaaa7e934f36736  modemd_data.c
+7e043af08c6d09d811f43c5219c126a8ada122a25f5c96ea199d71aeab59b02cedc03cc818912ff6f39f23c4664469a43bcb5bab414c13fcd349b81f694f4065  modemd_ril.c
+f9d7801b3c0831185e0b018b983f7bb8179c12a711eea6e4e8dec0813a9aefb9647cb8b08e6792d8bfad3ae966ba4757e46c23c291c07cbc7bc1a6a80a249769  modemd_ctl.c
 "

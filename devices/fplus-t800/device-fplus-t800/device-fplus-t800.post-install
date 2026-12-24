@@ -2,4 +2,10 @@
 # The default Cheip OS cheip-firmware service is the Lumia 735's Windows
 # partition lookup; nothing in it applies to the T800.
 rc-update del cheip-firmware default >/dev/null 2>&1
+# Only fplus-t800-modemd owns /dev/ttyC0.
+for svc in modemmanager ModemManager; do
+	rc-service "$svc" stop >/dev/null 2>&1 || true
+	rc-update del "$svc" default >/dev/null 2>&1 || true
+done
+rc-update add fplus-t800-modem default >/dev/null 2>&1 || true
 exit 0

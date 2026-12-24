@@ -1,0 +1,84 @@
+#!/bin/sh
+# Read-only NVRAM protection + CoW state for the T800 modem runtime.
+# Real mode mounts stock p5/p6/p9/p10 read-only and keeps writes in STATE.
+# Test mode: t800-modem-mounts.sh --root DIR up|down (no kernel mount).
+set -eu
+. "$(dirname "$0")/t800-modem.env"
+if [ "${1:-}" = "--root" ]; then ROOT=$2; shift 2; TEST=1; else ROOT=; TEST=0; fi
+ACTION=${1:-}
+case "$ACTION" in up|down) ;; *) echo "usage: $0 [--root DIR] up|down" >&2; exit 2 ;; esac
+if [ "$TEST" = 1 ]; then
+	SRC="$ROOT/src"
+	[ "$T800_MODEM_STATE" = /var/lib/fplus-t800-modem ] && T800_MODEM_STATE="$ROOT/state"
+	[ "$T800_MODEM_MNT" = /run/fplus-t800-modem/mnt ] && T800_MODEM_MNT="$ROOT/mnt"
+fi
+if [ "$ACTION" = up ]; then
+	mkdir -p "$T800_MODEM_STATE/cow" "$T800_MODEM_MNT"
+	if [ "$TEST" = 1 ]; then
+		for n in nvdata protect_f protect_s nvcfg; do
+			[ -d "$SRC/$n" ] || continue
+			mkdir -p "$T800_MODEM_MNT/$n"
+			if [ ! -d "$T800_MODEM_STATE/cow/$n" ]; then
+				cp -a "$SRC/$n" "$T800_MODEM_STATE/cow/$n"
+			fi
+			# expose only the CoW writable copy; source tree is never written
+			mount --bind "$T800_MODEM_STATE/cow/$n" "$T800_MODEM_MNT/$n" 2>/dev/null || true
+		done
+	else
+		for pair in "mmcblk0p6:nvdata" "mmcblk0p9:protect_f" "mmcblk0p10:protect_s" "mmcblk0p5:nvcfg"; do
+			dev=${pair%%:*}; name=${pair#*:}; dir="$T800_MODEM_MNT/$name"
+			mkdir -p "$dir"
+			mountpoint -q "$dir" || mount -t ext4 -o ro,noload "/dev/$dev" "$dir" || true
+			cow="$T800_MODEM_STATE/cow/$name"
+			if [ -d "$dir" ] && [ ! -d "$cow" ]; then
+				mkdir -p "$cow"
+				cp -a "$dir"/. "$cow"/ 2>/dev/null || true
+			fi
+			# Runtime-visible /mnt/vendor/<name> is the writable CoW copy;
+			# raw partitions stay mounted read-only at $T800_MODEM_MNT.
+			mkdir -p "/mnt/vendor/$name"
+			if ! mountpoint -q "/mnt/vendor/$name"; then
+				mount --bind "$cow" "/mnt/vendor/$name" 2>/dev/null || true
+			fi
+		done
+		# T800 stock SBP code (MD_SBP tail 0x03aa -> 938); override lives
+		# only in CoW state, never on raw nvdata.
+		if [ -f "$T800_MODEM_STATE/cow/nvdata/APCFG/APRDCL/MD_SBP" ] &&
+		   [ ! -f "$T800_MODEM_STATE/cow/nvdata/APCFG/APRDCL/CXP_SBP" ]; then
+			printf '938' > "$T800_MODEM_STATE/cow/nvdata/APCFG/APRDCL/CXP_SBP" 2>/dev/null || true
+		fi
+		mkdir -p /vendor /vendor/etc /dev/block/platform/bootdevice/by-name /dev/block/by-name
+		for n in nvdata protect_f protect_s nvcfg; do
+			ln -sfn "/mnt/vendor/$n" "/vendor/$n"
+		done
+		for pair in "nvdata:mmcblk0p6" "protect1:mmcblk0p9" "protect2:mmcblk0p10" "nvcfg:mmcblk0p5" "md1img:mmcblk0p19"; do
+			ln -sfn "/dev/${pair#*:}" "/dev/block/platform/bootdevice/by-name/${pair%%:*}"
+			# libccci_util reads the modem image from /dev/block/by-name/md1img
+			ln -sfn "/dev/${pair#*:}" "/dev/block/by-name/${pair%%:*}"
+		done
+		RT_DIR="$T800_MODEM_RUNTIME"
+		[ -d "$RT_DIR/etc" ] || RT_DIR=$(dirname "$0")
+		for fb in fstab.mt8788 fstab.mt6771; do
+			if [ -f "$RT_DIR/etc/$fb" ]; then
+				cp "$RT_DIR/etc/$fb" "/vendor/etc/$fb"
+			elif [ -f "$RT_DIR/$fb" ]; then
+				cp "$RT_DIR/$fb" "/vendor/etc/$fb"
+			fi
+		done
+		mkdir -p "$T800_MODEM_RUN"
+		ln -sf /dev/mmcblk0p19 "$T800_MODEM_RUN/md1img" 2>/dev/null || true
+	fi
+	echo "t800-modem mounts up"
+else
+	if [ "$TEST" = 1 ]; then
+		for n in nvdata protect_f protect_s nvcfg; do
+			umount "$T800_MODEM_MNT/$n" 2>/dev/null || true
+		done
+	else
+		for n in nvdata protect_f protect_s nvcfg; do
+			umount "/mnt/vendor/$n" 2>/dev/null || true
+			umount "$T800_MODEM_MNT/$n" 2>/dev/null || true
+		done
+	fi
+	echo "t800-modem mounts down"
+fi

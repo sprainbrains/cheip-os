@@ -1,0 +1,74 @@
+#!/bin/sh
+# Supervisor for vendor ccci_fsd / ccci_mdinit under the compact bionic runtime.
+set -u
+. "$(dirname "$0")/t800-modem.env"
+R=$T800_MODEM_RUNTIME
+LOG=${T800_MODEM_LOG:-/var/log/fplus-t800-modem.log}
+PRELOAD=${T800_MODEM_PRELOAD:-$R/lib/libprop_shim.so}
+RUN=$T800_MODEM_RUN
+mkdir -p "$RUN" "$(dirname "$LOG")" 2>/dev/null || true
+export LD_LIBRARY_PATH="$R/lib:$R/lib64:$R/system/lib:$R/system/lib64"
+
+fsd_pid=; mdinit_pid=; stop=0
+
+cleanup() {
+	stop=1
+	[ -n "$mdinit_pid" ] && kill "$mdinit_pid" 2>/dev/null
+	[ -n "$fsd_pid" ] && kill "$fsd_pid" 2>/dev/null
+	[ -n "$mdinit_pid" ] && wait "$mdinit_pid" 2>/dev/null
+	[ -n "$fsd_pid" ] && wait "$fsd_pid" 2>/dev/null
+	rm -f "$RUN/supervisor.pid" "$RUN/fsd.pid" "$RUN/mdinit.pid"
+	echo "=== $(date) modem supervisor stop ===" >> "$LOG"
+	exit 0
+}
+trap cleanup TERM INT HUP
+echo $$ > "$RUN/supervisor.pid"
+echo "=== $(date) modem supervisor start ===" >> "$LOG"
+
+start_fsd() {
+	if [ -x "$R/system/bin/linker" ] && [ -x "$R/bin/ccci_fsd" ]; then
+		"$R/system/bin/linker" "$R/bin/ccci_fsd" >> "$LOG" 2>&1 &
+		fsd_pid=$!
+		echo "$fsd_pid" > "$RUN/fsd.pid"
+	else
+		echo "$(date): missing ccci_fsd runtime in $R" >> "$LOG"
+		fsd_pid=
+	fi
+}
+
+start_mdinit() {
+	if [ -x "$R/system/bin/linker" ] && [ -x "$R/bin/ccci_mdinit" ]; then
+		if [ -f "$PRELOAD" ]; then
+			LD_PRELOAD="$PRELOAD" "$R/system/bin/linker" "$R/bin/ccci_mdinit" 0 >> "$LOG" 2>&1 &
+		else
+			"$R/system/bin/linker" "$R/bin/ccci_mdinit" 0 >> "$LOG" 2>&1 &
+		fi
+		mdinit_pid=$!
+		echo "$mdinit_pid" > "$RUN/mdinit.pid"
+	else
+		echo "$(date): missing ccci_mdinit runtime in $R" >> "$LOG"
+		mdinit_pid=
+	fi
+}
+
+start_fsd
+sleep 1 &
+wait $!
+start_mdinit
+
+while [ "$stop" = 0 ]; do
+	sleep 2 &
+	wait $!
+	[ "$stop" = 0 ] || break
+	if [ -n "$fsd_pid" ] && ! kill -0 "$fsd_pid" 2>/dev/null; then
+		wait "$fsd_pid" 2>/dev/null
+		echo "$(date): ccci_fsd exited, restarting" >> "$LOG"
+		start_fsd
+	fi
+	if [ -n "$mdinit_pid" ] && ! kill -0 "$mdinit_pid" 2>/dev/null; then
+		wait "$mdinit_pid" 2>/dev/null
+		echo "$(date): ccci_mdinit exited, restarting" >> "$LOG"
+		start_mdinit
+	fi
+done
+cleanup

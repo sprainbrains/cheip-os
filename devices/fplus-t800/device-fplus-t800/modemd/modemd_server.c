@@ -1,0 +1,458 @@
+// SPDX-License-Identifier: GPL-2.0-only
+#include <errno.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <pwd.h>
+#include <sys/socket.h>
+#include <sys/stat.h>
+#include <sys/un.h>
+#include <unistd.h>
+
+#include "modemd.h"
+
+static int send_all(int fd, const char *buf, size_t len)
+{
+	size_t off = 0;
+
+	while (off < len) {
+		ssize_t n = write(fd, buf + off, len - off);
+
+		if (n < 0) {
+			if (errno == EINTR)
+				continue;
+			return -1;
+		}
+		off += (size_t)n;
+	}
+	return 0;
+}
+
+int modemd_format_response(int ok, const char *err, const char *body,
+			   char *out, size_t out_len)
+{
+	int pos = 0;
+
+	if (!out || !out_len)
+		return -1;
+	if (ok)
+		pos += snprintf(out + pos, out_len - (size_t)pos, "ok\n");
+	else
+		pos += snprintf(out + pos, out_len - (size_t)pos, "err %s\n",
+				(err && *err) ? err : "1 error");
+	if (body && *body) {
+		int n = snprintf(out + pos, out_len - (size_t)pos, "%s", body);
+
+		if (n > 0)
+			pos += n;
+		if (pos > 0 && pos < (int)out_len &&
+		    out[pos - 1] != '\n' && pos + 1 < (int)out_len) {
+			out[pos++] = '\n';
+			out[pos] = 0;
+		}
+	}
+	if (pos + 1 < (int)out_len) {
+		out[pos++] = '\n';
+		out[pos] = 0;
+	}
+	return pos;
+}
+
+int modemd_send_response(int fd, int ok, const char *err, const char *body)
+{
+	char buf[MODEMD_LINE_MAX];
+	int n = modemd_format_response(ok, err, body, buf, sizeof(buf));
+
+	if (n < 0)
+		return -1;
+	return send_all(fd, buf, (size_t)n);
+}
+
+static char *next_tok(char **pp)
+{
+	char *p = *pp, *start;
+
+	while (*p == ' ' || *p == '\t')
+		p++;
+	if (!*p) {
+		*pp = p;
+		return NULL;
+	}
+	start = p;
+	while (*p && *p != ' ' && *p != '\t')
+		p++;
+	if (*p) {
+		*p = 0;
+		p++;
+	}
+	*pp = p;
+	return start;
+}
+
+static char *rest_line(char **pp)
+{
+	char *p = *pp;
+
+	while (*p == ' ' || *p == '\t')
+		p++;
+	return p;
+}
+
+static void read_md_state(char *out, size_t len)
+{
+	FILE *f = fopen("/sys/kernel/ccci/boot", "r");
+	char line[128] = { };
+
+	if (f) {
+		if (fgets(line, sizeof(line), f) && strstr(line, "md1:4"))
+			snprintf(out, len, "ready");
+		else
+			snprintf(out, len, "offline");
+		fclose(f);
+	} else {
+		snprintf(out, len, "offline");
+	}
+}
+
+void modemd_init(struct modemd *m)
+{
+	memset(m, 0, sizeof(*m));
+	m->listen_fd = -1;
+	m->at.fd = -1;
+	m->signal = -1;
+	read_md_state(m->md_state, sizeof(m->md_state));
+	snprintf(m->sim_state, sizeof(m->sim_state), "unknown");
+	snprintf(m->net_state, sizeof(m->net_state), "unknown");
+	m->operator_name[0] = 0;
+	snprintf(m->rat, sizeof(m->rat), "unknown");
+	snprintf(m->data_state, sizeof(m->data_state), "down");
+	m->data_apn[0] = 0;
+	snprintf(m->data_iface, sizeof(m->data_iface), "ccmni0");
+	m->call_state = MODEMD_CALL_IDLE;
+	{
+		int fd = modemd_at_open(MODEMD_AT_DEV_DEFAULT, 115200);
+
+		if (fd >= 0) {
+			char resp[1024];
+
+			m->at.fd = fd;
+			m->at_ok = 1;
+			/* Data allow must be set before CFUN=1 on stock MD1. */
+			modemd_at_cmd(&m->at, "AT+EDALLOW=1", resp, sizeof(resp),
+				      3000);
+			/* Bring radio to full functionality for standalone use. */
+			modemd_at_cmd(&m->at, "AT+CFUN=1", resp, sizeof(resp),
+				      15000);
+		}
+	}
+}
+
+/* Refresh only when sysfs is there: keeps test runs (no CCCI in /sys) intact */
+static void refresh_md_state(char *out, size_t len)
+{
+	FILE *f = fopen("/sys/kernel/ccci/boot", "r");
+	char line[128] = { };
+
+	if (!f)
+		return;
+	if (fgets(line, sizeof(line), f)) {
+		if (strstr(line, "md1:4"))
+			snprintf(out, len, "ready");
+		else
+			snprintf(out, len, "offline");
+	}
+	fclose(f);
+}
+
+static void build_status(struct modemd *m, char *body, size_t len)
+{
+	refresh_md_state(m->md_state, sizeof(m->md_state));
+	snprintf(body, len,
+		 "modem=%s\nsim=%s\nnetwork=%s\nstate=%s\ndata=%s\n",
+		 m->md_state[0] ? m->md_state : "unknown",
+		 m->sim_state[0] ? m->sim_state : "unknown",
+		 m->net_state[0] ? m->net_state : "unknown",
+		 m->md_state[0] ? m->md_state : "unknown",
+		 m->data_state[0] ? m->data_state : "down");
+}
+
+int modemd_handle_line(struct modemd *m, const char *line, char *out,
+		       size_t out_len)
+{
+	char buf[MODEMD_LINE_MAX], body[MODEMD_LINE_MAX];
+	char *p;
+	char *verb, *action, *arg1, *arg2;
+
+	if (!m || !line || !out || !out_len)
+		return -1;
+	body[0] = 0;
+	snprintf(buf, sizeof(buf), "%s", line);
+	{
+		size_t n = strlen(buf);
+
+		while (n && (buf[n - 1] == '\n' || buf[n - 1] == '\r'))
+			buf[--n] = 0;
+	}
+	p = buf;
+	verb = next_tok(&p);
+	if (!verb || !*verb)
+		return modemd_format_response(0, "1 empty command", NULL, out, out_len);
+	if (!strcmp(verb, "status")) {
+		if (m->at_ok) {
+			char tmp[256];
+
+			modemd_network_query(m, tmp, sizeof(tmp));
+			modemd_sim_status(m, tmp, sizeof(tmp));
+		}
+		build_status(m, body, sizeof(body));
+		return modemd_format_response(1, NULL, body, out, out_len);
+	}
+	if (!strcmp(verb, "sim")) {
+		action = next_tok(&p);
+		if (action && !strcmp(action, "status")) {
+			if (modemd_sim_status(m, body, sizeof(body)) < 0)
+				return modemd_format_response(0, "5 at_failed", NULL,
+							      out, out_len);
+			return modemd_format_response(1, NULL, body, out, out_len);
+		}
+		if (action && !strcmp(action, "unlock")) {
+			arg1 = next_tok(&p);
+			if (!arg1)
+				return modemd_format_response(0, "1 missing pin",
+							      NULL, out, out_len);
+			if (modemd_sim_unlock(m, arg1, body, sizeof(body)) < 0)
+				return modemd_format_response(0, "5 sim_unlock_failed",
+							      NULL, out, out_len);
+			return modemd_format_response(1, NULL, body, out, out_len);
+		}
+		if (action && !strcmp(action, "unlock-puk")) {
+			arg1 = next_tok(&p);
+			arg2 = next_tok(&p);
+			if (!arg1 || !arg2)
+				return modemd_format_response(0, "1 missing puk or pin",
+							      NULL, out, out_len);
+			if (modemd_sim_unlock_puk(m, arg1, arg2, body,
+						  sizeof(body)) < 0)
+				return modemd_format_response(0, "5 sim_unlock_failed",
+							      NULL, out, out_len);
+			return modemd_format_response(1, NULL, body, out, out_len);
+		}
+		return modemd_format_response(0, "2 unknown command", NULL,
+					      out, out_len);
+	}
+	if (!strcmp(verb, "network")) {
+		if (modemd_network_query(m, body, sizeof(body)) < 0)
+			return modemd_format_response(0, "5 at_failed", NULL,
+						      out, out_len);
+		return modemd_format_response(1, NULL, body, out, out_len);
+	}
+	if (!strcmp(verb, "sms")) {
+		action = next_tok(&p);
+		if (!action)
+			return modemd_format_response(0, "1 missing sms action",
+						      NULL, out, out_len);
+		if (!strcmp(action, "list")) {
+			struct modemd_sms *items = NULL;
+			size_t n = 0, i;
+			int pos = 0;
+
+			if (modemd_sms_list(&m->at, &items, &n) < 0)
+				return modemd_format_response(0, "3 sms_list_failed",
+							      NULL, out, out_len);
+			for (i = 0; i < n; i++) {
+				char text[256];
+				size_t k = 0;
+
+				if (items[i].text) {
+					for (k = 0; items[i].text[k] &&
+					     k + 1 < sizeof(text); k++)
+						text[k] = (items[i].text[k] == '\n' ||
+							   items[i].text[k] == '\r') ? ' ' :
+							   items[i].text[k];
+				}
+				text[k] = 0;
+				pos += snprintf(body + pos, sizeof(body) - (size_t)pos,
+					"sms.%s.number=%s\nsms.%s.text=%s\nsms.%s.ts=%s\n",
+					items[i].id, items[i].number,
+					items[i].id, text,
+					items[i].id, items[i].ts);
+				if (pos >= (int)sizeof(body))
+					pos = (int)sizeof(body) - 1;
+			}
+			modemd_sms_free(items, n);
+			return modemd_format_response(1, NULL, body, out, out_len);
+		}
+		if (!strcmp(action, "send")) {
+			arg1 = next_tok(&p);
+			arg2 = rest_line(&p);
+			if (!arg1 || !arg2 || !*arg2)
+				return modemd_format_response(0, "1 missing number or text",
+							      NULL, out, out_len);
+			if (modemd_sms_send(&m->at, arg1, arg2) < 0)
+				return modemd_format_response(0, "3 sms_send_failed",
+							      NULL, out, out_len);
+			return modemd_format_response(1, NULL, NULL, out, out_len);
+		}
+		if (!strcmp(action, "delete")) {
+			arg1 = next_tok(&p);
+			if (!arg1)
+				return modemd_format_response(0, "1 missing sms id",
+							      NULL, out, out_len);
+			if (modemd_sms_delete(&m->at, arg1) < 0)
+				return modemd_format_response(0, "3 sms_delete_failed",
+							      NULL, out, out_len);
+			return modemd_format_response(1, NULL, NULL, out, out_len);
+		}
+		return modemd_format_response(0, "2 unknown command", NULL,
+					      out, out_len);
+	}
+	if (!strcmp(verb, "call")) {
+		action = next_tok(&p);
+		if (!action)
+			return modemd_format_response(0, "1 missing call action",
+						      NULL, out, out_len);
+		if (!strcmp(action, "dial")) {
+			arg1 = next_tok(&p);
+			if (!arg1)
+				return modemd_format_response(0, "1 missing number",
+							      NULL, out, out_len);
+			if (modemd_call_dial(m, arg1) < 0)
+				return modemd_format_response(0, "5 call_failed",
+							      NULL, out, out_len);
+			return modemd_format_response(1, NULL, "call=dialing",
+						      out, out_len);
+		}
+		if (!strcmp(action, "answer")) {
+			if (modemd_call_answer(m) < 0)
+				return modemd_format_response(0, "5 call_failed",
+							      NULL, out, out_len);
+			return modemd_format_response(1, NULL, "call=active",
+						      out, out_len);
+		}
+		if (!strcmp(action, "hangup")) {
+			if (modemd_call_hangup(m) < 0)
+				return modemd_format_response(0, "5 call_failed",
+							      NULL, out, out_len);
+			return modemd_format_response(1, NULL, "call=idle",
+						      out, out_len);
+		}
+		if (!strcmp(action, "dtmf")) {
+			arg1 = next_tok(&p);
+			if (!arg1 || strlen(arg1) != 1)
+				return modemd_format_response(0, "1 bad digit",
+							      NULL, out, out_len);
+			if (modemd_call_dtmf(m, arg1[0]) < 0)
+				return modemd_format_response(0, "5 call_failed",
+							      NULL, out, out_len);
+			return modemd_format_response(1, NULL, NULL, out, out_len);
+		}
+		return modemd_format_response(0, "2 unknown command", NULL,
+					      out, out_len);
+	}
+	if (!strcmp(verb, "data")) {
+		action = next_tok(&p);
+		if (!action)
+			return modemd_format_response(0, "1 missing data action",
+						      NULL, out, out_len);
+		if (!strcmp(action, "up")) {
+			arg1 = next_tok(&p);
+			if (!arg1)
+				return modemd_format_response(0, "1 missing apn",
+							      NULL, out, out_len);
+			if (modemd_data_up(m, arg1) < 0)
+				return modemd_format_response(0, "4 pdp_failed",
+							      NULL, out, out_len);
+			return modemd_format_response(1, NULL, NULL, out, out_len);
+		}
+		if (!strcmp(action, "down")) {
+			modemd_data_down(m);
+			return modemd_format_response(1, NULL, NULL, out, out_len);
+		}
+		if (!strcmp(action, "status")) {
+			if (modemd_data_status(m, body, sizeof(body)) < 0)
+				return modemd_format_response(0, "1 error", NULL,
+							      out, out_len);
+			return modemd_format_response(1, NULL, body, out, out_len);
+		}
+		return modemd_format_response(0, "2 unknown command", NULL,
+					      out, out_len);
+	}
+	return modemd_format_response(0, "2 unknown command", NULL, out, out_len);
+}
+
+int modemd_server_run(struct modemd *m, const char *sock_path)
+{
+	struct sockaddr_un addr;
+	int s, one = 1;
+
+	if (!m || !sock_path)
+		return -1;
+	signal(SIGPIPE, SIG_IGN);
+	s = socket(AF_UNIX, SOCK_STREAM, 0);
+	if (s < 0)
+		return -1;
+	setsockopt(s, SOL_SOCKET, SO_REUSEADDR, &one, sizeof(one));
+	memset(&addr, 0, sizeof(addr));
+	addr.sun_family = AF_UNIX;
+	snprintf(addr.sun_path, sizeof(addr.sun_path), "%s", sock_path);
+	unlink(sock_path);
+	if (bind(s, (struct sockaddr *)&addr, sizeof(addr)) < 0) {
+		close(s);
+		return -1;
+	}
+	chmod(sock_path, 0660);
+	/* The shell runs as the unprivileged "cheip" user and talks to this
+	 * socket; hand it to that user's group (or open it up when we are not
+	 * root, e.g. in tests) so the UI can read modem/SIM/network state. */
+	{
+		struct passwd *pw = getpwnam("cheip");
+
+		if (pw && chown(sock_path, 0, pw->pw_gid) == 0)
+			chmod(sock_path, 0660);
+		else
+			chmod(sock_path, 0666);
+	}
+	if (listen(s, 8) < 0) {
+		close(s);
+		return -1;
+	}
+	m->listen_fd = s;
+	for (;;) {
+		int cfd = accept(s, NULL, NULL);
+
+		if (cfd < 0) {
+			if (errno == EINTR)
+				continue;
+			break;
+		}
+		{
+			char req[MODEMD_LINE_MAX], out[MODEMD_LINE_MAX];
+			size_t off = 0;
+
+			while (off + 1 < sizeof(req)) {
+				ssize_t n = read(cfd, req + off,
+						 sizeof(req) - 1 - off);
+
+				if (n <= 0)
+					break;
+				off += (size_t)n;
+				req[off] = 0;
+				if (strchr(req, '\n'))
+					break;
+			}
+			if (off) {
+				char *nl = strchr(req, '\n');
+
+				if (nl) *nl = 0;
+				modemd_handle_line(m, req, out, sizeof(out));
+				send_all(cfd, out, strlen(out));
+			}
+		}
+		close(cfd);
+	}
+	close(s);
+	m->listen_fd = -1;
+	return 0;
+}

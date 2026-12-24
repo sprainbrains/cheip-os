@@ -36,7 +36,23 @@ source="https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz
 	mt6771-fplus-t800.dts
 	t800-modem.dtsi
 	config-fplus-t800.aarch64
-	dtbwrap.py"
+	dtbwrap.py
+	t800_ccci_core.c
+	t800_ccci_mem.c
+	t800_ccci_power.c
+	t800_ccci_ccif.c
+	t800_ccci_cldma.c
+	t800_ccci_tty.c
+	t800_ccci_uapi_compat.c
+	t800_ccmni.c
+	t800_ccci.h
+	t800_ccci_proto.h
+	t800_ccci_ccif.h
+	t800_ccci_tty.h
+	t800_ccci_hw.h
+	t800_ccci_uapi.h
+	t800_ccif_regs.h
+	t800-ccci-Makefile"
 builddir="$srcdir/linux-$pkgver"
 
 prepare() {
@@ -47,12 +63,18 @@ prepare() {
 		>> arch/arm64/boot/dts/mediatek/Makefile
 	cp "$srcdir"/config-fplus-t800.aarch64 .config
 	make ARCH="$_carch" olddefconfig
+	mkdir -p "$srcdir/t800-ccci-src"
+	cp "$srcdir"/t800_ccci*.c "$srcdir"/t800_ccci*.h \
+		"$srcdir"/t800_ccif_regs.h "$srcdir/t800-ccci-src/"
+	cp "$srcdir"/t800-ccci-Makefile "$srcdir/t800-ccci-src/Makefile"
 }
 
 build() {
 	unset LDFLAGS
 	make -j"$(nproc)" ARCH="$_carch" CC="${CC:-gcc}" \
 		KBUILD_BUILD_VERSION="$((pkgrel + 1))-$_flavor"
+	make -j"$(nproc)" ARCH="$_carch" CC="${CC:-gcc}" \
+		M="$srcdir/t800-ccci-src" CONFIG_FUNCTION_ALIGNMENT=0 modules
 }
 
 package() {
@@ -71,6 +93,9 @@ package() {
 	python3 "$srcdir"/dtbwrap.py \
 		"$pkgdir"/boot/dtbs/mediatek/mt6771-fplus-t800.dtb
 
+	make -C "$builddir" ARCH="$_carch" CC="${CC:-gcc}" \
+		M="$srcdir/t800-ccci-src" CONFIG_FUNCTION_ALIGNMENT=0 \
+		INSTALL_MOD_PATH="$pkgdir" INSTALL_MOD_STRIP=1 modules_install
 	rm -f "$pkgdir"/lib/modules/*/build "$pkgdir"/lib/modules/*/source
 	install -Dm644 "$builddir"/include/config/kernel.release \
 		"$pkgdir"/usr/share/kernel/$_flavor/kernel.release
@@ -96,8 +121,24 @@ a648f2ec071d4ec330c065477290e3d65615c9f124d4b2d81d5de7aee7b2c4ac94519fd8fa59a78d
 255999b6e2496575793cf99a9978271c1d6cbd4ecc434124f373073a56193ac081c5512dd9817ddc84d3c54b8c58a309af1b64a3aa96160d308bb6f3e2d41098  0016-asoc-mediatek-add-mt6771-mt6358-machine-driver.patch
 5dfec27fca91dd70ec54ea06ecff33386f19535631bc5775b095c311e42cb0a83b33a56912dca071d228686963c6f2836531961c180f28d2eea7557b3afdcc83  0017-power-supply-add-mt6358-gauge.patch
 0b1e3db7a16a9a021c2a72352fb96643839f5d0af9e155dbe8258006c68ce3d70077a3aac48dec95891f87c0b20d8643354d98a993320cdb05b8921c70e616e1  0018-phy-mediatek-tphy-force-device-mode.patch
-04eed3b16d9113efff4554e243f3b03748930f34e6fc9dd177f63581e13bb101df3ec4766fa7b8c776fcd3e68da3b36d2f9c504f696e9bac85299e18b6921c30  mt6771-fplus-t800.dts
+239b89c234518b5dbe2fef5d73203d0e907c8166b34ed92f4a8a11b07d348d539025384d1e8476511544bf0b9cbee99f03518bdd176370a1cd6ab9289b8e72d9  mt6771-fplus-t800.dts
 622468a8d813988cd1ba50f17e9aa1041417151122cd2f8b8aebad652af1c478b2920218c6e9da75e0cb9dda24812961ad58aa392bdfc167aebdbe43c79c14ef  t800-modem.dtsi
 6e493c26b7d314925efb6bde47e70dff256efc285605647868f2df89dfde98ebf38080fa44c7a2ccecd35c6e6ae0be328896168dabd9c9f4e4dfd1a237ad4042  config-fplus-t800.aarch64
 871b458ee10172da9c539e2a464da70b4aa5d1c3d01eaa82bcc25f8fbb511e127b4ce01f33ecaf10b7e73fe3002f8f0dd506548e5554dd539316f4f3b7d2d898  dtbwrap.py
+6ef224f4eb11ddb25cf6904f76fbfc1f9cf469c0d252d9b4ee833cc7bd2caf75d67519f423ff26e7d612e09dc391ac9179e7e9e7ef2717a7ab1373fe46cb0e67  t800_ccci_core.c
+1cd96a94db6e4ab8d4fa9603571dda2848a114cc3e49d4093218b86c998b6344e69ca0e4662bf9c207b3d6af54dc48cc81bfcf5c788a176374d4b55b522d7d2d  t800_ccci_mem.c
+fe8942e072860d50c93d5107ea62984e6839f0398053d86be27fb04d5e8e828420a7c7b84a87c00bf348055a8c55731aa79c79a45ce4f698ac89030f1fbb0913  t800_ccci_power.c
+abfb92f70fdedb6e1f6b266450c392cdda41a015001eb521b48d6d1bedf697ddbe9f43e7b8c4d2340e4ae3e642b3738fb6961a1a4f34e2e813b944f28b317f0b  t800_ccci_ccif.c
+ce46ef010b910003ec1019a2ffae31bd473654e2530e90ee03ec29c8dd3a6b1160e6701d4b24a328f00b43408e13d03bf3c3e484f0c63f1edb5c28b2822c08c5  t800_ccci_cldma.c
+d8907119a05107b0e31021a564445b6557712be7341e92a14d5812d601e107e1dfac81dc1c96cf8b4765a2faddbdb912a1433183a566f8573a2e51b590ca25bb  t800_ccci_tty.c
+edbd033c982c27515699405cbd393d99da5504b0d2c654d774437e1ed579c8139cdd9249925f54ea94e9cd113bdb8a27a7fdae86b7bf3425541eda63c1472208  t800_ccci_uapi_compat.c
+f825e3cdd968f38ab4fa0025f4360a96759498ab207c9172580b8a6d8483d84d4027e4c819af296cfec89049b3b9ec6822257afaa76d8efa5d5ca7220a84ffda  t800_ccmni.c
+8f5106ba61815a160a98466229f520544c2c8a7be9ecdc86af40ccd160ebe1645a2746628e7d76381dabc891b3ebdba69a514bb18dc98aac64bb375305a92f06  t800_ccci.h
+ca35017c4a7cc03d7ad75eede5112990974ff0c412ec2af191b28d47fc11aec540da1098db47f8e0e7911a4a09a8e6cbbf69867212689b2cd75e23c4207da5be  t800_ccci_proto.h
+8bff5b7e3b06e7be1e9ae8467e23f847e91a5b1be55f3c6fadc9351b444fda42bc13c5fa47f57374db9bfaa1b8cdb7ee1d9611fa10c8746064ddcfa4d166b5a9  t800_ccci_ccif.h
+87425db991026ccec1ff6e210ee9318686480510a23bb23568e674375d2bfc0a72a5047436ec921e9a5016e03bf9107f3bec742ea3c03ca06353a97130b75d8c  t800_ccci_tty.h
+25212ec98922c1f734a80d08ab3995b2cd45afa96a6dcbc55fe5ef509c008271fda110876f7975c37861592996e8ae3afa1f0b5379c33cc954722f4dec9a4682  t800_ccci_hw.h
+1d71771ede83dc344bc29a1c76be8ad5825f1c616266bb22bc8377ceab896588c8654cb3fe4f9a4b96d91365e27eee0635a84cb6651c2892cc189b3b7bd0ed33  t800_ccci_uapi.h
+3fa78a4c4aef861d1371572ef902fb064537b8af9f9b37f330d74281e723d29dd317ea2a3b5f1f73e3ba4f79967baeb391ed2da382f70610d29decbec2d00515  t800_ccif_regs.h
+d888149b1d0f47e68c5130346ff558d3f5fa28813a6d9942959fdbed3429e570cc8e9eaa0d6b3c53c1eda8b849de96c026587c8b7804c9d7d288b50e9beeac20  t800-ccci-Makefile
 "

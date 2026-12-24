@@ -15,4 +15,15 @@ cp -r "$DEV/device-fplus-t800" "$D"
 cp "$DEV"/kernel/*.patch "$DEV"/kernel/mt6771-fplus-t800.dts \
 	"$DEV"/kernel/t800-modem.dtsi \
 	"$DEV"/kernel/config-fplus-t800.aarch64 "$DEV"/kernel/dtbwrap.py "$K/"
+# Out-of-tree CCCI/CCMNI module sources: flatten next to the kernel
+# APKBUILD so abuild's source list and checksums stay simple.
+for f in "$DEV"/kernel/t800-ccci/*; do
+	base=$(basename "$f")
+	[ "$base" = Makefile ] && base=t800-ccci-Makefile
+	cp "$f" "$K/$base"
+done
+# Standalone modemd sources are shipped in modemd/; flatten for abuild.
+for f in "$D"/modemd/*.c "$D"/modemd/*.h; do
+	cp "$f" "$D/$(basename "$f")"
+done
 echo "prepared $K and $D"

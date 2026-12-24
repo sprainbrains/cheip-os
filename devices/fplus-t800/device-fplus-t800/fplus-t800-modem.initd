@@ -1,0 +1,57 @@
+#!/sbin/openrc-run
+description="Fplus T800 mainline modem runtime"
+depend() { need localmount; after udev; before networkmanager; }
+
+RUN=${T800_MODEM_RUN:-/run/fplus-t800-modem}
+SOCK=${T800_MODEM_SOCK:-/run/fplus-t800-modem.sock}
+SUPERVISOR=${SUPERVISOR:-/usr/libexec/fplus-t800-modem-supervisor}
+MOUNTS=${T800_MODEM_MOUNTS:-/usr/libexec/fplus-t800-modem-mounts}
+MODEMD=${T800_MODEM_DAEMON:-/usr/bin/fplus-t800-modemd}
+
+start() {
+	ebegin "Starting Fplus T800 modem"
+	mkdir -p "$RUN"
+	modprobe t800_ccci 2>/dev/null || true
+	modprobe t800_ccmni 2>/dev/null || true
+	[ -x "$MOUNTS" ] && "$MOUNTS" up >/dev/null 2>&1 || true
+	start-stop-daemon --start --background --make-pidfile \
+		--pidfile "$RUN/supervisor.pid" --exec "$SUPERVISOR"
+	i=0
+	while [ $i -lt 120 ]; do
+		grep -q 'md1:4' /sys/kernel/ccci/boot 2>/dev/null && break
+		sleep 0.5; i=$((i + 1))
+	done
+	# Give ccci_mdinit / the MD AT channel a moment to settle after HS2;
+	# starting modemd too early made its initial AT commands time out.
+	sleep 5
+	rm -f "$SOCK"
+	start-stop-daemon --start --background --make-pidfile \
+		--pidfile "$RUN/modemd.pid" --exec "$MODEMD"
+	eend $?
+}
+
+stop() {
+	ebegin "Stopping Fplus T800 modem"
+	[ -f "$RUN/modemd.pid" ] && \
+		start-stop-daemon --stop --pidfile "$RUN/modemd.pid" --retry TERM/3/KILL/5
+	[ -f "$RUN/fsd.pid" ] && \
+		start-stop-daemon --stop --pidfile "$RUN/fsd.pid" --retry TERM/1/KILL/2
+	[ -f "$RUN/mdinit.pid" ] && \
+		start-stop-daemon --stop --pidfile "$RUN/mdinit.pid" --retry TERM/1/KILL/2
+	[ -f "$RUN/supervisor.pid" ] && \
+		start-stop-daemon --stop --pidfile "$RUN/supervisor.pid" --retry TERM/2/KILL/2
+	rm -f "$RUN/modemd.pid" "$RUN/supervisor.pid" "$RUN/fsd.pid" "$RUN/mdinit.pid"
+	rmmod t800_ccmni 2>/dev/null || true
+	rmmod t800_ccci 2>/dev/null || true
+	[ -x "$MOUNTS" ] && "$MOUNTS" down >/dev/null 2>&1 || true
+	eend $?
+}
+
+status() {
+	if [ -f "$RUN/modemd.pid" ] && kill -0 "$(cat "$RUN/modemd.pid")" 2>/dev/null; then
+		einfo "Fplus T800 modem is started"
+		return 0
+	fi
+	einfo "Fplus T800 modem is stopped"
+	return 3
+}

@@ -1,0 +1,8 @@
+#!/bin/sh
+# Extract the compact modem runtime from a user-owned stock dump.
+set -eu
+VENDOR=${1:-${T800_STOCK_VENDOR_ROOT:-/var/lib/fplus-t800-modem/stock/vendor}}
+SYSTEM=${2:-${T800_STOCK_SYSTEM_ROOT:-/var/lib/fplus-t800-modem/stock/system}}
+OUT=${T800_MODEM_RUNTIME:-/usr/lib/fplus-t800-modem}
+SCRIPT=/usr/lib/fplus-t800-modem
+sh "$SCRIPT/build-runtime.sh" --vendor-root "$VENDOR" --system-root "$SYSTEM" --out "$OUT"

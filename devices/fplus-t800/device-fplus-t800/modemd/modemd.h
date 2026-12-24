@@ -1,0 +1,105 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+#ifndef FPLUS_T800_MODEMD_H
+#define FPLUS_T800_MODEMD_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+#define MODEMD_SOCKET_DEFAULT "/run/fplus-t800-modem.sock"
+#define MODEMD_AT_DEV_DEFAULT "/dev/ttyC0"
+#define MODEMD_LINE_MAX 4096
+
+struct modemd_at {
+	int fd;
+	unsigned char buf[8192];
+	size_t len;
+};
+
+enum modemd_call_state {
+	MODEMD_CALL_IDLE = 0,
+	MODEMD_CALL_DIALING,
+	MODEMD_CALL_RINGING,
+	MODEMD_CALL_ACTIVE,
+};
+
+struct modemd_sms {
+	char id[32];
+	char number[42];
+	char ts[32];
+	char *text;
+};
+
+struct modemd {
+	int listen_fd;
+	int at_ok;
+	struct modemd_at at;
+	char md_state[32];
+	char sim_state[32];
+	char net_state[32];
+	char operator_name[64];
+	char rat[32];
+	int signal;
+	char data_state[32];
+	char data_apn[64];
+	char data_iface[32];
+	enum modemd_call_state call_state;
+	char call_number[64];
+	struct modemd_sms *sms;
+	size_t sms_count;
+};
+
+int modemd_at_open(const char *dev, int baud);
+void modemd_at_close(struct modemd_at *at);
+int modemd_at_cmd(struct modemd_at *at, const char *cmd, char *resp,
+		  size_t len, int timeout_ms);
+int modemd_at_cmd_prompt(struct modemd_at *at, const char *cmd,
+			 const char *payload, size_t payload_len,
+			 char eof, char *resp, size_t len, int timeout_ms);
+int modemd_at_expect(struct modemd_at *at, const char *prefix, char *out,
+		     size_t len);
+int modemd_parse_cpin(const char *resp, char *state, size_t len);
+int modemd_parse_reg(const char *resp, char *state, size_t len);
+int modemd_parse_cops(const char *resp, char *op, size_t oplen,
+		      char *rat, size_t ratlen);
+int modemd_parse_csq(const char *resp);
+int modemd_parse_cme(const char *resp);
+int modemd_sim_status(struct modemd *m, char *body, size_t body_len);
+int modemd_sim_unlock(struct modemd *m, const char *pin, char *body,
+		      size_t body_len);
+int modemd_sim_unlock_puk(struct modemd *m, const char *puk, const char *pin,
+			  char *body, size_t body_len);
+int modemd_network_query(struct modemd *m, char *body, size_t body_len);
+
+int modemd_sms_send(struct modemd_at *at, const char *number, const char *text);
+int modemd_sms_list(struct modemd_at *at, struct modemd_sms **out, size_t *n);
+int modemd_sms_delete(struct modemd_at *at, const char *id);
+void modemd_sms_free(struct modemd_sms *items, size_t n);
+int modemd_sms_encode_submit(const char *number, const char *text,
+			     char *out, size_t out_len);
+int modemd_sms_decode_deliver(const char *pdu_hex, struct modemd_sms *out);
+int modemd_sms_parse_list_response(const char *resp, struct modemd_sms **out,
+				   size_t *n);
+
+int modemd_call_dial(struct modemd *m, const char *number);
+int modemd_call_answer(struct modemd *m);
+int modemd_call_hangup(struct modemd *m);
+int modemd_call_dtmf(struct modemd *m, char digit);
+int modemd_call_handle_event(struct modemd *m, const char *event);
+
+int modemd_data_up(struct modemd *m, const char *apn);
+int modemd_data_down(struct modemd *m);
+int modemd_data_status(struct modemd *m, char *out, size_t out_len);
+int modemd_data_plan(const char *apn, char *out, size_t out_len);
+int modemd_ril_request(struct modemd *m, uint32_t request,
+		       const void *payload, size_t payload_len,
+		       void *reply, size_t *reply_len);
+
+int modemd_handle_line(struct modemd *m, const char *line, char *out,
+		       size_t out_len);
+int modemd_send_response(int fd, int ok, const char *err, const char *body);
+int modemd_format_response(int ok, const char *err, const char *body,
+			   char *out, size_t out_len);
+int modemd_server_run(struct modemd *m, const char *sock_path);
+void modemd_init(struct modemd *m);
+
+#endif
