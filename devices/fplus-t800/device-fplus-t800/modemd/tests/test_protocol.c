@@ -25,6 +25,8 @@ int modemd_sim_status(struct modemd *m, char *body, size_t len) { snprintf(body,
 int modemd_sim_unlock(struct modemd *m, const char *pin, char *body, size_t len) { (void)m; (void)pin; snprintf(body, len, "sim=ready"); return 0; }
 int modemd_sim_unlock_puk(struct modemd *m, const char *puk, const char *pin, char *body, size_t len) { (void)m; (void)puk; (void)pin; snprintf(body, len, "sim=ready"); return 0; }
 int modemd_network_query(struct modemd *m, char *body, size_t len) { (void)m; snprintf(body, len, "state=registered\n"); return 0; }
+int modemd_network_set_mode(struct modemd *m, const char *mode) { (void)m; (void)mode; return 0; }
+int modemd_call_status(struct modemd *m, char *body, size_t len) { (void)m; snprintf(body, len, "state=idle\nnumber=\nincoming=0"); return 0; }
 int modemd_sms_send(struct modemd_at *at, const char *number, const char *text)
 { (void)at; snprintf(g_num, sizeof(g_num), "%s", number); snprintf(g_text, sizeof(g_text), "%s", text); return 0; }
 int modemd_sms_list(struct modemd_at *at, struct modemd_sms **out, size_t *n) { (void)at; *out = NULL; *n = 0; return 0; }
@@ -34,7 +36,7 @@ int modemd_call_dial(struct modemd *m, const char *number) { (void)m; (void)numb
 int modemd_call_answer(struct modemd *m) { (void)m; return 0; }
 int modemd_call_hangup(struct modemd *m) { (void)m; return 0; }
 int modemd_call_dtmf(struct modemd *m, char digit) { (void)m; (void)digit; return 0; }
-int modemd_data_up(struct modemd *m, const char *apn) { (void)m; (void)apn; return 0; }
+int modemd_data_up(struct modemd *m, const char *apn, const char *u, const char *p) { (void)m; (void)apn; (void)u; (void)p; return 0; }
 int modemd_data_down(struct modemd *m) { (void)m; return 0; }
 int modemd_data_status(struct modemd *m, char *out, size_t len) { (void)m; snprintf(out, len, "status=up\n"); return 0; }
 

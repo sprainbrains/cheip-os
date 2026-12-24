@@ -130,12 +130,17 @@ void modemd_init(struct modemd *m)
 	snprintf(m->data_state, sizeof(m->data_state), "down");
 	m->data_apn[0] = 0;
 	snprintf(m->data_iface, sizeof(m->data_iface), "ccmni0");
+	snprintf(m->net_mode, sizeof(m->net_mode), "auto");
 	m->call_state = MODEMD_CALL_IDLE;
+	m->call_incoming = 0;
+	m->call_number[0] = 0;
 	{
 		int fd = modemd_at_open(MODEMD_AT_DEV_DEFAULT, 115200);
 
 		if (fd >= 0) {
 			char resp[1024];
+			FILE *nf;
+			char saved[16] = { };
 
 			m->at.fd = fd;
 			m->at_ok = 1;
@@ -145,6 +150,24 @@ void modemd_init(struct modemd *m)
 			/* Bring radio to full functionality for standalone use. */
 			modemd_at_cmd(&m->at, "AT+CFUN=1", resp, sizeof(resp),
 				      15000);
+			/* Incoming SMS is stored on the SIM and polled by list;
+			 * direct +CMT URCs would be lost between AT commands. */
+			modemd_at_cmd(&m->at, "AT+CNMI=2,1,0,0,0", resp,
+				      sizeof(resp), 3000);
+			modemd_at_cmd(&m->at, "AT+CLIP=1", resp, sizeof(resp),
+				      3000);
+			modemd_at_cmd(&m->at, "AT+COLP=1", resp, sizeof(resp),
+				      3000);
+			nf = fopen("/var/lib/fplus-t800-modem/netmode", "r");
+			if (nf) {
+				if (fgets(saved, sizeof(saved), nf)) {
+					char *nl = strpbrk(saved, "\r\n");
+					if (nl) *nl = 0;
+				}
+				fclose(nf);
+				if (saved[0])
+					modemd_network_set_mode(m, saved);
+			}
 		}
 	}
 }
@@ -170,12 +193,13 @@ static void build_status(struct modemd *m, char *body, size_t len)
 {
 	refresh_md_state(m->md_state, sizeof(m->md_state));
 	snprintf(body, len,
-		 "modem=%s\nsim=%s\nnetwork=%s\nstate=%s\ndata=%s\n",
+		 "modem=%s\nsim=%s\nnetwork=%s\nstate=%s\ndata=%s\nmode=%s\n",
 		 m->md_state[0] ? m->md_state : "unknown",
 		 m->sim_state[0] ? m->sim_state : "unknown",
 		 m->net_state[0] ? m->net_state : "unknown",
 		 m->md_state[0] ? m->md_state : "unknown",
-		 m->data_state[0] ? m->data_state : "down");
+		 m->data_state[0] ? m->data_state : "down",
+		 m->net_mode[0] ? m->net_mode : "auto");
 }
 
 int modemd_handle_line(struct modemd *m, const char *line, char *out,
@@ -243,6 +267,21 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 					      out, out_len);
 	}
 	if (!strcmp(verb, "network")) {
+		action = next_tok(&p);
+		if (action && !strcmp(action, "setmode")) {
+			arg1 = next_tok(&p);
+			if (!arg1)
+				return modemd_format_response(0, "1 missing mode",
+							      NULL, out, out_len);
+			if (modemd_network_set_mode(m, arg1) < 0)
+				return modemd_format_response(0, "6 mode_failed",
+							      NULL, out, out_len);
+			snprintf(body, sizeof(body), "mode=%s", m->net_mode);
+			return modemd_format_response(1, NULL, body, out, out_len);
+		}
+		if (action && strcmp(action, "status"))
+			return modemd_format_response(0, "2 unknown command", NULL,
+						      out, out_len);
 		if (modemd_network_query(m, body, sizeof(body)) < 0)
 			return modemd_format_response(0, "5 at_failed", NULL,
 						      out, out_len);
@@ -348,6 +387,12 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 							      NULL, out, out_len);
 			return modemd_format_response(1, NULL, NULL, out, out_len);
 		}
+		if (!strcmp(action, "status")) {
+			if (modemd_call_status(m, body, sizeof(body)) < 0)
+				return modemd_format_response(0, "5 call_failed",
+							      NULL, out, out_len);
+			return modemd_format_response(1, NULL, body, out, out_len);
+		}
 		return modemd_format_response(0, "2 unknown command", NULL,
 					      out, out_len);
 	}
@@ -361,9 +406,14 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 			if (!arg1)
 				return modemd_format_response(0, "1 missing apn",
 							      NULL, out, out_len);
-			if (modemd_data_up(m, arg1) < 0)
-				return modemd_format_response(0, "4 pdp_failed",
-							      NULL, out, out_len);
+			arg2 = next_tok(&p);
+			{
+				char *arg3 = next_tok(&p);
+
+				if (modemd_data_up(m, arg1, arg2, arg3) < 0)
+					return modemd_format_response(0, "4 pdp_failed",
+								      NULL, out, out_len);
+			}
 			return modemd_format_response(1, NULL, NULL, out, out_len);
 		}
 		if (!strcmp(action, "down")) {

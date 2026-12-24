@@ -21,7 +21,7 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (18 patches in
 | Suspend | deep `mem` / s2idle | Not enabled | Deep suspend needs the `t800-deep-suspend` module (in t800-linux); not wired into this image yet. |
 | Headphone jack | MT6358 ACCDET | Not enabled | Jack detection (`t800-accdet`) and automatic speaker/headphone route are not built into this image. |
 | Camera | IMX214/OV8858 + CSI-RX | Not working | CSI2 capture not functional on mainline. |
-| Modem / LTE | MT6771 modem (CCCI) | Not supported in mainline 7.3.6 | The mainline kernel has no MTK CCCI/CCIF modem driver (`/dev/ccci*` absent, ModemManager finds no modem); LTE/SIM was only brought up on the separate vendor 4.14 image in `t800-linux`, and even there mobile data was not up. Porting CCCI is a large separate kernel task. |
+| Modem / LTE | MT6771 modem (CCCI) | Works (mainline 7.3.6) | `t800_ccci`/`t800_ccmni` kernel modules + standalone `fplus-t800-modemd` (stock `ccci_fsd`/`ccci_mdinit` runtime). `md1:4`, SIM, network, SMS, mobile data over CCMNI/CLDMA, call signalling (ATD/ATA/CHUP + AT+CLCC polling; voice audio path still needs ADSP/CS-Voice). Cheip shell shows operator/2G-3G-LTE/bars and Network page with Network mode + APN/MMS APN settings; network mode via `AT+ERAT`; service auto-starts on boot. |
 | GPS | MT6631 GNSS + bionic `mnld` | Not working | Needs the Android bionic userspace from t800-linux/gps. |
 | Video decode | MTK VDEC | Not working | No mainline VDEC driver; software decode only. |
 | HDMI | IT66121 + DPI0 | Partial | Present in DTS; tested to 720p60 on t800-linux (12-bit DPI limits 1080p). |

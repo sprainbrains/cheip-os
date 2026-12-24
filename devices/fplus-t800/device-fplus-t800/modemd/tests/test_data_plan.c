@@ -11,6 +11,8 @@ int modemd_at_cmd_prompt(struct modemd_at *a, const char *c, const char *p, size
 { (void)a; (void)c; (void)p; (void)pl; (void)e; (void)r; (void)l; (void)t; return -1; }
 int modemd_at_expect(struct modemd_at *a, const char *p, char *o, size_t l)
 { (void)a; (void)p; (void)o; (void)l; return -1; }
+int modemd_parse_reg(const char *r, char *st, size_t l)
+{ (void)r; if (st && l) st[0] = 0; return -1; }
 
 int main(void)
 {
@@ -22,7 +24,8 @@ int main(void)
 	assert(strstr(plan, "apn=internet") != NULL);
 	assert(strstr(plan, "route=") != NULL);
 	m.at_ok = 1;
-	assert(modemd_data_up(&m, "internet") != 0);
+	m.at.fd = -1;
+	assert(modemd_data_up(&m, "internet", NULL, NULL) != 0);
 	assert(!strcmp(m.data_state, "down"));
 	assert(modemd_data_status(&m, body, sizeof(body)) == 0);
 	assert(strstr(body, "status=down") != NULL);

@@ -8,6 +8,7 @@
 #include <termios.h>
 #include <time.h>
 #include <unistd.h>
+#include <sys/stat.h>
 
 #include "modemd.h"
 
@@ -542,9 +543,72 @@ int modemd_sim_unlock_puk(struct modemd *m, const char *puk, const char *pin,
 	return 0;
 }
 
+static const char *eratl_mode_name(int c, int d)
+{
+	if (c == 6 || c == 14)
+		return "auto";
+	if (c == 3 || c == 5)
+		return "lte";
+	if (c == 1 || c == 2)
+		return "3g";
+	if (c == 0)
+		return "2g";
+	(void)d;
+	return "auto";
+}
+
+static int parse_erat_mode(const char *resp, char *mode, size_t len)
+{
+	const char *p = strstr(resp, "+ERAT:");
+	int a = -1, b = -1, c = -1, d = -1, e = -1;
+
+	if (!mode || !len)
+		return -1;
+	snprintf(mode, len, "auto");
+	if (!p)
+		return -1;
+	if (sscanf(p + 6, "%d,%d,%d,%d,%d", &a, &b, &c, &d, &e) < 3)
+		return -1;
+	(void)a; (void)b; (void)e;
+	snprintf(mode, len, "%s", eratl_mode_name(c, d));
+	return 0;
+}
+
+int modemd_network_set_mode(struct modemd *m, const char *mode)
+{
+	const char *cmd;
+	char resp[512];
+	FILE *f;
+
+	if (!m || !m->at_ok || !mode)
+		return -1;
+	if (!strcmp(mode, "auto"))
+		cmd = "AT+ERAT=6,4";
+	else if (!strcmp(mode, "lte"))
+		cmd = "AT+ERAT=3,0";
+	else if (!strcmp(mode, "3g"))
+		cmd = "AT+ERAT=1,0";
+	else if (!strcmp(mode, "2g"))
+		cmd = "AT+ERAT=0,0";
+	else
+		return -1;
+	if (modemd_at_cmd(&m->at, cmd, resp, sizeof(resp), 8000) < 0)
+		return -1;
+	snprintf(m->net_mode, sizeof(m->net_mode), "%s", mode);
+	modemd_data_down(m);
+	mkdir("/var/lib/fplus-t800-modem", 0755);
+	f = fopen("/var/lib/fplus-t800-modem/netmode", "w");
+	if (f) {
+		fprintf(f, "%s\n", mode);
+		fclose(f);
+	}
+	return 0;
+}
+
 int modemd_network_query(struct modemd *m, char *body, size_t len)
 {
 	char resp[1024], state[32], op[64], rat[32], imsi[32] = { };
+	char mode[16] = { };
 	int csq = -1;
 	int pos = 0;
 
@@ -567,12 +631,17 @@ int modemd_network_query(struct modemd *m, char *body, size_t len)
 		csq = modemd_parse_csq(resp);
 	if (modemd_at_cmd(&m->at, "AT+CIMI", resp, sizeof(resp), 3000) == 0)
 		parse_imsi(resp, imsi, sizeof(imsi));
+	if (modemd_at_cmd(&m->at, "AT+ERAT?", resp, sizeof(resp), 3000) == 0)
+		parse_erat_mode(resp, mode, sizeof(mode));
+	if (!mode[0])
+		snprintf(mode, sizeof(mode), "%s", m->net_mode[0] ? m->net_mode : "auto");
+	snprintf(m->net_mode, sizeof(m->net_mode), "%s", mode);
 	snprintf(m->net_state, sizeof(m->net_state), "%s", state);
 	snprintf(m->operator_name, sizeof(m->operator_name), "%s", op);
 	snprintf(m->rat, sizeof(m->rat), "%s", rat);
 	m->signal = csq;
 	pos += snprintf(body + pos, pos < (int)len ? len - pos : 0,
-			"state=%s\noperator=%s\nsignal=%d\nrat=%s\nimsi=%s\n",
-			state, op, csq, rat, imsi);
+			"state=%s\noperator=%s\nsignal=%d\nrat=%s\nimsi=%s\nmode=%s\n",
+			state, op, csq, rat, imsi, mode);
 	return 0;
 }

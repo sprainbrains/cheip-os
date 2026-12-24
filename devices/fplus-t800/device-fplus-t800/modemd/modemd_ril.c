@@ -20,7 +20,7 @@ int modemd_ril_request(struct modemd *m, uint32_t request,
 		if (payload_len && ((const char *)payload)[payload_len - 1] != 0) {
 			/* malformed payload */
 		}
-		return modemd_data_up(m, apn) < 0 ? -1 : 0;
+		return modemd_data_up(m, apn, NULL, NULL) < 0 ? -1 : 0;
 	}
 	if (request == MODEMD_RIL_DEACTIVATE_DATA_CALL) {
 		(void)reply;

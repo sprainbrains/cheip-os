@@ -81,7 +81,8 @@ static int network_registered(struct modemd *m)
 	}
 }
 
-int modemd_data_up(struct modemd *m, const char *apn)
+int modemd_data_up(struct modemd *m, const char *apn, const char *user,
+		   const char *pass)
 {
 	char resp[2048], body[2048], ip[96];
 	char cmd[512];
@@ -94,7 +95,7 @@ int modemd_data_up(struct modemd *m, const char *apn)
 	snprintf(m->data_iface, sizeof(m->data_iface), "ccmni0");
 	m->data_state[0] = 0;
 	snprintf(m->data_state, sizeof(m->data_state), "connecting");
-	if (!m->at_ok) {
+	if (!m->at_ok || m->at.fd < 0) {
 		snprintf(m->data_state, sizeof(m->data_state), "down");
 		return -1;
 	}
@@ -112,6 +113,12 @@ int modemd_data_up(struct modemd *m, const char *apn)
 	modemd_at_cmd(&m->at, "AT+EDALLOW=1", resp, sizeof(resp), 3000);
 	snprintf(cmd, sizeof(cmd), "AT+CGDCONT=1,\"IP\",\"%s\"", apn);
 	modemd_at_cmd(&m->at, cmd, resp, sizeof(resp), 5000);
+	if (user && *user) {
+		/* 27.007 CGAUTH: PAP/CHAP credentials for the PDP context. */
+		snprintf(cmd, sizeof(cmd), "AT+CGAUTH=1,1,\"%s\",\"%s\"",
+			 user, pass ? pass : "");
+		modemd_at_cmd(&m->at, cmd, resp, sizeof(resp), 5000);
+	}
 	/*
 	 * On stock MD1 firmware AT+CGACT can return ERROR while the
 	 * bearer is still activated asynchronously.  Poll CGPADDR for a

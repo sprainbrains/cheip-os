@@ -699,6 +699,50 @@ case "${1:-}" in
 		shift
 		exec bluetoothctl "$@"
 		;;
+	tether)
+		# Fplus T800 USB tethering: share the CCMNI mobile data link with the
+		# USB gadget networks (the host is already on 172.16.42.0/24).
+		case "${2:-}" in
+			on)
+				echo 1 > /proc/sys/net/ipv4/ip_forward
+				for m in ip_tables iptable_nat iptable_filter nf_nat nf_conntrack xt_MASQUERADE; do modprobe "$m" 2>/dev/null || true; done
+				IPT=iptables; command -v iptables-legacy >/dev/null 2>&1 && IPT=iptables-legacy
+				$IPT -t nat -C POSTROUTING -o ccmni0 -j MASQUERADE 2>/dev/null || $IPT -t nat -A POSTROUTING -o ccmni0 -j MASQUERADE 2>/dev/null || true
+				for i in usb0 usb1; do
+					$IPT -C FORWARD -i "$i" -o ccmni0 -j ACCEPT 2>/dev/null || $IPT -A FORWARD -i "$i" -o ccmni0 -j ACCEPT 2>/dev/null || true
+					$IPT -C FORWARD -i ccmni0 -o "$i" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || $IPT -A FORWARD -i ccmni0 -o "$i" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
+				done
+				# Give the attached host us as its gateway and DNS while tethering.
+				DHCP=/run/cheip-udhcpd.conf
+				if [ -f "$DHCP" ] && ! grep -q '^option router ' "$DHCP"; then
+					cp -f "$DHCP" "$DHCP.tether-orig" 2>/dev/null || true
+					printf 'option router 172.16.42.1\noption dns 8.8.8.8 1.1.1.1\n' >> "$DHCP"
+					killall udhcpd 2>/dev/null || true
+					sleep 0.3
+					udhcpd -f "$DHCP" >/dev/null 2>&1 &
+				fi
+				echo 1 > /run/cheip-tether
+				;;
+			off)
+				IPT=iptables; command -v iptables-legacy >/dev/null 2>&1 && IPT=iptables-legacy
+				for i in usb0 usb1; do
+					$IPT -D FORWARD -i "$i" -o ccmni0 -j ACCEPT 2>/dev/null || true
+					$IPT -D FORWARD -i ccmni0 -o "$i" -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT 2>/dev/null || true
+				done
+				$IPT -t nat -D POSTROUTING -o ccmni0 -j MASQUERADE 2>/dev/null || true
+				DHCP=/run/cheip-udhcpd.conf
+				if [ -f "$DHCP.tether-orig" ]; then
+					mv -f "$DHCP.tether-orig" "$DHCP"
+					killall udhcpd 2>/dev/null || true
+					sleep 0.3
+					udhcpd -f "$DHCP" >/dev/null 2>&1 &
+				fi
+				rm -f /run/cheip-tether
+				;;
+			status) [ -e /run/cheip-tether ] && echo on || echo off ;;
+			*) echo "uso: tether on|off|status" >&2; exit 2 ;;
+		esac
+		;;
 	modem)
 		# reprobe: ModemManager looks at the modem again (a SIM put in
 		# while the phone is on); it never does on its own once it found

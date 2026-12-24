@@ -42,7 +42,10 @@ struct modemd {
 	char data_state[32];
 	char data_apn[64];
 	char data_iface[32];
+	char net_mode[16];
 	enum modemd_call_state call_state;
+	int call_incoming;
+	long long call_started_ms;
 	char call_number[64];
 	struct modemd_sms *sms;
 	size_t sms_count;
@@ -69,6 +72,7 @@ int modemd_sim_unlock(struct modemd *m, const char *pin, char *body,
 int modemd_sim_unlock_puk(struct modemd *m, const char *puk, const char *pin,
 			  char *body, size_t body_len);
 int modemd_network_query(struct modemd *m, char *body, size_t body_len);
+int modemd_network_set_mode(struct modemd *m, const char *mode);
 
 int modemd_sms_send(struct modemd_at *at, const char *number, const char *text);
 int modemd_sms_list(struct modemd_at *at, struct modemd_sms **out, size_t *n);
@@ -85,8 +89,9 @@ int modemd_call_answer(struct modemd *m);
 int modemd_call_hangup(struct modemd *m);
 int modemd_call_dtmf(struct modemd *m, char digit);
 int modemd_call_handle_event(struct modemd *m, const char *event);
+int modemd_call_status(struct modemd *m, char *body, size_t body_len);
 
-int modemd_data_up(struct modemd *m, const char *apn);
+int modemd_data_up(struct modemd *m, const char *apn, const char *user, const char *pass);
 int modemd_data_down(struct modemd *m);
 int modemd_data_status(struct modemd *m, char *out, size_t out_len);
 int modemd_data_plan(const char *apn, char *out, size_t out_len);

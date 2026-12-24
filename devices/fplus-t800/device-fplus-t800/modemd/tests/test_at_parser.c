@@ -3,6 +3,8 @@
 #include <string.h>
 #include "../modemd.h"
 
+int modemd_data_down(struct modemd *m) { (void)m; return 0; }
+
 int main(void)
 {
 	char s[64], op[64], rat[32];
