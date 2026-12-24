@@ -78,7 +78,6 @@ fn mount_matrix(dir: &std::path::Path) -> [[f32; 3]; 3] {
     }
     m
 }
-}
 
 /// How far the phone leans from level, in degrees (0 = upright or exactly
 /// on its side), for the camera's level line. None with no accelerometer

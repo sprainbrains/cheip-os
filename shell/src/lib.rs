@@ -64,6 +64,7 @@ pub mod files;
 pub mod keys;
 pub mod media;
 pub mod modem;
+pub mod modem_client;
 pub mod voice;
 pub mod player;
 pub mod i18n;

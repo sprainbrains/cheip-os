@@ -677,6 +677,12 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             }
             let carrier = ui.global::<Settings>().get_modem_operator().to_string();
             let signal = ui.global::<Settings>().get_modem_signal().to_string();
+            let data = ui.global::<Settings>().get_modem_data().to_string();
+            let data_label = match data.as_str() {
+                "up" => "Connected",
+                "connecting" => "Connecting…",
+                _ => "Disconnected",
+            };
             v.extend([
                 // no modem: the switch could only lie, so it is shown off with the reason
                 if st.modem_ok { sw("t:dati", "Mobile data", "Use data over the mobile network", t("dati")) } else { off("Mobile data", "Needs a modem driver") },
@@ -685,6 +691,7 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                 h("SIM"),
                 val("", "Carrier", if carrier.is_empty() { "No SIM card found" } else { &carrier }),
                 val("", "Signal", if signal.is_empty() { "No signal" } else { &signal }),
+                val("", "Data connection", data_label),
             ]);
             ("Network & internet".into(), v)
         }
@@ -1213,6 +1220,15 @@ pub fn refresh(ui: &AppWindow) {
         if let Ok(s) = st.try_borrow() {
             show(ui, &s);
         }
+    }
+}
+
+/// Rebuild the open Network page when modem status arrives or changes;
+/// its Carrier/Signal rows are strings built once from the globals.
+pub fn refresh_modem(ui: &AppWindow) {
+    let network = STACK.with(|s| s.borrow().last().map(|p| p == "network").unwrap_or(false));
+    if network {
+        refresh(ui);
     }
 }
 

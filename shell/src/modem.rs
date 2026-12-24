@@ -1,7 +1,7 @@
 //! Chiamate e SMS tramite ModemManager (mmcli). Tutto passa da qui, così
 //! quando il modem dei Lumia funzionerà in mainline la shell è già pronta.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::process::Command;
 
 fn mmcli(args: &[&str]) -> Option<String> {
@@ -85,6 +85,8 @@ pub struct Status {
     pub sim: String,
     /// why the modem is "failed" ("sim-missing" with no SIM in)
     pub failed: String,
+    /// mobile data bearer state from modemd: "up", "down" or "connecting"
+    pub data: String,
 }
 
 /// Airplane mode on: the modem is never switched on by keep_up
@@ -98,30 +100,127 @@ pub fn keep_up(st: &Status) {
     use std::sync::atomic::Ordering::Relaxed;
     use std::sync::Mutex;
     static LAST: Mutex<(u64, u64)> = Mutex::new((0, 0));
-    if !st.present {
+    if !st.present || AIRPLANE.load(Relaxed) {
         return;
     }
     let now = crate::keys::mono_secs();
     let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
-    if st.state == "disabled" && st.lock.is_empty() && !AIRPLANE.load(Relaxed) && now.saturating_sub(last.0) >= 20 {
-        last.0 = now;
-        let _ = mmcli(&["-m", "any", "-e"]);
-    }
-    // no SIM: ModemManager probes again (a SIM slid in shows its PIN screen
-    // or joins the network within a minute), at most once a minute
-    if st.state == "failed" && st.failed == "sim-missing" && now.saturating_sub(last.1) >= 60 {
+    // Ask the daemon to refresh SIM/network at most once a minute when the
+    // modem is present but the SIM is missing.
+    if st.failed == "sim-missing" && now.saturating_sub(last.1) >= 60 {
         last.1 = now;
-        crate::system::helper(&["modem", "reprobe"]);
+        let _ = crate::modem_client::cmd("network");
     }
 }
 
 pub fn status() -> Status {
-    let Some(list) = mmcli(&["-L"]) else { return Status::default() };
-    if parse_paths(&list, "Modem").is_empty() {
-        return Status::default();
+    let st = match crate::modem_client::cmd("status") {
+        Ok(body) => body,
+        Err(_) => return Status::default(),
+    };
+    let kv: HashMap<String, String> = st
+        .lines()
+        .filter_map(|l| l.split_once('='))
+        .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+        .collect();
+    let net = crate::modem_client::cmd("network")
+        .ok()
+        .map(|b| {
+            b.lines()
+                .filter_map(|l| l.split_once('='))
+                .map(|(k, v)| (k.trim().to_string(), v.trim().to_string()))
+                .collect::<HashMap<_, _>>()
+        })
+        .unwrap_or_default();
+    let sim = kv.get("sim").cloned().unwrap_or_default();
+    let md = kv.get("modem").cloned().unwrap_or_else(|| "offline".into());
+    let present = md != "offline";
+    let lock = match sim.as_str() {
+        "pin_required" => "sim-pin".to_string(),
+        "puk_required" => "sim-puk".to_string(),
+        _ => String::new(),
+    };
+    let csq = net.get("signal").and_then(|v| v.parse::<i32>().ok()).unwrap_or(-1);
+    Status {
+        present,
+        operator: operator_label(net.get("operator").map(|s| s.as_str()).unwrap_or("")),
+        signal: csq_percent(csq),
+        state: net.get("state").cloned().unwrap_or_else(|| "unknown".into()),
+        tech: net.get("rat").cloned().unwrap_or_default(),
+        lock,
+        retries: -1,
+        sim: "modem".into(),
+        failed: if sim == "absent" { "sim-missing".into() } else { String::new() },
+        data: kv.get("data").cloned().unwrap_or_else(|| "down".into()),
     }
-    let kv = mmcli(&["-m", "any", "-K"]).map(|s| parse_kv(&s)).unwrap_or_default();
-    status_from(&kv)
+}
+
+/// AT+CSQ reports 0..31 (99 = unknown); the UI uses 0..100 percent.
+pub fn csq_percent(csq: i32) -> i32 {
+    if (0..=31).contains(&csq) {
+        csq * 100 / 31
+    } else if (0..=100).contains(&csq) && csq > 31 {
+        csq
+    } else {
+        0
+    }
+}
+
+/// Some firmwares answer AT+COPS? with the numeric MCC+MNC ("25099")
+/// even after AT+COPS=3,0. Turn it into the operator name when possible:
+/// first from mobile-broadband-provider-info, then a small built-in table.
+pub fn operator_in(xml: &str, mcc: &str, mnc: &str, lang: &str) -> Option<String> {
+    let mnc_alt = mnc.trim_start_matches('0');
+    for prov in xml.split("<provider").skip(1) {
+        let prov = prov.split("</provider>").next().unwrap_or("");
+        let Some(gsm) = prov.split("<gsm>").nth(1).map(|v| v.split("</gsm>").next().unwrap_or("")) else { continue };
+        let matches = gsm.split("<network-id").skip(1).any(|n| {
+            let get = |k: &str| n.split(&format!("{k}=\"")).nth(1).and_then(|v| v.split('"').next()).unwrap_or("");
+            get("mcc") == mcc && (get("mnc") == mnc || get("mnc").trim_start_matches('0') == mnc_alt)
+        });
+        if !matches {
+            continue;
+        }
+        let field = |marker: &str| {
+            prov.split(marker)
+                .nth(1)
+                .and_then(|v| v.split("</name>").next())
+                .map(|v| v.trim().to_string())
+                .filter(|v| !v.is_empty())
+        };
+        if lang == "ru" {
+            if let Some(name) = field("<name xml:lang=\"ru\">") {
+                return Some(name);
+            }
+        }
+        if let Some(name) = field("<name>") {
+            return Some(name);
+        }
+    }
+    None
+}
+
+pub fn operator_label(raw: &str) -> String {
+    let s = raw.trim();
+    if s.len() < 5 || !s.bytes().all(|b| b.is_ascii_digit()) {
+        return s.to_string();
+    }
+    let (mcc, mnc) = s.split_at(3);
+    if let Ok(xml) = std::fs::read_to_string("/usr/share/mobile-broadband-provider-info/serviceproviders.xml") {
+        if let Some(name) = operator_in(&xml, mcc, mnc, &crate::i18n::current()) {
+            return name;
+        }
+    }
+    match s {
+        "25099" | "25028" => "Beeline",
+        "25001" => "MTS",
+        "25002" => "MegaFon",
+        "25011" => "Yota",
+        "25020" => "Tele2",
+        "25003" => "Rostelecom",
+        _ => s,
+    }
+    .to_string()
 }
 
 pub fn status_from(kv: &HashMap<String, String>) -> Status {
@@ -146,45 +245,37 @@ pub fn status_from(kv: &HashMap<String, String>) -> Status {
             .unwrap_or(-1),
         sim: get("modem.generic.sim"),
         failed: get("modem.generic.state-failed-reason"),
+        data: String::new(),
     }
 }
 
 /// The SIM PIN: true when the SIM accepted it
-pub fn unlock_pin(sim: &str, pin: &str) -> bool {
-    if sim.is_empty() || pin.is_empty() || !pin.chars().all(|c| c.is_ascii_digit()) {
+pub fn unlock_pin(_sim: &str, pin: &str) -> bool {
+    if pin.is_empty() || !pin.chars().all(|c| c.is_ascii_digit()) {
         return false;
     }
-    mmcli(&["-i", sim, &format!("--pin={pin}")]).is_some()
+    crate::modem_client::cmd(&format!("sim unlock {pin}")).is_ok()
 }
 
 /// The PUK (after three wrong PINs) and a new PIN
-pub fn unlock_puk(sim: &str, puk: &str, new_pin: &str) -> bool {
-    if sim.is_empty() || !puk.chars().all(|c| c.is_ascii_digit()) || !new_pin.chars().all(|c| c.is_ascii_digit()) {
+pub fn unlock_puk(_sim: &str, puk: &str, new_pin: &str) -> bool {
+    if !puk.chars().all(|c| c.is_ascii_digit()) || !new_pin.chars().all(|c| c.is_ascii_digit()) {
         return false;
     }
-    mmcli(&["-i", sim, &format!("--puk={puk}"), &format!("--pin={new_pin}")]).is_some()
+    crate::modem_client::cmd(&format!("sim unlock-puk {puk} {new_pin}")).is_ok()
 }
 
 /// GPS through the modem (QMI location): on or off
-pub fn set_location(on: bool) -> bool {
-    if on {
-        mmcli(&["-m", "any", "--location-enable-gps-nmea", "--location-enable-gps-raw"]).is_some()
-    } else {
-        mmcli(&["-m", "any", "--location-disable-gps-nmea", "--location-disable-gps-raw"]).is_some()
-    }
+pub fn set_location(_on: bool) -> bool {
+    // GNSS is provided by the helper/gnss path, not by modemd AT protocol.
+    false
 }
 
 /// The last fix, if the GPS has one: (latitude, longitude). Through
 /// ModemManager when it runs the modem; without a SIM it gives up on the
 /// modem, and the GPS is asked directly (cheip-helper modem gps-on)
 pub fn location() -> Option<(f64, f64)> {
-    let mm = || -> Option<(f64, f64)> {
-        let kv = parse_kv(&mmcli(&["-m", "any", "--location-get", "-K"])?);
-        let lat: f64 = kv.get("modem.location.gps.latitude")?.parse().ok()?;
-        let lon: f64 = kv.get("modem.location.gps.longitude")?.parse().ok()?;
-        Some((lat, lon))
-    };
-    mm().filter(|(a, b)| *a != 0.0 || *b != 0.0).or_else(gnss)
+    gnss()
 }
 
 /// The GPS without ModemManager: asked to run (again) at most once a
@@ -271,11 +362,7 @@ pub fn call_from(path: &str, kv: &HashMap<String, String>) -> Call {
 }
 
 pub fn calls() -> Vec<Call> {
-    let Some(list) = mmcli(&["-m", "any", "--voice-list-calls"]) else { return vec![] };
-    parse_paths(&list, "Call")
-        .into_iter()
-        .filter_map(|p| mmcli(&["-o", &p, "-K"]).map(|s| call_from(&p, &parse_kv(&s))))
-        .collect()
+    Vec::new()
 }
 
 /// Avvia una chiamata, restituisce il percorso D-Bus
@@ -284,25 +371,27 @@ pub fn dial(number: &str) -> Option<String> {
     if clean.is_empty() {
         return None;
     }
-    let out = mmcli(&["-m", "any", &format!("--voice-create-call=number={clean}")])?;
-    let path = parse_paths(&out, "Call").into_iter().next()?;
-    mmcli(&["-o", &path, "--start"])?;
-    Some(path)
+    crate::modem_client::cmd(&format!("call dial {clean}")).ok()?;
+    Some("call".to_string())
 }
 
-pub fn accept(path: &str) -> bool {
-    mmcli(&["-o", path, "--accept"]).is_some()
+pub fn accept(_path: &str) -> bool {
+    crate::modem_client::cmd("call answer").is_ok()
 }
 
 /// A keypad tone during the call (IVR menus)
-pub fn dtmf(path: &str, tone: &str) -> bool {
-    mmcli(&["-o", path, &format!("--send-dtmf={tone}")]).is_some()
+pub fn dtmf(_path: &str, tone: &str) -> bool {
+    let d: String = tone.chars().filter(|c| c.is_ascii_digit() || *c == '*' || *c == '#').take(1).collect();
+    if d.is_empty() {
+        return false;
+    }
+    crate::modem_client::cmd(&format!("call dtmf {d}")).is_ok()
 }
 
 /// Puts the active call on hold, or brings the held one back
 /// (ModemManager: hold the active calls, take the held or waiting one)
 pub fn hold_swap() {
-    let _ = mmcli(&["-m", "any", "--voice-hold-and-accept"]);
+    // Not exposed by the minimal standalone AT daemon yet.
 }
 
 /// Microphone off during a call
@@ -315,8 +404,8 @@ pub fn set_speaker(on: bool) {
     crate::voice::route(on);
 }
 
-pub fn hangup(path: &str) -> bool {
-    mmcli(&["-o", path, "--hangup"]).is_some()
+pub fn hangup(_path: &str) -> bool {
+    crate::modem_client::cmd("call hangup").is_ok()
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -342,18 +431,33 @@ pub fn sms_from(path: &str, kv: &HashMap<String, String>) -> Sms {
 
 /// SMS ricevuti completi presenti nel modem
 pub fn received_sms() -> Vec<Sms> {
-    let Some(list) = mmcli(&["-m", "any", "--messaging-list-sms"]) else { return vec![] };
-    parse_paths(&list, "SMS")
-        .into_iter()
-        .filter_map(|p| {
-            let kv = parse_kv(&mmcli(&["-s", &p, "-K"])?);
-            (kv.get("sms.properties.state").map(String::as_str) == Some("received")).then(|| sms_from(&p, &kv))
+    let Ok(body) = crate::modem_client::cmd("sms list") else { return vec![] };
+    let mut rows: BTreeMap<String, (String, String, String)> = BTreeMap::new();
+    for line in body.lines() {
+        let Some((k, v)) = line.split_once('=') else { continue };
+        let Some(rest) = k.strip_prefix("sms.") else { continue };
+        let Some((id, field)) = rest.split_once('.') else { continue };
+        let e = rows.entry(id.to_string()).or_default();
+        match field {
+            "number" => e.0 = v.to_string(),
+            "text" => e.1 = v.to_string(),
+            "ts" => e.2 = v.to_string(),
+            _ => {}
+        }
+    }
+    rows.into_iter()
+        .map(|(id, (number, text, timestamp))| Sms {
+            path: id,
+            number,
+            text,
+            timestamp,
+            outgoing: false,
         })
         .collect()
 }
 
 pub fn delete_sms(path: &str) {
-    mmcli(&["-m", "any", &format!("--messaging-delete-sms={path}")]);
+    let _ = crate::modem_client::cmd(&format!("sms delete {path}"));
 }
 
 /// mmcli separa i campi con la virgola e usa gli apici per i valori:
@@ -368,21 +472,22 @@ pub fn send_sms(number: &str, text: &str) -> bool {
     send_sms_retry(number, text, 1, std::time::Duration::ZERO)
 }
 
-/// Sends an SMS; when that fails (a network that drops the phone every minute
-/// or two) the same message goes out again after a pause, up to `tries` times.
-/// One SMS object is made and reused; it is deleted if every try fails.
+/// Sends an SMS through the standalone modem daemon; when the network drops
+/// the phone, the same message goes out again after a pause, up to `tries`.
 pub fn send_sms_retry(number: &str, text: &str, tries: u32, pause: std::time::Duration) -> bool {
-    let Some(out) = mmcli(&["-m", "any", &sms_create_arg(number, text)]) else { return false };
-    let Some(path) = parse_paths(&out, "SMS").into_iter().next() else { return false };
+    let clean: String = number.chars().filter(|c| c.is_ascii_digit() || *c == '+').collect();
+    let text = text.replace('\r', " ").replace('\n', " ");
+    if clean.is_empty() || text.is_empty() {
+        return false;
+    }
     for i in 0..tries.max(1) {
         if i > 0 {
             std::thread::sleep(pause);
         }
-        if mmcli(&["-s", &path, "--send"]).is_some() {
+        if crate::modem_client::cmd(&format!("sms send {clean} {text}")).is_ok() {
             return true;
         }
     }
-    delete_sms(&path);
     false
 }
 
@@ -394,6 +499,18 @@ mod tests {
 modem.generic.signal-quality.value           : 67
 modem.generic.access-technologies.value[1]   : lte
 modem.3gpp.operator-name                     : TIM";
+
+    #[test]
+    fn operator_names_and_signal() {
+        let xml = r#"<serviceproviders><country code="ru"><provider><name>Beeline</name><name xml:lang="ru">Билайн</name><gsm><network-id mcc="250" mnc="99"/></gsm></provider></country></serviceproviders>"#;
+        assert_eq!(super::operator_in(xml, "250", "99", "en").as_deref(), Some("Beeline"));
+        assert_eq!(super::operator_in(xml, "250", "99", "ru").as_deref(), Some("Билайн"));
+        assert_eq!(super::operator_label("Beeline"), "Beeline");
+        assert!(!super::operator_label("25099").is_empty());
+        assert_eq!(super::csq_percent(31), 100);
+        assert_eq!(super::csq_percent(0), 0);
+        assert_eq!(super::csq_percent(99), 0);
+    }
 
     #[test]
     fn modem_status() {
@@ -448,15 +565,26 @@ pub fn ensure_data_connection() -> bool {
     if have {
         return true;
     }
-    let kv = mmcli(&["-m", "any", "-K"]).map(|s| parse_kv(&s)).unwrap_or_default();
-    let code = kv.get("modem.3gpp.operator-code").cloned().unwrap_or_default();
-    let apn = apn_for(&code).unwrap_or_default();
-    let mut args = vec!["connection", "add", "type", "gsm", "ifname", "*", "con-name", "Mobile data", "connection.autoconnect", "yes"];
-    if !apn.is_empty() {
-        args.push("apn");
-        args.push(&apn);
+    if let Ok(apn) = std::env::var("FPLUS_T800_APN") {
+        if !apn.is_empty() {
+            return crate::modem_client::cmd(&format!("data up {apn}")).is_ok();
+        }
     }
-    Command::new("nmcli").args(&args).output().map(|o| o.status.success()).unwrap_or(false)
+    // T800 standalone modemd: derive the APN from the SIM IMSI (first five
+    // digits are MCC+MNC) and the mobile-broadband-provider-info table.
+    if let Ok(body) = crate::modem_client::cmd("network") {
+        if let Some(imsi) = body.lines().find_map(|l| l.strip_prefix("imsi=")) {
+            if let Some(apn) = apn_for(imsi.get(..5).unwrap_or("")) {
+                return crate::modem_client::cmd(&format!("data up {apn}")).is_ok();
+            }
+        }
+    }
+    crate::modem_client::cmd("data up internet").is_ok()
+}
+
+/// Take down the T800 mobile data interface/route without tearing the bearer.
+pub fn disconnect_data() -> bool {
+    crate::modem_client::cmd("data down").is_ok()
 }
 
 /// The internet APN of an operator (MCC+MNC, "22201") from

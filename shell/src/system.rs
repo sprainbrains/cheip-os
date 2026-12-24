@@ -923,6 +923,16 @@ pub fn radio(kind: &str, on: bool) {
         }
         "wwan" => {
             std::thread::spawn(move || {
+                // Fplus T800 mainline: MediaTek CCMNI data is driven by
+                // fplus-t800-modemd, not NetworkManager/ModemManager.
+                if std::path::Path::new("/sys/class/net/ccmni0").exists() {
+                    if on {
+                        crate::modem::ensure_data_connection();
+                    } else {
+                        crate::modem::disconnect_data();
+                    }
+                    return;
+                }
                 run("nmcli", &["radio", "wwan", if on { "on" } else { "off" }]);
                 if on {
                     // the mobile connection with the operator's APN, made once
@@ -1032,7 +1042,8 @@ pub fn bt_connected() -> bool {
 pub fn has_cell() -> bool {
     class_dirs("net").iter().any(|d| {
         let n = d.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        n.starts_with("rmnet") || n.starts_with("wwan")
+        // MediaTek CCMNI (T800/MT6771), Qualcomm rmnet and generic WWAN
+        n.starts_with("ccmni") || n.starts_with("rmnet") || n.starts_with("wwan")
     })
 }
 

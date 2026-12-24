@@ -1856,9 +1856,11 @@ fn push_hw(ui: &AppWindow) {
             else { "" }
             .into(),
         );
+        s.set_operator_name(if m.failed != "sim-missing" { m.operator.clone() } else { String::new() }.into());
     } else {
         s.set_cell_bars(0);
         s.set_cell_tech("".into());
+        s.set_operator_name("".into());
     }
     s.set_wifi_connected(hw.has_wifi && hw.wifi_connected);
     s.set_wifi_level(hw.wifi_level);
