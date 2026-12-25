@@ -15,8 +15,8 @@
 #include <time.h>
 #include <arpa/inet.h>
 
-/* GCC doesn't support C11 lambda extension; use a plain function. */
-static int mms_hexval(int c)
+/* Shared hex decoder for modemd_mms.c and modemd_mms_http.c */
+int mms_hexval_public(int c)
 {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -452,7 +452,7 @@ int modemd_mms_decode_notification(const char *pdu_hex,
         int a = (unsigned char)pdu_hex[0];
         int b = (unsigned char)pdu_hex[1];
         
-        buf[blen++] = (unsigned char)((mms_hexval(a) << 4) | mms_hexval(b));
+        buf[blen++] = (unsigned char)((mms_hexval_public(a) << 4) | mms_hexval_public(b));
         pdu_hex += 2;
     }
     if (blen < 4)

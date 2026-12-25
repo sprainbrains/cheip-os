@@ -92,10 +92,20 @@ int modemd_mms_encode_submit(const char *to, const char *text,
 int modemd_mms_decode_notification(const char *pdu_hex,
                                    char *location_url, size_t url_len,
                                    char *subject, size_t subj_len);
+int mms_hexval_public(int c); /* shared hex decoder */
 int modemd_mms_decode_retrieve_pdu(const unsigned char *pdu, size_t pdu_len,
                                    char *text_out, size_t text_len,
                                    unsigned char *att_out, size_t *att_len,
                                    char *att_mime, size_t mime_len);
+
+/* MMS HTTP transport */
+int modemd_mms_send_to_mmsc(const char *to, const char *text,
+                            const unsigned char *attachment, size_t att_len,
+                            const char *mmsc_url,
+                            const char *proxy_addr,
+                            const char *subject);
+int modemd_mms_retrieve(const char *url, const char *proxy_addr,
+                        unsigned char *out, size_t *out_len);
 int modemd_sms_delete(struct modemd_at *at, const char *id);
 void modemd_sms_free(struct modemd_sms *items, size_t n);
 int modemd_sms_encode_submit(const char *number, const char *text,

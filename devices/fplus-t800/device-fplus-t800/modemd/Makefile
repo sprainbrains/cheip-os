@@ -4,7 +4,7 @@ CPPFLAGS += -D_GNU_SOURCE -I.
 LDFLAGS ?=
 STATIC ?=
 
-SRV_SRCS = modemd_server.c modemd_at.c modemd_sms.c modemd_call.c modemd_data.c modemd_ril.c modemd_mms.c
+SRV_SRCS = modemd_server.c modemd_at.c modemd_sms.c modemd_call.c modemd_data.c modemd_ril.c modemd_mms.c modemd_mms_http.c
 OBJS = $(SRV_SRCS:.c=.o)
 BIN = fplus-t800-modemd fplus-t800-modem-ctl
 
@@ -37,8 +37,11 @@ test_data_plan: tests/test_data_plan.c modemd_data.c modemd.h
 test_mms_pdu: tests/test_mms_pdu.c modemd_mms.c modemd.h
 	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ tests/test_mms_pdu.c modemd_mms.c
 
-test: test_protocol test_at_parser test_sms_pdu test_call_state test_data_plan test_mms_pdu
-	./test_protocol && ./test_at_parser && ./test_sms_pdu && ./test_call_state && ./test_data_plan && ./test_mms_pdu
+test_mms_http: tests/test_mms_http.c modemd_mms.c modemd_mms_http.c modemd.h
+	$(CC) $(CPPFLAGS) $(CFLAGS) -o $@ tests/test_mms_http.c modemd_mms.c modemd_mms_http.c
+
+test: test_protocol test_at_parser test_sms_pdu test_call_state test_data_plan test_mms_pdu test_mms_http
+	./test_protocol && ./test_at_parser && ./test_sms_pdu && ./test_call_state && ./test_data_plan && ./test_mms_pdu && ./test_mms_http
 
 clean:
 	rm -f $(OBJS) modemd_main.o modemd_ctl.o $(BIN) test_protocol test_at_parser test_sms_pdu test_call_state test_data_plan test_mms_pdu
