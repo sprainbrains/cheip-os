@@ -168,9 +168,21 @@ void modemd_init(struct modemd *m)
 			if (!saved[0])
 				snprintf(saved, sizeof(saved), "auto");
 			modemd_network_apply_mode(m, saved);
-			/* Bring radio to full functionality for standalone use. */
-			modemd_at_cmd(&m->at, "AT+CFUN=1", resp, sizeof(resp),
-				      15000);
+			/* Bring radio to full functionality for standalone use.
+			 * Retry so a startup timeout does not leave the radio off. */
+			{
+				int tries;
+
+				for (tries = 0; tries < 3; tries++) {
+					if (modemd_at_cmd(&m->at, "AT+CFUN=1",
+							  resp, sizeof(resp),
+							  30000) == 0)
+						break;
+					usleep(1000000);
+					modemd_at_cmd(&m->at, "AT+EDALLOW=1",
+						      resp, sizeof(resp), 3000);
+				}
+			}
 			modemd_at_cmd(&m->at, "AT+CMGF=0", resp, sizeof(resp),
 				      3000);
 			/* Incoming SMS is stored on the SIM and polled by list;
@@ -450,6 +462,17 @@ struct modemd_client_ctx {
 	int fd;
 };
 
+/* All modem transactions except the waiting part of "data up" are
+ * serialized; the AT lock alone is not enough for multi-command sequences
+ * (mode switch, PDP activation, SMS submit) and shared struct updates. */
+static pthread_mutex_t op_mutex = PTHREAD_MUTEX_INITIALIZER;
+
+static int is_data_up_request(const char *req)
+{
+	return !strncmp(req, "data up", 7) &&
+	       (req[7] == '\0' || req[7] == ' ' || req[7] == '\t');
+}
+
 static void *modemd_client_thread(void *arg)
 {
 	struct modemd_client_ctx *ctx = arg;
@@ -474,7 +497,21 @@ static void *modemd_client_thread(void *arg)
 
 		if (nl)
 			*nl = 0;
+		if (is_data_up_request(req)) {
+			int i;
+
+			/* Auto mode may spend about a minute on LTE/3G before
+			 * falling back to GSM.  Wait outside op_mutex so status
+			 * polling stays responsive. */
+			for (i = 0; i < 90; i++) {
+				if (modemd_network_registered(m))
+					break;
+				usleep(1000000);
+			}
+		}
+		pthread_mutex_lock(&op_mutex);
 		modemd_handle_line(m, req, out, sizeof(out));
+		pthread_mutex_unlock(&op_mutex);
 		send_all(cfd, out, strlen(out));
 	}
 	close(cfd);

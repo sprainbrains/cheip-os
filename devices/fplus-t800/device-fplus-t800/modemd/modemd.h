@@ -73,6 +73,7 @@ int modemd_sim_unlock_puk(struct modemd *m, const char *puk, const char *pin,
 			  char *body, size_t body_len);
 int modemd_network_query(struct modemd *m, char *body, size_t body_len);
 int modemd_network_set_mode(struct modemd *m, const char *mode);
+int modemd_network_registered(struct modemd *m);
 
 /* Apply an AT+ERAT preference without restarting the radio (used by init
  * before AT+CFUN=1 so the first registration already uses the saved mode). */

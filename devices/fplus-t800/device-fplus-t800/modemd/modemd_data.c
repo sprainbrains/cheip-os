@@ -54,7 +54,7 @@ static int extract_ip(const char *resp, char *ip, size_t ip_len)
 	return (ip[0] && strcmp(ip, "0.0.0.0")) ? 0 : -1;
 }
 
-static int network_registered(struct modemd *m)
+int modemd_network_registered(struct modemd *m)
 {
 	char resp[1024], state[32] = { };
 
@@ -96,18 +96,6 @@ int modemd_data_up(struct modemd *m, const char *apn, const char *user,
 	m->data_state[0] = 0;
 	snprintf(m->data_state, sizeof(m->data_state), "connecting");
 	if (!m->at_ok || m->at.fd < 0) {
-		snprintf(m->data_state, sizeof(m->data_state), "down");
-		return -1;
-	}
-	/*
-	 * Auto mode may spend up to a minute on LTE/WCDMA before falling back
-	 * to GSM.  Wait for registration/PS attach here, but modemd serves
-	 * each client in its own thread and holds the AT lock only per
-	 * command, so UI status polling stays responsive during this wait.
-	 */
-	for (i = 0; i < 60 && !network_registered(m); i++)
-		usleep(1000000);
-	if (!network_registered(m)) {
 		snprintf(m->data_state, sizeof(m->data_state), "down");
 		return -1;
 	}

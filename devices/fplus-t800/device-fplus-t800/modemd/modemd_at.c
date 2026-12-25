@@ -583,11 +583,13 @@ int modemd_network_apply_mode(struct modemd *m, const char *mode)
 
 int modemd_network_set_mode(struct modemd *m, const char *mode)
 {
-	char resp[512];
+	char resp[512], old[16];
 	FILE *f;
+	int tries;
 
 	if (!m || !m->at_ok || !mode)
 		return -1;
+	snprintf(old, sizeof(old), "%s", m->net_mode[0] ? m->net_mode : "auto");
 	if (modemd_network_apply_mode(m, mode) < 0)
 		return -1;
 	modemd_data_down(m);
@@ -597,12 +599,23 @@ int modemd_network_set_mode(struct modemd *m, const char *mode)
 	 * here so switching 2G/3G/LTE/auto applies immediately, without a
 	 * tablet reboot.  Keep EDALLOW before CFUN=1 as required by stock MD1.
 	 */
-	if (modemd_at_cmd(&m->at, "AT+CFUN=0", resp, sizeof(resp), 15000) < 0)
+	if (modemd_at_cmd(&m->at, "AT+CFUN=0", resp, sizeof(resp), 15000) < 0) {
+		snprintf(m->net_mode, sizeof(m->net_mode), "%s", old);
 		return -1;
+	}
 	usleep(300000);
-	modemd_at_cmd(&m->at, "AT+EDALLOW=1", resp, sizeof(resp), 3000);
-	if (modemd_at_cmd(&m->at, "AT+CFUN=1", resp, sizeof(resp), 30000) < 0)
+	for (tries = 0; tries < 3; tries++) {
+		modemd_at_cmd(&m->at, "AT+EDALLOW=1", resp, sizeof(resp),
+			      3000);
+		if (modemd_at_cmd(&m->at, "AT+CFUN=1", resp, sizeof(resp),
+				  30000) == 0)
+			break;
+		usleep(1000000);
+	}
+	if (tries == 3) {
+		snprintf(m->net_mode, sizeof(m->net_mode), "%s", old);
 		return -1;
+	}
 	mkdir("/var/lib/fplus-t800-modem", 0755);
 	f = fopen("/var/lib/fplus-t800-modem/netmode", "w");
 	if (f) {
