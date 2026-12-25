@@ -143,12 +143,12 @@ int mms_hexval_public(int c)
 
 /* WAP content types (PduContentTypes.java well-known values) */
 #define CT_UNSPECIFIED		0x00
-#define CT_TEXT_PLAIN		0x0A
-#define CT_IMAGE_JPEG		0x1C
-#define CT_IMAGE_GIF		0x1F
-#define CT_IMAGE_PNG		0x22
-#define CT_APPLICATION_OCTET_STREAM 0x2E
-#define CT_APPLICATION_VND_WAP_MULTIPART_RELATED 0xB0
+#define CT_TEXT_PLAIN		0x03
+#define CT_IMAGE_JPEG		0x1E
+#define CT_IMAGE_GIF		0x1D
+#define CT_IMAGE_PNG		0x20
+#define CT_APPLICATION_OCTET_STREAM 0x2E /* not well-known: encoded as text */
+#define CT_APPLICATION_VND_WAP_MULTIPART_RELATED 0x33
 #define CT_APPLICATION_VND_WAP_MULTIPART_MIXED 0xB1
 #define CT_APPLICATION_VND_WAP_MULTIPART_ALTERNATIVE 0xB2
 #define CT_APPLICATION_VND_WAP_WMLC 0xC0
@@ -227,6 +227,100 @@ static void length_value(unsigned char *out, size_t *off, size_t len)
 
 /* ---------- encode ---------- */
 
+struct pdu_b {
+    unsigned char *d;
+    size_t pos;
+    size_t cap;
+    int err;
+};
+
+static void pb_put(struct pdu_b *b, const void *src, size_t n)
+{
+    if (b->err)
+        return;
+    if (n > b->cap - b->pos) {
+        b->err = 1;
+        return;
+    }
+    memcpy(b->d + b->pos, src, n);
+    b->pos += n;
+}
+
+static void pb_byte(struct pdu_b *b, unsigned char v)
+{
+    pb_put(b, &v, 1);
+}
+
+static void pb_short(struct pdu_b *b, unsigned int v)
+{
+    pb_byte(b, (unsigned char)((v | 0x80) & 0xff));
+}
+
+static void pb_uintvar(struct pdu_b *b, unsigned long v)
+{
+    unsigned char tmp[5];
+    int n = 0;
+
+    do {
+        tmp[n++] = (unsigned char)(v & 0x7f);
+        v >>= 7;
+    } while (v && n < 5);
+    while (n > 0) {
+        n--;
+        pb_byte(b, (unsigned char)(tmp[n] | (n ? 0x80 : 0)));
+    }
+}
+
+static void pb_lenval(struct pdu_b *b, size_t len)
+{
+    if (len < 31)
+        pb_byte(b, (unsigned char)len);
+    else {
+        pb_byte(b, 31);
+        pb_uintvar(b, (unsigned long)len);
+    }
+}
+
+static void pb_long(struct pdu_b *b, unsigned long v)
+{
+    unsigned char tmp[8];
+    int n = 0;
+
+    while (v) {
+        tmp[n++] = (unsigned char)(v & 0xff);
+        v >>= 8;
+    }
+    pb_byte(b, (unsigned char)n);
+    while (n > 0)
+        pb_byte(b, tmp[--n]);
+}
+
+static void pb_text(struct pdu_b *b, const char *s)
+{
+    pb_put(b, s, strlen(s));
+    pb_byte(b, 0);
+}
+
+static void pb_encoded(struct pdu_b *b, const char *s)
+{
+    size_t n = strlen(s);
+
+    /* Encoded-string-value = Value-length Char-set Text-string.
+     * Char-set is a short-integer: UTF-8 MIBenum 106 (0x6A) -> 0xEA;
+     * Text-string is NUL-terminated. */
+    pb_lenval(b, 1 + n + 1);
+    pb_short(b, 0x6A);
+    pb_put(b, s, n);
+    pb_byte(b, 0);
+}
+
+static void pb_quoted(struct pdu_b *b, const char *s)
+{
+    pb_byte(b, 0x22);
+    pb_put(b, s, strlen(s));
+    pb_byte(b, 0);
+}
+
 int modemd_mms_encode_submit(const char *to, const char *text,
                              const unsigned char *attachment, size_t att_len,
                              const char *mmsc,
@@ -234,213 +328,194 @@ int modemd_mms_encode_submit(const char *to, const char *text,
                              char *out_pdu, size_t out_len)
 {
     (void)mmsc;
+    struct pdu_b b;
     unsigned char *buf;
-    size_t pos = 0;
-    unsigned char tid_buf[16];
-    size_t tid_len;
+    size_t text_len, to_len, subj_len, cap;
+    char tid[24], addr[160];
     unsigned long now = (unsigned long)time(NULL);
-    size_t text_str_len, to_str_len, subj_str_len, cap;
+    unsigned int r = (unsigned int)(now & 0xffffffffUL) ^ 0x1234u;
+    int nparts;
 
     if (!to || !text || !out_pdu || !out_len)
         return -1;
     out_pdu[0] = 0;
-    text_str_len = strlen(text);
-    to_str_len = strlen(to);
-    subj_str_len = mmssubject ? strlen(mmssubject) : 0;
-    /* Bounded encoder: attachment may be up to the daemon's MMS limit. */
-    cap = att_len + text_str_len + to_str_len + subj_str_len + 4096;
+    text_len = strlen(text);
+    to_len = strlen(to);
+    subj_len = mmssubject ? strlen(mmssubject) : 0;
+    cap = att_len + text_len + to_len + subj_len + 4096;
     if (cap < att_len)
         return -1;
     buf = malloc(cap);
     if (!buf)
         return -1;
+    b.d = buf;
+    b.pos = 0;
+    b.cap = cap;
+    b.err = 0;
 
-    /* --- MMS header part --- */
+    snprintf(tid, sizeof(tid), "M%08X", r);
 
     /* X-Mms-Message-Type: m-send-req */
-    buf[pos++] = HDR_MESSAGE_TYPE;
-    buf[pos++] = MMS_MT_SEND_REQ;
+    pb_byte(&b, HDR_MESSAGE_TYPE);
+    pb_byte(&b, MMS_MT_SEND_REQ);
 
-    /* X-Mms-Transaction-ID */
-    {
-        unsigned int r = (unsigned int)(now & 0xffff) ^ 0x1234;
-        
-        snprintf((char*)tid_buf, sizeof(tid_buf), "M%08X", r);
-        tid_len = strlen((char*)tid_buf);
-        buf[pos++] = HDR_TRANSACTION_ID;
-        buf[pos++] = (unsigned char)tid_len;
-        memcpy(buf + pos, tid_buf, tid_len);
-        pos += tid_len;
+    /* X-Mms-Transaction-ID: Text-string */
+    pb_byte(&b, HDR_TRANSACTION_ID);
+    pb_text(&b, tid);
+
+    /* X-Mms-MMS-Version: 1.2 (short-integer 0x12 -> 0x92) */
+    pb_byte(&b, HDR_MMS_VERSION);
+    pb_short(&b, 0x12);
+
+    /* Date: Long-integer */
+    pb_byte(&b, HDR_DATE);
+    pb_long(&b, now);
+
+    /* From: Value-length(1) Insert-address-token(0x81) */
+    pb_byte(&b, HDR_FROM);
+    pb_lenval(&b, 1);
+    pb_byte(&b, FROM_INSERT_ADDRESS_TOKEN);
+
+    /* To: Encoded-String-Value with phone address type */
+    if (strchr(to, '/'))
+        snprintf(addr, sizeof(addr), "%s", to);
+    else
+        snprintf(addr, sizeof(addr), "%s/TYPE=PLMN", to);
+    pb_byte(&b, HDR_TO);
+    pb_encoded(&b, addr);
+
+    /* X-Mms-Subject (optional) */
+    if (mmssubject && *mmssubject) {
+        pb_byte(&b, HDR_SUBJECT);
+        pb_encoded(&b, mmssubject);
     }
-
-    /* X-Mms-MMS-Version: 1.2 */
-    buf[pos++] = HDR_MMS_VERSION;
-    buf[pos++] = MMS_VERSION_1_2;
-
-    /* Date: absolute token (0x00) + long integer */
-    buf[pos++] = HDR_DATE;
-    {
-        unsigned char ts[7], i, n = 0;
-        unsigned long v = now;
-        
-        /* Write long integer: big-endian, trimmed to bytes */
-        for (i = 0; i < 7; i++)
-            ts[i] = (unsigned char)((v >> ((6 - i) * 8)) & 0xff);
-        /* Skip leading zero bytes */
-        for (n = 0; n < 6 && ts[n] == 0; n++);
-        buf[pos++] = 7 - n;
-        while (n < 7)
-            buf[pos++] = ts[n++];
-    }
-
-    /* From: insert-address-token (inserted by MMSC) */
-    buf[pos++] = HDR_FROM;
-    buf[pos++] = FROM_INSERT_ADDRESS_TOKEN;
-
-    /* To (optional but MMS requires at least one recipient) */
-    {
-        size_t to_len = to_str_len;
-
-        if (pos + to_len + 16 > cap)
-            goto fail;
-        buf[pos++] = HDR_TO;
-        length_value(buf, &pos, to_len + 1); /* length includes char-set byte? 
-                                                 No — EncodedStringValue: 
-                                                 length = string length, 
-                                                 charset is implicit UTF-8.
-                                                 Actually the MMS spec encodes
-                                                 length as: byte count of entire
-                                                 value field including charset. */
-        buf[pos++] = 0x00; /* charset = 0x00 (ASCII/UTF-8) — 0x00 is text/...? 
-                              Actually it's 0x00 for no encoding, which means
-                              the text is UTF-8. */
-        memcpy(buf + pos, to, to_len);
-        pos += to_len;
-    }
-
-    /* X-Mms-Delivery-Report: no */
-    buf[pos++] = HDR_DELIVERY_REPORT;
-    buf[pos++] = 0x81; /* No */
 
     /* X-Mms-Message-Class: personal */
-    buf[pos++] = HDR_MESSAGE_CLASS;
-    buf[pos++] = MCLASS_PERSONAL;
-
-    /* X-Mms-Subject (if non-empty) */
-    if (mmssubject && *mmssubject) {
-        size_t slen = subj_str_len;
-
-        if (pos + slen + 16 > cap)
-            goto fail;
-        buf[pos++] = HDR_SUBJECT;
-        length_value(buf, &pos, slen + 1);
-        buf[pos++] = 0x00; /* ASCII/UTF-8 charset */
-        memcpy(buf + pos, mmssubject, slen);
-        pos += slen;
-    }
+    pb_byte(&b, HDR_MESSAGE_CLASS);
+    pb_byte(&b, MCLASS_PERSONAL);
 
     /* X-Mms-Priority: normal */
-    buf[pos++] = HDR_PRIORITY;
-    buf[pos++] = 0x81; /* Normal (0x80 low, 0x81 normal, 0x82 high) */
+    pb_byte(&b, HDR_PRIORITY);
+    pb_byte(&b, 0x81);
 
-    /* Content-Type: application/vnd.wap.multipart.related */
+    /* Content-Type + multipart body.
+     * Content-Type value = Value-length(
+     *   short-int multipart.related
+     *   parameter start = "<text0>"
+     *   parameter type  = "text/plain" )
+     */
+    pb_byte(&b, HDR_CONTENT_TYPE);
     {
-        buf[pos++] = HDR_CONTENT_TYPE;
-        buf[pos++] = CT_APPLICATION_VND_WAP_MULTIPART_RELATED;
-        /* No 'start' parameter attached — older MMSCs interpret the first
-         * part as the start automatically in related multi-part. */
+        const char *cid0 = "<text0>";
+        const char *root_ct = "text/plain";
+        size_t ctlen = 1 + (1 + strlen(cid0) + 1) +
+                       (1 + strlen(root_ct) + 1);
+
+        pb_lenval(&b, ctlen);
+        pb_short(&b, CT_APPLICATION_VND_WAP_MULTIPART_RELATED);
+        pb_byte(&b, 0x8A); /* P_DEP_START */
+        pb_text(&b, cid0);
+        pb_byte(&b, 0x89); /* P_CT_MR_TYPE */
+        pb_text(&b, root_ct);
     }
 
-    /* --- Multipart body --- */
-    /* WSP multipart format: for each part:
-     *   2 bytes data_length (big-endian)
-     *   2 bytes header_length (big-endian)
-     *   header_length bytes of part headers (WSP content-type etc.)
-     *   data_length - header_length bytes of part data
-     */
+    nparts = (attachment && att_len > 0) ? 2 : 1;
+    pb_uintvar(&b, (unsigned long)nparts);
 
-    /* Part 1: text/plain */
+    /* Part 1: text/plain (UTF-8), named text.txt, Content-ID <text0> */
     {
-        size_t hdr_start, part_start = pos;
-        size_t text_len = text_str_len;
+        unsigned char htmp[512];
+        struct pdu_b h = { htmp, 0, sizeof(htmp), 0 };
+        const char *name = "text.txt";
+        size_t ctlen = 1 + (1 + strlen(name) + 1) + 1 + 1;
 
-        if (pos + text_len + 16 > cap)
-            goto fail;
-        /* Skip data_length and header_length for now */
-        pos += 4;
-        hdr_start = pos;
-        
-        /* Part header: Content-Type application/vnd.wap.multipart.related parts
-         * use well-known content type short int (0x00???) 
-         * Actually part content-type is: 0x00, then short-integer (0x0A for text/plain).
-         * From PduComposer.java: for each part, write its content-type as:
-         *   0x00 <content-type-value>
-         * The 0x00 is the 'well-known content type' prefix.
-         * Then optional charset parameter: 0x01 0x6C = charset=UTF-8 */
-        buf[pos++] = 0x00; /* well-known content type prefix */
-        buf[pos++] = CT_TEXT_PLAIN; /* text/plain */
-        buf[pos++] = 0x01; /* parameter: charset */
-        buf[pos++] = 0x6C; /* UTF-8 (from CharacterSets.java) */
-        
-        size_t hdr_len = pos - hdr_start;
-        
-        /* Part data: the text */
-        memcpy(buf + pos, text, text_len);
-        pos += text_len;
-        
-        /* Go back and fill data_length and header_length */
-        size_t total_part_len = pos - part_start;
-        buf[part_start + 0] = (unsigned char)((total_part_len >> 8) & 0xff);
-        buf[part_start + 1] = (unsigned char)(total_part_len & 0xff);
-        buf[part_start + 2] = (unsigned char)((hdr_len >> 8) & 0xff);
-        buf[part_start + 3] = (unsigned char)(hdr_len & 0xff);
+        pb_lenval(&h, ctlen);
+        pb_short(&h, CT_TEXT_PLAIN);
+        pb_byte(&h, 0x85); /* P_DEP_NAME */
+        pb_text(&h, name);
+        pb_byte(&h, 0x81); /* P_CHARSET */
+        pb_short(&h, 0x6A); /* UTF-8 106 -> 0xEA */
+        pb_byte(&h, 0xC0); /* P_CONTENT_ID */
+        pb_quoted(&h, "<text0>");
+        pb_byte(&h, 0x8E); /* P_CONTENT_LOCATION */
+        pb_text(&h, name);
+        if (h.err) {
+            b.err = 1;
+        } else {
+            pb_uintvar(&b, (unsigned long)h.pos);
+            pb_uintvar(&b, (unsigned long)text_len);
+            pb_put(&b, htmp, h.pos);
+            pb_put(&b, text, text_len);
+        }
     }
 
     /* Part 2: optional attachment */
-    if (attachment && att_len > 0) {
-        size_t part_start = pos;
-        size_t hdr_start;
-        int ct_short = CT_APPLICATION_OCTET_STREAM;
+    if (nparts == 2) {
+        unsigned char htmp[512];
+        struct pdu_b h = { htmp, 0, sizeof(htmp), 0 };
+        int known = 1;
+        unsigned int ct_id = CT_APPLICATION_OCTET_STREAM;
+        const char *mime = "application/octet-stream";
+        const char *name = "attachment.bin";
 
-        if (pos + att_len + 16 > cap)
-            goto fail;
-        
-        /* Determine content-type from magic bytes */
-        if (att_len >= 3 && attachment[0] == 0xFF && attachment[1] == 0xD8)
-            ct_short = CT_IMAGE_JPEG;
-        else if (att_len >= 8 && attachment[0] == 0x89 && attachment[1] == 0x50 &&
-                 attachment[2] == 0x4E && attachment[3] == 0x47)
-            ct_short = CT_IMAGE_PNG;
-        else if (att_len >= 3 && attachment[0] == 'G' && attachment[1] == 'I' && attachment[2] == 'F')
-            ct_short = CT_IMAGE_GIF;
-        
-        pos += 4; /* skip length fields */
-        hdr_start = pos;
-        buf[pos++] = 0x00; /* well-known content-type */
-        buf[pos++] = (unsigned char)ct_short;
-        size_t hdr_len = pos - hdr_start;
-        
-        /* Part data */
-        memcpy(buf + pos, attachment, att_len);
-        pos += att_len;
-        
-        size_t total_part_len = pos - part_start;
-        buf[part_start + 0] = (unsigned char)((total_part_len >> 8) & 0xff);
-        buf[part_start + 1] = (unsigned char)(total_part_len & 0xff);
-        buf[part_start + 2] = (unsigned char)((hdr_len >> 8) & 0xff);
-        buf[part_start + 3] = (unsigned char)(hdr_len & 0xff);
+        if (att_len >= 3 && attachment[0] == 0xFF && attachment[1] == 0xD8) {
+            ct_id = CT_IMAGE_JPEG;
+            mime = "image/jpeg";
+            name = "image.jpg";
+        } else if (att_len >= 8 && attachment[0] == 0x89 &&
+                   attachment[1] == 0x50 && attachment[2] == 0x4E &&
+                   attachment[3] == 0x47) {
+            ct_id = CT_IMAGE_PNG;
+            mime = "image/png";
+            name = "image.png";
+        } else if (att_len >= 3 && attachment[0] == 'G' &&
+                   attachment[1] == 'I' && attachment[2] == 'F') {
+            ct_id = CT_IMAGE_GIF;
+            mime = "image/gif";
+            name = "image.gif";
+        } else {
+            known = 0;
+            (void)ct_id;
+            (void)mime;
+        }
+
+        if (known) {
+            size_t ctlen = 1 + (1 + strlen(name) + 1);
+            pb_lenval(&h, ctlen);
+            pb_short(&h, ct_id);
+            pb_byte(&h, 0x85);
+            pb_text(&h, name);
+        } else {
+            size_t ctlen = strlen(mime) + 1 + (1 + strlen(name) + 1);
+            pb_lenval(&h, ctlen);
+            pb_text(&h, mime);
+            pb_byte(&h, 0x85);
+            pb_text(&h, name);
+        }
+        pb_byte(&h, 0xC0);
+        pb_quoted(&h, "<image1>");
+        pb_byte(&h, 0x8E);
+        pb_text(&h, name);
+        if (h.err) {
+            b.err = 1;
+        } else {
+            pb_uintvar(&b, (unsigned long)h.pos);
+            pb_uintvar(&b, (unsigned long)att_len);
+            pb_put(&b, htmp, h.pos);
+            pb_put(&b, attachment, att_len);
+        }
     }
 
-    if (pos * 2 + 1 > out_len)
-        goto fail;
-    /* Convert to hex for AT+CMGS-coded PDU send (though actual MMS
-     * goes via HTTP, not SMS; but keep the hex for uniformity with
-     * the SMS codec interface; the transport layer may need binary. */
+    if (b.err || b.pos * 2 + 1 > out_len) {
+        free(buf);
+        out_pdu[0] = 0;
+        return -1;
+    }
     {
         static const char hex[] = "0123456789ABCDEF";
         size_t i;
 
-        for (i = 0; i < pos; i++) {
+        for (i = 0; i < b.pos; i++) {
             out_pdu[i * 2] = hex[buf[i] >> 4];
             out_pdu[i * 2 + 1] = hex[buf[i] & 0x0f];
         }
@@ -448,11 +523,6 @@ int modemd_mms_encode_submit(const char *to, const char *text,
     }
     free(buf);
     return 0;
-
-fail:
-    free(buf);
-    out_pdu[0] = 0;
-    return -1;
 }
 
 /* ---------- decode ---------- */

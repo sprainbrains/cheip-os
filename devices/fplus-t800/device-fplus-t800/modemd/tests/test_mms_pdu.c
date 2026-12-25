@@ -52,7 +52,7 @@ int main(void)
     
     /* Check content-type multipart marker B0 */
     {
-        const char *ct = strstr(pdu, "B0");
+        const char *ct = strstr(pdu, "B3");
         assert(ct != NULL);
         printf("PASS 3: content-type = multipart/related\n");
     }
