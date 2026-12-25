@@ -82,6 +82,20 @@ int modemd_network_apply_mode(struct modemd *m, const char *mode);
 int modemd_sms_send(struct modemd_at *at, const char *number, const char *text);
 int modemd_sms_arm(struct modemd_at *at);
 int modemd_sms_list(struct modemd_at *at, struct modemd_sms **out, size_t *n);
+
+/* MMS PDU codec */
+int modemd_mms_encode_submit(const char *to, const char *text,
+                             const unsigned char *attachment, size_t att_len,
+                             const char *mmsc,
+                             const char *mmssubject,
+                             char *out_pdu, size_t out_len);
+int modemd_mms_decode_notification(const char *pdu_hex,
+                                   char *location_url, size_t url_len,
+                                   char *subject, size_t subj_len);
+int modemd_mms_decode_retrieve_pdu(const unsigned char *pdu, size_t pdu_len,
+                                   char *text_out, size_t text_len,
+                                   unsigned char *att_out, size_t *att_len,
+                                   char *att_mime, size_t mime_len);
 int modemd_sms_delete(struct modemd_at *at, const char *id);
 void modemd_sms_free(struct modemd_sms *items, size_t n);
 int modemd_sms_encode_submit(const char *number, const char *text,
