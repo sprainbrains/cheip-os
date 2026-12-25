@@ -228,6 +228,7 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 	char buf[MODEMD_LINE_MAX], body[MODEMD_LINE_MAX];
 	char *p;
 	char *verb, *action, *arg1, *arg2;
+	char mms_ip[64];
 
 	if (!m || !line || !out || !out_len)
 		return -1;
@@ -368,22 +369,78 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 					      out, out_len);
 	}
 	if (!strcmp(verb, "mms")) {
+		char *to, *apn, *user, *pass, *mmsc, *proxy, *att, *text;
+		unsigned char *att_buf = NULL;
+		size_t att_len = 0;
+
 		action = next_tok(&p);
 		if (!action)
 			return modemd_format_response(0, "1 missing mms action",
 						      NULL, out, out_len);
 		if (!strcmp(action, "send")) {
-			arg1 = next_tok(&p);
-			arg2 = rest_line(&p);
-			if (!arg1 || !arg2 || !*arg2)
-				return modemd_format_response(0, "1 missing number or text",
+			to = next_tok(&p);
+			apn = next_tok(&p);
+			user = next_tok(&p);
+			pass = next_tok(&p);
+			mmsc = next_tok(&p);
+			proxy = next_tok(&p);
+			att = next_tok(&p);
+			text = rest_line(&p);
+			if (!to || !apn || !mmsc || !att)
+				return modemd_format_response(0, "1 missing mms arguments",
 							      NULL, out, out_len);
-			if (modemd_mms_send_to_mmsc(arg1, arg2, NULL, 0,
-						     "http://mms",
-						     "192.168.94.23:8080",
-						     NULL) < 0)
+			if (!strcmp(att, "-")) {
+				att = NULL;
+			} else {
+				FILE *f = fopen(att, "rb");
+				long sz;
+
+				if (!f)
+					return modemd_format_response(0, "4 attachment_open_failed",
+								      NULL, out, out_len);
+				if (fseek(f, 0, SEEK_END) != 0 ||
+				    (sz = ftell(f)) < 0 || sz > 2 * 1024 * 1024 ||
+				    fseek(f, 0, SEEK_SET) != 0) {
+					fclose(f);
+					return modemd_format_response(0, "4 attachment_too_big",
+								      NULL, out, out_len);
+				}
+				att_len = (size_t)sz;
+				att_buf = malloc(att_len ? att_len : 1);
+				if (!att_buf || (att_len && fread(att_buf, 1, att_len, f) != att_len)) {
+					free(att_buf);
+					fclose(f);
+					return modemd_format_response(0, "4 attachment_read_failed",
+								      NULL, out, out_len);
+				}
+				fclose(f);
+			}
+			if (!text || !*text) {
+				if (!att) {
+					free(att_buf);
+					return modemd_format_response(0, "1 missing number or text",
+								      NULL, out, out_len);
+				}
+				text = "";
+			}
+			if (modemd_mms_data_up(m, apn,
+					       !strcmp(user, "-") ? NULL : user,
+					       !strcmp(pass, "-") ? NULL : pass,
+					       !strcmp(proxy, "-") ? NULL : proxy,
+					       mms_ip, sizeof(mms_ip)) < 0) {
+				free(att_buf);
+				return modemd_format_response(0, "4 mms_pdp_failed",
+							      NULL, out, out_len);
+			}
+			if (modemd_mms_send_to_mmsc(to, text, att_buf, att_len,
+						     mmsc,
+						     !strcmp(proxy, "-") ? NULL : proxy,
+						     NULL) < 0) {
+				free(att_buf);
 				return modemd_format_response(0, "3 mms_send_failed",
 							      NULL, out, out_len);
+			}
+			free(att_buf);
 			return modemd_format_response(1, NULL, NULL, out, out_len);
 		}
 		return modemd_format_response(0, "2 unknown command", NULL,

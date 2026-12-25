@@ -542,9 +542,29 @@ pub fn send_mms(number: &str, text: &str, attach_path: &str) -> bool {
     if attach_path.is_empty() {
         return send_sms_retry(number, &text, 1, std::time::Duration::ZERO);
     }
-    // The modemd `mms send` command sends text-only MMS via the hardcoded MMSC.
-    // For now, returns true if the text part is queued (TODO: binary attachment via modemd).
-    crate::modem_client::cmd(&format!("mms send {clean} {text}")).is_ok()
+    if attach_path.chars().any(|c| c.is_control() || c.is_whitespace()) {
+        return false;
+    }
+    // Settings come from the Access Point Names screen when edited there;
+    // untouched or empty fields fall back to the operator's SIM/provider data.
+    let (dapn, dmmsc, dproxy, duser, dpass) = mms_defaults();
+    let pick = |key: &str, default: String| -> String {
+        pref(key).map(|v| v.trim().to_string()).filter(|v| !v.is_empty()).unwrap_or(default)
+    };
+    let apn = pick("apn_mms", dapn);
+    let mmsc = pick("mmsc", dmmsc);
+    let proxy = pick("mms_proxy", dproxy);
+    let user = pick("mms_user", duser);
+    let pass = pick("mms_pass", dpass);
+    if apn.is_empty() || mmsc.is_empty() {
+        return false;
+    }
+    let dash = |s: &str| if s.is_empty() { "-".to_string() } else { s.to_string() };
+    let cmd = format!(
+        "mms send {clean} {} {} {} {} {} {attach_path} {text}",
+        dash(&apn), dash(&user), dash(&pass), dash(&mmsc), dash(&proxy)
+    );
+    crate::modem_client::cmd(&cmd).is_ok()
 }
 
 pub fn send_sms_retry(number: &str, text: &str, tries: u32, pause: std::time::Duration) -> bool {
@@ -688,19 +708,24 @@ fn last_imsi() -> String {
     LAST_IMSI.lock().map(|s| s.clone()).unwrap_or_default()
 }
 
-/// The default internet APN of the SIM in the modem, if known.
-pub fn default_apn() -> String {
-    let imsi = last_imsi();
-    if imsi.len() >= 5 {
-        if let Some(apn) = apn_for(&imsi[..5]) {
-            return apn;
-        }
-    }
-    String::new()
+fn tag_in(block: &str, name: &str) -> String {
+    block
+        .split(&format!("<{name}>"))
+        .nth(1)
+        .and_then(|v| v.split(&format!("</{name}>")).next())
+        .map(|v| v.trim().to_string())
+        .unwrap_or_default()
 }
 
-/// (APN, MMSC, MMS proxy) of the SIM's operator from the provider table.
-pub fn mms_defaults() -> (String, String, String) {
+fn gsm_matches(gsm: &str, mcc: &str, mnc: &str, mnc_alt: &str) -> bool {
+    gsm.split("<network-id").skip(1).any(|n| {
+        let get = |k: &str| n.split(&format!("{k}=\"")).nth(1).and_then(|v| v.split('"').next()).unwrap_or("");
+        get("mcc") == mcc && (get("mnc") == mnc || get("mnc").trim_start_matches('0') == mnc_alt)
+    })
+}
+
+/// (APN, user, password) of the SIM operator's internet APN from the provider table.
+pub fn internet_defaults() -> (String, String, String) {
     let imsi = last_imsi();
     if imsi.len() < 5 {
         return (String::new(), String::new(), String::new());
@@ -708,28 +733,65 @@ pub fn mms_defaults() -> (String, String, String) {
     let code = &imsi[..5];
     let (mcc, mnc) = code.split_at(3);
     let xml = provider_xml();
+    internet_in(&xml, mcc, mnc).unwrap_or_default()
+}
+
+/// The default internet APN of the SIM in the modem, if known.
+pub fn default_apn() -> String {
+    internet_defaults().0
+}
+
+/// (APN, MMSC, MMS proxy, username, password) of the SIM's operator from
+/// the provider table.  The operator's MMSC/proxy/credentials can be replaced
+/// by the user in the Access Point Names settings.
+pub fn mms_defaults() -> (String, String, String, String, String) {
+    let imsi = last_imsi();
+    if imsi.len() < 5 {
+        return Default::default();
+    }
+    let code = &imsi[..5];
+    let (mcc, mnc) = code.split_at(3);
+    let xml = provider_xml();
     mms_in(&xml, mcc, mnc).unwrap_or_default()
 }
 
-/// Parse the first MMS APN block of a matching provider.
-pub fn mms_in(xml: &str, mcc: &str, mnc: &str) -> Option<(String, String, String)> {
+/// Parse the first MMS APN block of a matching provider:
+/// (APN, MMSC, proxy, username, password).
+pub fn mms_in(xml: &str, mcc: &str, mnc: &str) -> Option<(String, String, String, String, String)> {
     let mnc_alt = mnc.trim_start_matches('0');
     for prov in xml.split("<provider").skip(1) {
         let prov = prov.split("</provider>").next().unwrap_or("");
         let Some(gsm) = prov.split("<gsm>").nth(1).and_then(|v| v.split("</gsm>").next()) else { continue };
-        let matches = gsm.split("<network-id").skip(1).any(|n| {
-            let get = |k: &str| n.split(&format!("{k}=\"")).nth(1).and_then(|v| v.split('"').next()).unwrap_or("");
-            get("mcc") == mcc && (get("mnc") == mnc || get("mnc").trim_start_matches('0') == mnc_alt)
-        });
-        if !matches {
+        if !gsm_matches(gsm, mcc, mnc, mnc_alt) {
             continue;
         }
         let Some(pick) = gsm.split("<apn ").skip(1).find(|a| a.contains("usage type=\"mms\"")) else { continue };
         let Some(apn) = pick.split("value=\"").nth(1).and_then(|v| v.split('"').next()) else { continue };
-        let tag = |name: &str| -> String {
-            pick.split(&format!("<{name}>")).nth(1).and_then(|v| v.split(&format!("</{name}>")).next()).map(|v| v.trim().to_string()).unwrap_or_default()
-        };
-        return Some((apn.to_string(), tag("mmsc"), tag("mmsproxy")));
+        let mut mmsc = tag_in(pick, "mmsc");
+        // The packaged provider database still has the generic "http://mms"
+        // for Beeline RU; the operator's current MMS profile uses the FQDN.
+        if mcc == "250" && mnc == "99" && mmsc == "http://mms" {
+            mmsc = "http://mms.beeline.ru".to_string();
+        }
+        return Some((apn.to_string(), mmsc, tag_in(pick, "mmsproxy"), tag_in(pick, "username"), tag_in(pick, "password")));
+    }
+    None
+}
+
+/// (APN, username, password) of an operator (MCC+MNC, "22201") from
+/// serviceproviders.xml; the first one marked for internet, or the first one.
+pub fn internet_in(xml: &str, mcc: &str, mnc: &str) -> Option<(String, String, String)> {
+    let mnc_alt = mnc.trim_start_matches('0');
+    for prov in xml.split("<provider").skip(1) {
+        let prov = prov.split("</provider>").next().unwrap_or("");
+        let Some(gsm) = prov.split("<gsm>").nth(1).and_then(|s| s.split("</gsm>").next()) else { continue };
+        if !gsm_matches(gsm, mcc, mnc, mnc_alt) {
+            continue;
+        }
+        let apns: Vec<&str> = gsm.split("<apn ").skip(1).collect();
+        let pick = apns.iter().find(|a| a.contains("<usage type=\"internet\"")).or(apns.first())?;
+        let apn = pick.split("value=\"").nth(1).and_then(|v| v.split('"').next())?;
+        return Some((apn.to_string(), tag_in(pick, "username"), tag_in(pick, "password")));
     }
     None
 }
@@ -746,26 +808,29 @@ pub fn apn_for(code: &str) -> Option<String> {
 }
 
 pub fn apn_in(xml: &str, mcc: &str, mnc: &str) -> Option<String> {
-    let mnc_alt = mnc.trim_start_matches('0');
-    for prov in xml.split("<provider").skip(1) {
-        let prov = prov.split("</provider>").next().unwrap_or("");
-        let Some(gsm) = prov.split("<gsm>").nth(1).and_then(|s| s.split("</gsm>").next()) else { continue };
-        let matches = gsm.split("<network-id").skip(1).any(|n| {
-            let get = |k: &str| n.split(&format!("{k}=\"")).nth(1).and_then(|v| v.split('"').next()).unwrap_or("");
-            get("mcc") == mcc && (get("mnc") == mnc || get("mnc").trim_start_matches('0') == mnc_alt)
-        });
-        if !matches {
-            continue;
-        }
-        let apns: Vec<&str> = gsm.split("<apn ").skip(1).collect();
-        let pick = apns.iter().find(|a| a.contains("<usage type=\"internet\"")).or(apns.first())?;
-        return pick.split("value=\"").nth(1).and_then(|v| v.split('"').next()).map(|v| v.to_string());
-    }
-    None
+    internet_in(xml, mcc, mnc).map(|v| v.0)
 }
 
 #[cfg(test)]
 mod apn_tests {
+    #[test]
+    fn finds_internet_and_mms_credentials() {
+        let xml = r#"<serviceproviders><country code="ru">
+            <provider><name>Beeline</name><gsm>
+            <network-id mcc="250" mnc="99"/>
+            <apn value="internet.beeline.ru"><usage type="internet"/>
+                <username>beeline</username><password>beeline</password></apn>
+            <apn value="mms.beeline.ru"><usage type="mms"/>
+                <username>beeline</username><password>beeline</password>
+                <mmsc>http://mms</mmsc><mmsproxy>192.168.94.23:8080</mmsproxy></apn>
+            </gsm></provider></country></serviceproviders>"#;
+        assert_eq!(super::internet_in(xml, "250", "99"), Some(("internet.beeline.ru".into(), "beeline".into(), "beeline".into())));
+        assert_eq!(
+            super::mms_in(xml, "250", "99"),
+            Some(("mms.beeline.ru".into(), "http://mms.beeline.ru".into(), "192.168.94.23:8080".into(), "beeline".into(), "beeline".into()))
+        );
+    }
+
     #[test]
     fn finds_internet_apn() {
         let xml = r#"<serviceproviders><country code="it">

@@ -234,15 +234,26 @@ int modemd_mms_encode_submit(const char *to, const char *text,
                              char *out_pdu, size_t out_len)
 {
     (void)mmsc;
-    unsigned char buf[65536];
+    unsigned char *buf;
     size_t pos = 0;
     unsigned char tid_buf[16];
     size_t tid_len;
     unsigned long now = (unsigned long)time(NULL);
+    size_t text_str_len, to_str_len, subj_str_len, cap;
 
     if (!to || !text || !out_pdu || !out_len)
         return -1;
     out_pdu[0] = 0;
+    text_str_len = strlen(text);
+    to_str_len = strlen(to);
+    subj_str_len = mmssubject ? strlen(mmssubject) : 0;
+    /* Bounded encoder: attachment may be up to the daemon's MMS limit. */
+    cap = att_len + text_str_len + to_str_len + subj_str_len + 4096;
+    if (cap < att_len)
+        return -1;
+    buf = malloc(cap);
+    if (!buf)
+        return -1;
 
     /* --- MMS header part --- */
 
@@ -288,8 +299,10 @@ int modemd_mms_encode_submit(const char *to, const char *text,
 
     /* To (optional but MMS requires at least one recipient) */
     {
-        size_t to_len = strlen(to);
-        
+        size_t to_len = to_str_len;
+
+        if (pos + to_len + 16 > cap)
+            goto fail;
         buf[pos++] = HDR_TO;
         length_value(buf, &pos, to_len + 1); /* length includes char-set byte? 
                                                  No — EncodedStringValue: 
@@ -315,7 +328,10 @@ int modemd_mms_encode_submit(const char *to, const char *text,
 
     /* X-Mms-Subject (if non-empty) */
     if (mmssubject && *mmssubject) {
-        size_t slen = strlen(mmssubject);
+        size_t slen = subj_str_len;
+
+        if (pos + slen + 16 > cap)
+            goto fail;
         buf[pos++] = HDR_SUBJECT;
         length_value(buf, &pos, slen + 1);
         buf[pos++] = 0x00; /* ASCII/UTF-8 charset */
@@ -346,8 +362,10 @@ int modemd_mms_encode_submit(const char *to, const char *text,
     /* Part 1: text/plain */
     {
         size_t hdr_start, part_start = pos;
-        size_t text_len = strlen(text);
+        size_t text_len = text_str_len;
 
+        if (pos + text_len + 16 > cap)
+            goto fail;
         /* Skip data_length and header_length for now */
         pos += 4;
         hdr_start = pos;
@@ -383,6 +401,9 @@ int modemd_mms_encode_submit(const char *to, const char *text,
         size_t part_start = pos;
         size_t hdr_start;
         int ct_short = CT_APPLICATION_OCTET_STREAM;
+
+        if (pos + att_len + 16 > cap)
+            goto fail;
         
         /* Determine content-type from magic bytes */
         if (att_len >= 3 && attachment[0] == 0xFF && attachment[1] == 0xD8)
@@ -410,24 +431,28 @@ int modemd_mms_encode_submit(const char *to, const char *text,
         buf[part_start + 3] = (unsigned char)(hdr_len & 0xff);
     }
 
-    if (pos > out_len) {
-        out_pdu[0] = 0;
-        return -1;
-    }
+    if (pos * 2 + 1 > out_len)
+        goto fail;
     /* Convert to hex for AT+CMGS-coded PDU send (though actual MMS
      * goes via HTTP, not SMS; but keep the hex for uniformity with
      * the SMS codec interface; the transport layer may need binary. */
     {
         static const char hex[] = "0123456789ABCDEF";
         size_t i;
-        
-        for (i = 0; i < pos && i * 2 + 2 < out_len; i++) {
+
+        for (i = 0; i < pos; i++) {
             out_pdu[i * 2] = hex[buf[i] >> 4];
             out_pdu[i * 2 + 1] = hex[buf[i] & 0x0f];
         }
         out_pdu[i * 2] = 0;
     }
+    free(buf);
     return 0;
+
+fail:
+    free(buf);
+    out_pdu[0] = 0;
+    return -1;
 }
 
 /* ---------- decode ---------- */

@@ -734,8 +734,12 @@ fn pb(st: &State, k: &str, def: bool) -> bool {
 
 fn apn_default(key: &str) -> String {
     match key {
-        "apn_internet" => crate::modem::default_apn(),
+        "apn_internet" => crate::modem::internet_defaults().0,
+        "apn_user" => crate::modem::internet_defaults().1,
+        "apn_pass" => crate::modem::internet_defaults().2,
         "apn_mms" => crate::modem::mms_defaults().0,
+        "mms_user" => crate::modem::mms_defaults().3,
+        "mms_pass" => crate::modem::mms_defaults().4,
         "mmsc" => crate::modem::mms_defaults().1,
         "mms_proxy" => crate::modem::mms_defaults().2,
         _ => String::new(),
@@ -749,8 +753,8 @@ fn apn_field(st: &State, key: &str) -> String {
 fn apn_title(key: &str) -> &'static str {
     match key {
         "apn_internet" => "APN",
-        "apn_user" => "Username",
-        "apn_pass" => "Password",
+        "apn_user" | "mms_user" => "Username",
+        "apn_pass" | "mms_pass" => "Password",
         "apn_mms" => "MMS APN",
         "mmsc" => "MMSC",
         "mms_proxy" => "MMS proxy",
@@ -819,6 +823,8 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             let raw_user = apn_field(st, "apn_user");
             let raw_pass = apn_field(st, "apn_pass");
             let raw_mms = apn_field(st, "apn_mms");
+            let raw_mms_user = apn_field(st, "mms_user");
+            let raw_mms_pass = apn_field(st, "mms_pass");
             let raw_mmsc = apn_field(st, "mmsc");
             let raw_proxy = apn_field(st, "mms_proxy");
             let show = |v: &str| if v.is_empty() { "Not set".to_string() } else { v.to_string() };
@@ -830,6 +836,8 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                 val("act:apn_pass", "Password", &show(&raw_pass)),
                 h("MMS"),
                 val("act:apn_mms", "APN", &show(&raw_mms)),
+                val("act:mms_user", "Username", &show(&raw_mms_user)),
+                val("act:mms_pass", "Password", &show(&raw_mms_pass)),
                 val("act:mmsc", "MMSC", &show(&raw_mmsc)),
                 val("act:mms_proxy", "MMS proxy", &show(&raw_proxy)),
                 note("Leave a field not set to use the operator default."),
@@ -1802,7 +1810,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                     s.live
                 };
                 EDIT_KEY.with(|k| k.borrow_mut().clear());
-                if live && edit_key == "apn_internet" {
+                if live && matches!(edit_key.as_str(), "apn_internet" | "apn_user" | "apn_pass") {
                     let want = st.try_borrow().ok().and_then(|s| s.store.data.prefs.get("t_dati").map(|v| v == "1")).unwrap_or(false);
                     std::thread::spawn(move || {
                         let _ = crate::modem::disconnect_data();
@@ -2007,7 +2015,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 g.set_choice_items(slint::ModelRc::new(slint::VecModel::from(list.into_iter().map(|x| slint::SharedString::from(tr(&x))).collect::<Vec<_>>())));
                 g.set_choice_open(true);
             }
-        } else if matches!(key.as_str(), "act:apn_internet" | "act:apn_user" | "act:apn_pass" | "act:apn_mms" | "act:mmsc" | "act:mms_proxy") {
+        } else if matches!(key.as_str(), "act:apn_internet" | "act:apn_user" | "act:apn_pass" | "act:apn_mms" | "act:mms_user" | "act:mms_pass" | "act:mmsc" | "act:mms_proxy") {
             let k = key.strip_prefix("act:").unwrap_or("").to_string();
             let raw = apn_field(&s, &k);
             EDIT_KEY.with(|e| *e.borrow_mut() = k.clone());

@@ -16,16 +16,61 @@
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include <string.h>
 #include <unistd.h>
 #include <sys/poll.h>
 #include <sys/socket.h>
 #include <netinet/in.h>
+#include <arpa/inet.h>
 #include <netdb.h>
 
 #include "modemd.h"
 
+static void mms_log(const char *fmt, ...)
+{
+    FILE *f = fopen("/var/log/fplus-t800-modem.log", "a");
+    va_list ap;
+
+    if (!f)
+        return;
+    va_start(ap, fmt);
+    vfprintf(f, fmt, ap);
+    va_end(ap);
+    fclose(f);
+}
+
 /* ---------- socket helpers ---------- */
+
+static int tcp_connect_addr(const struct sockaddr *sa, socklen_t salen,
+                            int timeout_ms)
+{
+    int fd = socket(sa->sa_family, SOCK_STREAM, 0);
+    if (fd < 0)
+        return -1;
+    int flags = fcntl(fd, F_GETFL, 0);
+    fcntl(fd, F_SETFL, flags | O_NONBLOCK);
+    if (connect(fd, sa, salen) < 0) {
+        if (errno != EINPROGRESS) {
+            close(fd);
+            return -1;
+        }
+        struct pollfd pfd = { .fd = fd, .events = POLLOUT };
+        int pr = poll(&pfd, 1, timeout_ms);
+        if (pr <= 0) {
+            close(fd);
+            return -1;
+        }
+        int err = 0;
+        socklen_t elen = sizeof(err);
+        if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &elen) < 0 || err) {
+            close(fd);
+            return -1;
+        }
+    }
+    fcntl(fd, F_SETFL, flags);
+    return fd;
+}
 
 static int tcp_connect(const char *host, int port, int timeout_ms)
 {
@@ -37,41 +82,26 @@ static int tcp_connect(const char *host, int port, int timeout_ms)
     char port_str[16];
     int fd = -1;
 
+    /* Proxy/MMSC are usually IPv4 literals: skip the resolver (and static
+     * glibc's NSS dependency) for them. */
+    {
+        struct sockaddr_in sin;
+
+        memset(&sin, 0, sizeof(sin));
+        sin.sin_family = AF_INET;
+        sin.sin_port = htons((uint16_t)port);
+        if (inet_pton(AF_INET, host, &sin.sin_addr) == 1)
+            return tcp_connect_addr((struct sockaddr *)&sin, sizeof(sin), timeout_ms);
+    }
+
     snprintf(port_str, sizeof(port_str), "%d", port);
     if (getaddrinfo(host, port_str, &hints, &ai) != 0)
         return -1;
 
     for (struct addrinfo *rp = ai; rp; rp = rp->ai_next) {
-        fd = socket(rp->ai_family, rp->ai_socktype, rp->ai_protocol);
-        if (fd < 0)
-            continue;
-
-        /* Non-blocking connect with timeout */
-        int flags = fcntl(fd, F_GETFL, 0);
-        fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-        if (connect(fd, rp->ai_addr, rp->ai_addrlen) < 0) {
-            if (errno != EINPROGRESS) {
-                close(fd);
-                fd = -1;
-                continue;
-            }
-            struct pollfd pfd = { .fd = fd, .events = POLLOUT };
-            int pr = poll(&pfd, 1, timeout_ms);
-            if (pr <= 0) {
-                close(fd);
-                fd = -1;
-                continue;
-            }
-            int err = 0;
-            socklen_t elen = sizeof(err);
-            if (getsockopt(fd, SOL_SOCKET, SO_ERROR, &err, &elen) < 0 || err) {
-                close(fd);
-                fd = -1;
-                continue;
-            }
-        }
-        fcntl(fd, F_SETFL, flags);
-        break;
+        fd = tcp_connect_addr(rp->ai_addr, rp->ai_addrlen, timeout_ms);
+        if (fd >= 0)
+            break;
     }
     freeaddrinfo(ai);
     return fd;
@@ -123,10 +153,14 @@ static int http_read_response(int fd, char *buf, size_t buf_len, int timeout_ms)
 static int http_post(int fd, const char *host, const char *path,
                      const unsigned char *body, size_t body_len)
 {
-    char req[131072];
-    int n;
+    size_t cap = body_len + 1024;
+    char *req = malloc(cap);
+    int n, rc;
 
-    n = snprintf(req, sizeof(req),
+    if (!req)
+        return -1;
+
+    n = snprintf(req, cap,
         "POST %s HTTP/1.1\r\n"
         "Host: %s\r\n"
         "Content-Type: application/vnd.wap.mms-message\r\n"
@@ -135,21 +169,31 @@ static int http_post(int fd, const char *host, const char *path,
         "\r\n",
         path ? path : "/", host, body_len);
 
-    if (n + (int)body_len >= (int)sizeof(req))
+    if (n < 0 || (size_t)n + body_len >= cap) {
+        free(req);
         return -1;
+    }
 
     memcpy(req + n, body, body_len);
     n += (int)body_len;
 
-    if (write(fd, req, (size_t)n) < 0)
+    if (write(fd, req, (size_t)n) < 0) {
+        free(req);
         return -1;
+    }
+    free(req);
 
     char resp[4096];
-    if (http_read_response(fd, resp, sizeof(resp), 30000) < 0)
+    if (http_read_response(fd, resp, sizeof(resp), 30000) < 0) {
+        mms_log("modemd: mms POST: no response from proxy\n");
         return -1;
+    }
 
-    return (strstr(resp, "200 ") || strstr(resp, "HTTP/1.1 200") ||
-            strstr(resp, "201 ") || strstr(resp, "HTTP/1.1 201")) ? 0 : -1;
+    int ok = (strstr(resp, "200 ") || strstr(resp, "HTTP/1.1 200") ||
+              strstr(resp, "201 ") || strstr(resp, "HTTP/1.1 201"));
+    mms_log("modemd: mms POST response (%s): %.600s\n",
+            ok ? "accepted" : "rejected", resp);
+    return ok ? 0 : -1;
 }
 
 /* ---------- HTTP GET ---------- */
@@ -242,29 +286,49 @@ int modemd_mms_send_to_mmsc(const char *to, const char *text,
                             const char *proxy_addr,
                             const char *subject)
 {
-    unsigned char pdu_bin[65536];
-    char pdu_hex[131072];
+    unsigned char *pdu_bin = NULL;
+    char *pdu_hex = NULL;
+    size_t pdu_cap;
     int rc;
     size_t pdu_len;
 
     if (!to || !text || !mmsc_url)
         return -1;
 
+    pdu_cap = att_len + strlen(text) + strlen(to) + 4096;
+    if (pdu_cap < att_len)
+        return -1;
+    pdu_hex = malloc(pdu_cap * 2 + 1);
+    pdu_bin = malloc(pdu_cap);
+    if (!pdu_hex || !pdu_bin) {
+        free(pdu_hex);
+        free(pdu_bin);
+        return -1;
+    }
+
     /* Encode PDU */
     rc = modemd_mms_encode_submit(to, text, attachment, att_len,
-                                  mmsc_url, subject, pdu_hex, sizeof(pdu_hex));
-    if (rc < 0)
+                                  mmsc_url, subject, pdu_hex, pdu_cap * 2 + 1);
+    if (rc < 0) {
+        free(pdu_hex);
+        free(pdu_bin);
         return -1;
+    }
 
     /* Convert hex back to binary for HTTP body */
     pdu_len = strlen(pdu_hex) / 2;
-    if (pdu_len > sizeof(pdu_bin))
+    if (pdu_len > pdu_cap) {
+        free(pdu_hex);
+        free(pdu_bin);
         return -1;
+    }
     for (size_t i = 0; i < pdu_len; i++) {
         pdu_bin[i] = (unsigned char)(
             (mms_hexval_public(pdu_hex[i * 2]) << 4) |
              mms_hexval_public(pdu_hex[i * 2 + 1]));
     }
+    free(pdu_hex);
+    pdu_hex = NULL;
 
     /* Parse MMSC URL */
     char mmsc_host[256];
@@ -272,8 +336,10 @@ int modemd_mms_send_to_mmsc(const char *to, const char *text,
     const char *mmsc_path = "/";
 
     if (parse_mmsc_url(mmsc_url, mmsc_host, sizeof(mmsc_host),
-                       &mmsc_port, &mmsc_path) < 0)
+                       &mmsc_port, &mmsc_path) < 0) {
+        free(pdu_bin);
         return -1;
+    }
 
     /* Determine where to connect */
     const char *connect_host;
@@ -304,8 +370,12 @@ int modemd_mms_send_to_mmsc(const char *to, const char *text,
 
     /* Connect */
     int fd = tcp_connect(connect_host, connect_port, 15000);
-    if (fd < 0)
+    if (fd < 0) {
+        mms_log("modemd: mms proxy connect failed (%s:%d): %s\n",
+                connect_host, connect_port, strerror(errno));
+        free(pdu_bin);
         return -1;
+    }
 
     /* HTTP POST. With a proxy the Request-URI must be the full URL. */
     if (proxy_addr && *proxy_addr) {
@@ -318,6 +388,7 @@ int modemd_mms_send_to_mmsc(const char *to, const char *text,
     }
 
     close(fd);
+    free(pdu_bin);
     return rc;
 }
 

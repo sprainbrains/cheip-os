@@ -122,6 +122,11 @@ int modemd_call_handle_event(struct modemd *m, const char *event);
 int modemd_call_status(struct modemd *m, char *body, size_t body_len);
 
 int modemd_data_up(struct modemd *m, const char *apn, const char *user, const char *pass);
+/* Bring up the dedicated MMS PDP (CID2 -> ccmni1) and route the MMS proxy
+ * through it; returns the assigned IPv4 address in ip. */
+int modemd_mms_data_up(struct modemd *m, const char *apn, const char *user,
+		       const char *pass, const char *proxy, char *ip,
+		       size_t ip_len);
 int modemd_data_down(struct modemd *m);
 int modemd_data_status(struct modemd *m, char *out, size_t out_len);
 int modemd_data_plan(const char *apn, char *out, size_t out_len);

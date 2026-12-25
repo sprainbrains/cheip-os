@@ -3,6 +3,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <arpa/inet.h>
+#include <netdb.h>
+#include <sys/socket.h>
 
 #include "modemd.h"
 
@@ -165,6 +168,122 @@ int modemd_data_up(struct modemd *m, const char *apn, const char *user,
 		}
 	}
 	snprintf(m->data_state, sizeof(m->data_state), "up");
+	return 0;
+}
+
+static int at_value_ok(const char *s)
+{
+	if (!s)
+		return 1;
+	for (; *s; s++)
+		if (*s == '"' || *s == '\r' || *s == '\n' || *s == ',')
+			return 0;
+	return 1;
+}
+
+static int add_proxy_route(const char *proxy, const char *src)
+{
+	char host[128];
+	const char *colon;
+	size_t hlen;
+	struct addrinfo hints = { .ai_family = AF_INET, .ai_socktype = SOCK_STREAM };
+	struct addrinfo *ai = NULL, *rp;
+
+	if (!proxy || !*proxy)
+		return 0;
+	colon = strrchr(proxy, ':');
+	if (colon && strchr(proxy, ':') == colon)
+		hlen = (size_t)(colon - proxy);
+	else
+		hlen = strlen(proxy);
+	if (hlen >= sizeof(host))
+		return -1;
+	memcpy(host, proxy, hlen);
+	host[hlen] = 0;
+
+	{
+		struct in_addr in;
+
+		if (inet_pton(AF_INET, host, &in) == 1) {
+			char addr[INET_ADDRSTRLEN], cmd[256];
+
+			inet_ntop(AF_INET, &in, addr, sizeof(addr));
+			snprintf(cmd, sizeof(cmd),
+				 "ip route replace %s/32 dev ccmni1 src %s", addr, src);
+			return run_shell(cmd);
+		}
+	}
+
+	if (getaddrinfo(host, NULL, &hints, &ai) != 0)
+		return -1;
+	for (rp = ai; rp; rp = rp->ai_next) {
+		char addr[INET_ADDRSTRLEN], cmd[256];
+		struct sockaddr_in *sin = (struct sockaddr_in *)rp->ai_addr;
+
+		if (!inet_ntop(AF_INET, &sin->sin_addr, addr, sizeof(addr)))
+			continue;
+		snprintf(cmd, sizeof(cmd),
+			 "ip route replace %s/32 dev ccmni1 src %s", addr, src);
+		if (run_shell(cmd) < 0) {
+			freeaddrinfo(ai);
+			return -1;
+		}
+	}
+	freeaddrinfo(ai);
+	return 0;
+}
+
+/*
+ * Dedicated MMS PDN: CID2 is the second CCMNI channel (ccmni1).
+ * CID1/ccmni0 stays on the internet APN, so the MMS proxy gets a host
+ * route through ccmni1 with the address assigned to CID2.
+ */
+int modemd_mms_data_up(struct modemd *m, const char *apn, const char *user,
+		       const char *pass, const char *proxy, char *ip,
+		       size_t ip_len)
+{
+	char resp[2048], cmd[512], got[96];
+	int ok = 0, i;
+
+	if (!m || !m->at_ok || m->at.fd < 0 || !apn || !*apn || !ip || !ip_len)
+		return -1;
+	if (!at_value_ok(apn) || !at_value_ok(user) || !at_value_ok(pass))
+		return -1;
+	ip[0] = 0;
+	modemd_at_cmd(&m->at, "AT+EDALLOW=1", resp, sizeof(resp), 3000);
+	snprintf(cmd, sizeof(cmd), "AT+CGDCONT=2,\"IP\",\"%s\"", apn);
+	if (modemd_at_cmd(&m->at, cmd, resp, sizeof(resp), 5000) < 0 ||
+	    strstr(resp, "ERROR"))
+		return -1;
+	if (user && *user) {
+		snprintf(cmd, sizeof(cmd), "AT+CGAUTH=2,1,\"%s\",\"%s\"",
+			 user, pass ? pass : "");
+		if (modemd_at_cmd(&m->at, cmd, resp, sizeof(resp), 5000) < 0 ||
+		    strstr(resp, "ERROR"))
+			return -1;
+	}
+	for (i = 0; i < 20 && !ok; i++) {
+		if (i == 0 || i == 6)
+			modemd_at_cmd(&m->at, "AT+CGACT=1,2", resp,
+				      sizeof(resp), 15000);
+		if (modemd_at_cmd(&m->at, "AT+CGPADDR=2", resp,
+				  sizeof(resp), 5000) == 0 &&
+		    extract_ip(resp, got, sizeof(got)) == 0) {
+			snprintf(ip, ip_len, "%s", got);
+			ok = 1;
+			break;
+		}
+		usleep(500000);
+	}
+	if (!ok)
+		return -1;
+	snprintf(cmd, sizeof(cmd),
+		 "ip link set ccmni1 up; ip addr flush dev ccmni1; ip addr add %s/32 dev ccmni1",
+		 ip);
+	if (run_shell(cmd) < 0)
+		return -1;
+	if (add_proxy_route(proxy, ip) < 0)
+		return -1;
 	return 0;
 }
 
