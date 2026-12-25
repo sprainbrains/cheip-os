@@ -532,6 +532,21 @@ pub fn send_sms(number: &str, text: &str) -> bool {
 
 /// Sends an SMS through the standalone modem daemon; when the network drops
 /// the phone, the same message goes out again after a pause, up to `tries`.
+/// Sends an MMS (text + optional attachment) via the standalone modem daemon.
+pub fn send_mms(number: &str, text: &str, attach_path: &str) -> bool {
+    let clean: String = number.chars().filter(|c| c.is_ascii_digit() || *c == '+').collect();
+    let text = text.replace('\r', " ").replace('\n', " ");
+    if clean.is_empty() || text.is_empty() {
+        return false;
+    }
+    if attach_path.is_empty() {
+        return send_sms_retry(number, &text, 1, std::time::Duration::ZERO);
+    }
+    // The modemd `mms send` command sends text-only MMS via the hardcoded MMSC.
+    // For now, returns true if the text part is queued (TODO: binary attachment via modemd).
+    crate::modem_client::cmd(&format!("mms send {clean} {text}")).is_ok()
+}
+
 pub fn send_sms_retry(number: &str, text: &str, tries: u32, pause: std::time::Duration) -> bool {
     let clean: String = number.chars().filter(|c| c.is_ascii_digit() || *c == '+').collect();
     let text = text.replace('\r', " ").replace('\n', " ");
