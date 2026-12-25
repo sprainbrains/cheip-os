@@ -367,6 +367,28 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 		return modemd_format_response(0, "2 unknown command", NULL,
 					      out, out_len);
 	}
+	if (!strcmp(verb, "mms")) {
+		action = next_tok(&p);
+		if (!action)
+			return modemd_format_response(0, "1 missing mms action",
+						      NULL, out, out_len);
+		if (!strcmp(action, "send")) {
+			arg1 = next_tok(&p);
+			arg2 = rest_line(&p);
+			if (!arg1 || !arg2 || !*arg2)
+				return modemd_format_response(0, "1 missing number or text",
+							      NULL, out, out_len);
+			if (modemd_mms_send_to_mmsc(arg1, arg2, NULL, 0,
+						     "http://mms",
+						     "192.168.94.23:8080",
+						     NULL) < 0)
+				return modemd_format_response(0, "3 mms_send_failed",
+							      NULL, out, out_len);
+			return modemd_format_response(1, NULL, NULL, out, out_len);
+		}
+		return modemd_format_response(0, "2 unknown command", NULL,
+					      out, out_len);
+	}
 	if (!strcmp(verb, "call")) {
 		action = next_tok(&p);
 		if (!action)

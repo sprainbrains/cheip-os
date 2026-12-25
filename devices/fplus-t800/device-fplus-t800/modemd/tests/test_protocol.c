@@ -28,6 +28,10 @@ int modemd_network_query(struct modemd *m, char *body, size_t len) { (void)m; sn
 int modemd_network_set_mode(struct modemd *m, const char *mode) { (void)m; (void)mode; return 0; }
 int modemd_network_apply_mode(struct modemd *m, const char *mode) { (void)m; (void)mode; return 0; }
 int modemd_network_registered(struct modemd *m) { (void)m; return 1; }
+int modemd_mms_send_to_mmsc(const char *to, const char *text,
+                            const unsigned char *att, size_t alen,
+                            const char *mmsc, const char *proxy,
+                            const char *subj) { (void)to; (void)text; (void)att; (void)alen; (void)mmsc; (void)proxy; (void)subj; return 0; }
 int modemd_call_status(struct modemd *m, char *body, size_t len) { (void)m; snprintf(body, len, "state=idle\nnumber=\nincoming=0"); return 0; }
 int modemd_sms_send(struct modemd_at *at, const char *number, const char *text)
 { (void)at; snprintf(g_num, sizeof(g_num), "%s", number); snprintf(g_text, sizeof(g_text), "%s", text); return 0; }
