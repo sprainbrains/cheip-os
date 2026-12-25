@@ -147,6 +147,19 @@ void modemd_init(struct modemd *m)
 			/* Data allow must be set before CFUN=1 on stock MD1. */
 			modemd_at_cmd(&m->at, "AT+EDALLOW=1", resp, sizeof(resp),
 				      3000);
+			/* Apply the saved RAT preference before bringing the
+			 * radio up so the initial registration uses it. */
+			nf = fopen("/var/lib/fplus-t800-modem/netmode", "r");
+			if (nf) {
+				if (fgets(saved, sizeof(saved), nf)) {
+					char *nl = strpbrk(saved, "\r\n");
+					if (nl) *nl = 0;
+				}
+				fclose(nf);
+			}
+			if (!saved[0])
+				snprintf(saved, sizeof(saved), "auto");
+			modemd_network_apply_mode(m, saved);
 			/* Bring radio to full functionality for standalone use. */
 			modemd_at_cmd(&m->at, "AT+CFUN=1", resp, sizeof(resp),
 				      15000);
@@ -158,16 +171,6 @@ void modemd_init(struct modemd *m)
 				      3000);
 			modemd_at_cmd(&m->at, "AT+COLP=1", resp, sizeof(resp),
 				      3000);
-			nf = fopen("/var/lib/fplus-t800-modem/netmode", "r");
-			if (nf) {
-				if (fgets(saved, sizeof(saved), nf)) {
-					char *nl = strpbrk(saved, "\r\n");
-					if (nl) *nl = 0;
-				}
-				fclose(nf);
-				if (saved[0])
-					modemd_network_set_mode(m, saved);
-			}
 		}
 	}
 }

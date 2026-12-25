@@ -178,7 +178,7 @@ export component StatusBar inherits Rectangle {
             Rectangle {
                 width: 15px; height: 28px;
                 for b in 4: Rectangle {
-                    x: b * 4px; width: 3px; height: 4px + b * 2.6px; y: 21px - self.height; border-radius: 1px;
+                    x: b * 4px; width: 3px; height: 4px + b * 2.6px; y: 20px - self.height; border-radius: 1px;
                     background: b < Sys.cell-bars ? root.fg : root.fg.with-alpha(0.3);
                 }
             }

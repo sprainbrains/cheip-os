@@ -91,6 +91,9 @@ pub struct Status {
     pub imsi: String,
     /// preferred network mode: auto, lte, 3g or 2g
     pub mode: String,
+    /// circuit-switched (voice/SMS) registration from AT+CREG:
+    /// registered, searching, denied, not_registered or unknown
+    pub cs: String,
 }
 
 /// Airplane mode on: the modem is never switched on by keep_up
@@ -173,6 +176,7 @@ pub fn status() -> Status {
         data: kv.get("data").cloned().unwrap_or_else(|| "down".into()),
         imsi,
         mode: net.get("mode").cloned().unwrap_or_else(|| kv.get("mode").cloned().unwrap_or_else(|| "auto".into())),
+        cs: net.get("cs").cloned().unwrap_or_else(|| "unknown".into()),
     }
 }
 
@@ -269,6 +273,7 @@ pub fn status_from(kv: &HashMap<String, String>) -> Status {
         data: String::new(),
         imsi: String::new(),
         mode: String::new(),
+        cs: String::new(),
     }
 }
 

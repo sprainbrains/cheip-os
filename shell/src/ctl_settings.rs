@@ -572,10 +572,23 @@ fn opt_picked(ui: &AppWindow, s: &mut State, k: &str, val: &str) {
         if s.live {
             let mode = code.to_string();
             std::thread::spawn(move || {
-                if crate::modem::set_network_mode(&mode) && want {
-                    std::thread::sleep(std::time::Duration::from_secs(3));
-                    crate::modem::ensure_data_connection();
+                if !crate::modem::set_network_mode(&mode) {
+                    return;
                 }
+                if want {
+                    // modemd restarts the radio and waits for PS attach
+                    for _ in 0..3 {
+                        std::thread::sleep(std::time::Duration::from_secs(3));
+                        if crate::modem::ensure_data_connection() {
+                            break;
+                        }
+                    }
+                }
+                let _ = slint::invoke_from_event_loop(|| {
+                    if let Some(ui) = crate::controller::ui_handle() {
+                        crate::ctl_settings::refresh_modem(&ui);
+                    }
+                });
             });
         }
         return;
@@ -773,6 +786,14 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                 _ => "Disconnected",
             };
             let mode_label = opt(st, "net_mode");
+            let cs_raw = ui.global::<Settings>().get_modem_cs().to_string();
+            let cs_label = match cs_raw.as_str() {
+                "registered" => "Registered",
+                "searching" => "Searching…",
+                "denied" => "Denied by network",
+                "not_registered" => "Not registered",
+                _ => "Unknown",
+            };
             let apn_raw = apn_field(st, "apn_internet");
             let apn_sum = if apn_raw.is_empty() { "Not set".to_string() } else { apn_raw };
             v.extend([
@@ -783,6 +804,7 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                 h("SIM"),
                 val("", "Carrier", if carrier.is_empty() { "No SIM card found" } else { &carrier }),
                 val("", "Signal", if signal.is_empty() { "No signal" } else { &signal }),
+                val("", "Voice network", &cs_label),
                 val("opt:net_mode", "Network mode", &mode_label),
                 nav("nav:apn", "Access Point Names", &apn_sum, i.get_data_f()),
                 val("", "Data connection", data_label),

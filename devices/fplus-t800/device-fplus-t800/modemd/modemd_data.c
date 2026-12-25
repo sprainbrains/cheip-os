@@ -104,7 +104,7 @@ int modemd_data_up(struct modemd *m, const char *apn, const char *user,
 	 * registering after boot.  Wait for registration (up to 60 s)
 	 * before asking for the PDP context.
 	 */
-	for (i = 0; i < 60 && !network_registered(m); i++)
+	for (i = 0; i < 75 && !network_registered(m); i++)
 		usleep(1000000);
 	/*
 	 * Stock MD1 data path: data allow must be enabled before bearer

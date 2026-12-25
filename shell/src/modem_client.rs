@@ -35,7 +35,7 @@ pub fn parse_response(raw: &str) -> Result<String, String> {
 pub fn cmd(verb: &str) -> Result<String, String> {
     let mut stream = UnixStream::connect(socket_path())
         .map_err(|e| format!("1 connect: {e}"))?;
-    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(90)));
+    let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(120)));
     let _ = stream.set_write_timeout(Some(std::time::Duration::from_secs(10)));
     stream
         .write_all(verb.as_bytes())

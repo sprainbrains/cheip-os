@@ -5,7 +5,7 @@ use crate::modem;
 use crate::store::Message;
 use crate::with;
 use crate::*;
-use chrono::{Local, Timelike};
+use chrono::{Local, TimeZone, Timelike};
 use slint::{ComponentHandle, Model};
 
 fn now_ts() -> i64 {
@@ -386,7 +386,16 @@ fn end_call(ui: &AppWindow, st: &mut State) {
 fn store_incoming(ui: &AppWindow, st: &mut State, list: Vec<modem::Sms>) {
     let mut fresh = 0;
     for sms in list {
-        let ts = chrono::DateTime::parse_from_rfc3339(&sms.timestamp).map(|d| d.timestamp()).unwrap_or_else(|_| now_ts());
+        let ts = chrono::DateTime::parse_from_rfc3339(&sms.timestamp)
+            .map(|d| d.timestamp())
+            .ok()
+            .or_else(|| {
+                chrono::NaiveDateTime::parse_from_str(&sms.timestamp, "%y-%m-%d %H:%M:%S")
+                    .ok()
+                    .and_then(|d| d.and_local_timezone(Local).single())
+                    .map(|d| d.timestamp())
+            })
+            .unwrap_or_else(now_ts);
         let is_open = crate::store::same_number(&sms.number, &st.open_thread);
         let blocked = st.store.is_blocked(&sms.number);
         let added = st.store.add_message(Message { number: sms.number.clone(), text: sms.text.clone(), ts, outgoing: false, read: is_open, ..Default::default() });
@@ -914,6 +923,7 @@ pub fn timers(ui: &AppWindow, st: &Shared) -> Vec<slint::Timer> {
             set.set_modem_state(ms.state.clone().into());
             set.set_modem_data(ms.data.clone().into());
             set.set_modem_mode(ms.mode.clone().into());
+            set.set_modem_cs(ms.cs.clone().into());
             crate::ctl_settings::refresh_modem(&ui);
             // SIM PIN or PUK: its screen comes first, once per start unless
             // a code was wrong (then it stays until the SIM is open or skipped)

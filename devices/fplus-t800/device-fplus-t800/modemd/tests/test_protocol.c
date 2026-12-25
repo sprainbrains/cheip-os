@@ -26,6 +26,7 @@ int modemd_sim_unlock(struct modemd *m, const char *pin, char *body, size_t len)
 int modemd_sim_unlock_puk(struct modemd *m, const char *puk, const char *pin, char *body, size_t len) { (void)m; (void)puk; (void)pin; snprintf(body, len, "sim=ready"); return 0; }
 int modemd_network_query(struct modemd *m, char *body, size_t len) { (void)m; snprintf(body, len, "state=registered\n"); return 0; }
 int modemd_network_set_mode(struct modemd *m, const char *mode) { (void)m; (void)mode; return 0; }
+int modemd_network_apply_mode(struct modemd *m, const char *mode) { (void)m; (void)mode; return 0; }
 int modemd_call_status(struct modemd *m, char *body, size_t len) { (void)m; snprintf(body, len, "state=idle\nnumber=\nincoming=0"); return 0; }
 int modemd_sms_send(struct modemd_at *at, const char *number, const char *text)
 { (void)at; snprintf(g_num, sizeof(g_num), "%s", number); snprintf(g_text, sizeof(g_text), "%s", text); return 0; }

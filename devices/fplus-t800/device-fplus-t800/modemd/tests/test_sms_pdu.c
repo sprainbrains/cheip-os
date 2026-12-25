@@ -4,13 +4,24 @@
 #include <stdlib.h>
 #include "../modemd.h"
 
+static char g_cmd[128], g_payload[512];
+static char g_eof;
+
 /* stubs for unresolved at functions in modemd_sms.c */
 int modemd_at_open(const char *d, int b) { (void)d; (void)b; return -1; }
 void modemd_at_close(struct modemd_at *a) { (void)a; }
 int modemd_at_cmd(struct modemd_at *a, const char *c, char *r, size_t l, int t)
-{ (void)a; (void)c; (void)r; (void)l; (void)t; return -1; }
+{ (void)a; (void)c; (void)r; (void)l; (void)t; return 0; }
 int modemd_at_cmd_prompt(struct modemd_at *a, const char *c, const char *p, size_t pl, char e, char *r, size_t l, int t)
-{ (void)a; (void)c; (void)p; (void)pl; (void)e; (void)r; (void)l; (void)t; return -1; }
+{
+	(void)a; (void)r; (void)l; (void)t;
+	snprintf(g_cmd, sizeof(g_cmd), "%s", c);
+	if (pl >= sizeof(g_payload)) pl = sizeof(g_payload) - 1;
+	memcpy(g_payload, p, pl);
+	g_payload[pl] = 0;
+	g_eof = e;
+	return 0;
+}
 int modemd_at_expect(struct modemd_at *a, const char *p, char *o, size_t l)
 { (void)a; (void)p; (void)o; (void)l; return -1; }
 
@@ -36,6 +47,21 @@ int main(void)
 	assert(modemd_sms_encode_submit("+79001234567", "Привет", pdu, sizeof(pdu)) == 0);
 	assert(!strncmp(pdu, "0001000B91", 10));
 	assert(strstr(pdu, "08") != NULL);
+	/* odd digit count: the unused high nibble of the last address byte is F */
+	assert(!strncmp(pdu, "0001000B919700214365F7", 22));
+
+	/* PDU mode command sends the complete PDU (SMSC prefix included) and
+	 * only the numeric CMGS length excludes the SMSC byte. */
+	assert(modemd_sms_encode_submit("+79214260189", "test", pdu, sizeof(pdu)) == 0);
+	assert(!strcmp(pdu, "0001000B919712240681F9000004F4F29C0E"));
+	{
+		struct modemd_at at = { .fd = 0 };
+
+		assert(modemd_sms_send(&at, "+79214260189", "test") == 0);
+		assert(!strcmp(g_cmd, "AT+CMGS=17"));
+		assert(!strcmp(g_payload, "0001000B919712240681F9000004F4F29C0E"));
+		assert(g_eof == 0x1a);
+	}
 
 	memset(&sms, 0, sizeof(sms));
 	assert(modemd_sms_decode_deliver(ucs2_deliver, &sms) == 0);

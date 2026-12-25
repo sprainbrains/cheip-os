@@ -574,11 +574,10 @@ static int parse_erat_mode(const char *resp, char *mode, size_t len)
 	return 0;
 }
 
-int modemd_network_set_mode(struct modemd *m, const char *mode)
+int modemd_network_apply_mode(struct modemd *m, const char *mode)
 {
 	const char *cmd;
 	char resp[512];
-	FILE *f;
 
 	if (!m || !m->at_ok || !mode)
 		return -1;
@@ -595,7 +594,31 @@ int modemd_network_set_mode(struct modemd *m, const char *mode)
 	if (modemd_at_cmd(&m->at, cmd, resp, sizeof(resp), 8000) < 0)
 		return -1;
 	snprintf(m->net_mode, sizeof(m->net_mode), "%s", mode);
+	return 0;
+}
+
+int modemd_network_set_mode(struct modemd *m, const char *mode)
+{
+	char resp[512];
+	FILE *f;
+
+	if (!m || !m->at_ok || !mode)
+		return -1;
+	if (modemd_network_apply_mode(m, mode) < 0)
+		return -1;
 	modemd_data_down(m);
+	/*
+	 * AT+ERAT only stores the preference; on this MD1 firmware the radio
+	 * keeps using the old RAT until the radio is restarted.  Cycle CFUN
+	 * here so switching 2G/3G/LTE/auto applies immediately, without a
+	 * tablet reboot.  Keep EDALLOW before CFUN=1 as required by stock MD1.
+	 */
+	if (modemd_at_cmd(&m->at, "AT+CFUN=0", resp, sizeof(resp), 15000) < 0)
+		return -1;
+	usleep(300000);
+	modemd_at_cmd(&m->at, "AT+EDALLOW=1", resp, sizeof(resp), 3000);
+	if (modemd_at_cmd(&m->at, "AT+CFUN=1", resp, sizeof(resp), 30000) < 0)
+		return -1;
 	mkdir("/var/lib/fplus-t800-modem", 0755);
 	f = fopen("/var/lib/fplus-t800-modem/netmode", "w");
 	if (f) {
@@ -608,6 +631,7 @@ int modemd_network_set_mode(struct modemd *m, const char *mode)
 int modemd_network_query(struct modemd *m, char *body, size_t len)
 {
 	char resp[1024], state[32], op[64], rat[32], imsi[32] = { };
+	char cs[32] = { };
 	char mode[16] = { };
 	int csq = -1;
 	int pos = 0;
@@ -620,10 +644,18 @@ int modemd_network_query(struct modemd *m, char *body, size_t len)
 	    !strstr(resp, "+CEREG"))
 		memset(resp, 0, sizeof(resp));
 	modemd_parse_reg(resp, state, sizeof(state));
-	if (strcmp(state, "unknown") == 0) {
-		if (modemd_at_cmd(&m->at, "AT+CGREG?", resp, sizeof(resp), 3000) == 0)
-			modemd_parse_reg(resp, state, sizeof(state));
+	if (strcmp(state, "registered") != 0 &&
+	    modemd_at_cmd(&m->at, "AT+CGREG?", resp, sizeof(resp), 3000) == 0) {
+		char ps[32] = { };
+
+		modemd_parse_reg(resp, ps, sizeof(ps));
+		if (!strcmp(ps, "registered") || !strcmp(state, "unknown"))
+			snprintf(state, sizeof(state), "%s", ps);
 	}
+	if (modemd_at_cmd(&m->at, "AT+CREG?", resp, sizeof(resp), 3000) == 0)
+		modemd_parse_reg(resp, cs, sizeof(cs));
+	if (!cs[0])
+		snprintf(cs, sizeof(cs), "unknown");
 	if (modemd_at_cmd(&m->at, "AT+COPS?", resp, sizeof(resp), 3000) == 0)
 		modemd_parse_cops(resp, op, sizeof(op), rat, sizeof(rat));
 	else { op[0] = 0; snprintf(rat, sizeof(rat), "unknown"); }
@@ -641,7 +673,7 @@ int modemd_network_query(struct modemd *m, char *body, size_t len)
 	snprintf(m->rat, sizeof(m->rat), "%s", rat);
 	m->signal = csq;
 	pos += snprintf(body + pos, pos < (int)len ? len - pos : 0,
-			"state=%s\noperator=%s\nsignal=%d\nrat=%s\nimsi=%s\nmode=%s\n",
-			state, op, csq, rat, imsi, mode);
+			"state=%s\noperator=%s\nsignal=%d\nrat=%s\ncs=%s\nimsi=%s\nmode=%s\n",
+			state, op, csq, rat, cs, imsi, mode);
 	return 0;
 }

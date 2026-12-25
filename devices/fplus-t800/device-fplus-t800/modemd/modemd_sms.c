@@ -195,9 +195,11 @@ static int encode_number(const char *number, int *intl, unsigned char *bcd,
 		if (d < 0 || d > 9)
 			return -1;
 		if (i & 1)
-			bcd[i / 2] |= (unsigned char)(d << 4);
+			bcd[i / 2] = (bcd[i / 2] & 0x0f) |
+				     (unsigned char)(d << 4);
 		else
-			bcd[i / 2] = (unsigned char)d;
+			bcd[i / 2] = (bcd[i / 2] & 0xf0) |
+				     (unsigned char)d;
 	}
 	return (int)((len + 1) / 2);
 }
@@ -416,12 +418,13 @@ int modemd_sms_send(struct modemd_at *at, const char *number, const char *text)
 	tpdu_len = (strlen(pdu) / 2) - 1;
 	snprintf(cmd, sizeof(cmd), "AT+CMGS=%zu", tpdu_len);
 	{
-		const char *p = pdu + 2; /* skip SMSC length octet 00 */
-		size_t plen = strlen(p);
+		/* The PDU-mode command still takes the complete PDU, including
+		 * the SMSC address bytes (00 = SMSC from SIM).  Only the numeric
+		 * <length> argument excludes the SMSC part. */
+		size_t plen = strlen(pdu);
 
-		rc = modemd_at_cmd_prompt(at, cmd, p, plen, 0x1a, resp,
+		rc = modemd_at_cmd_prompt(at, cmd, pdu, plen, 0x1a, resp,
 					  sizeof(resp), 30000);
-		(void)plen;
 	}
 	return rc < 0 ? -1 : 0;
 }

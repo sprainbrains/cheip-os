@@ -143,6 +143,7 @@ FIXED = ["January", "February", "March", "April", "May", "June", "July", "August
          "Not set", "Connected", "Disconnected", "Connecting…", "MMS APN", "LTE", "3G", "2G", "Auto", "Modem mode",
          "Share mobile data over USB", "Mobile data settings for this SIM", "Mobile data settings for %1",
          "Leave a field not set to use the operator default.", "Invalid value", "Network mode", "Access Point Names",
+         "Voice network", "Registered", "Searching…", "Denied by network", "Not registered", "Unknown",
          "APN", "Username", "Password", "MMS", "MMSC", "MMS proxy"]
 
 def entry(k):

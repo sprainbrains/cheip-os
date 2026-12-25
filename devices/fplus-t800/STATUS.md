@@ -21,7 +21,7 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (18 patches in
 | Suspend | deep `mem` / s2idle | Not enabled | Deep suspend needs the `t800-deep-suspend` module (in t800-linux); not wired into this image yet. |
 | Headphone jack | MT6358 ACCDET | Not enabled | Jack detection (`t800-accdet`) and automatic speaker/headphone route are not built into this image. |
 | Camera | IMX214/OV8858 + CSI-RX | Not working | CSI2 capture not functional on mainline. |
-| Modem / LTE | MT6771 modem (CCCI) | Works (mainline 7.3.6) | `t800_ccci`/`t800_ccmni` kernel modules + standalone `fplus-t800-modemd` (stock `ccci_fsd`/`ccci_mdinit` runtime). `md1:4`, SIM, network, SMS, mobile data over CCMNI/CLDMA, call signalling (ATD/ATA/CHUP + AT+CLCC polling; voice audio path still needs ADSP/CS-Voice). Cheip shell shows operator/2G-3G-LTE/bars and Network page with Network mode + APN/MMS APN settings; network mode via `AT+ERAT`; service auto-starts on boot. |
+| Modem / LTE | MT6771 modem (CCCI) | Partial (mainline 7.3.6) | `t800_ccci`/`t800_ccmni` kernel modules + standalone `fplus-t800-modemd` (stock `ccci_fsd`/`ccci_mdinit` runtime). `md1:4`, SIM, PS data over CCMNI/CLDMA on 2G, AT/CLCC call signalling, SMS PDU encoder/send path fixed (raw AT accepts full PDU; network send returns CMS 226 on the current SIM). CS/voice registration is denied/unstable (`+CREG` 0,3/0,2), USSD returns `+CUSD: 4`, LTE/3G attach does not complete (cell scan sees LTE, `AT+ERAT=3,0` stays searching), and voice audio is not implemented (needs MT6771 CS-Voice/ADSP path, see `docs/t800-voice-audio-plan.md`). MMS is not implemented yet (`docs/t800-mms-plan.md`). Cheip shell shows operator/2G-3G-LTE/bars, Network mode chooser and APN/MMS settings; mode changes apply immediately via `AT+ERAT` + CFUN cycle (no reboot). |
 | GPS | MT6631 GNSS + bionic `mnld` | Not working | Needs the Android bionic userspace from t800-linux/gps. |
 | Video decode | MTK VDEC | Not working | No mainline VDEC driver; software decode only. |
 | HDMI | IT66121 + DPI0 | Partial | Present in DTS; tested to 720p60 on t800-linux (12-bit DPI limits 1080p). |
@@ -83,5 +83,6 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (18 patches in
   0 does not mute the analog amp.
 - Without the optional firmware package, touch and wireless do not work
   (the kernel and image still boot).
-- Suspend, jack detection, camera, modem, GPS and hardware video decode
-  are open items.
+- Suspend, jack detection, camera, modem voice/LTE and hardware video decode
+  are open items (see `docs/t800-voice-audio-plan.md` and
+  `docs/t800-mms-plan.md` in `t800-linux`).

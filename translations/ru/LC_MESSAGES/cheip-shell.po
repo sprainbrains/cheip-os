@@ -5254,3 +5254,18 @@ msgstr "Ч"
 msgctxt "Sunday"
 msgid "S"
 msgstr "В"
+
+msgid "Voice network"
+msgstr "Голосовая сеть"
+
+msgid "Registered"
+msgstr "В сети"
+
+msgid "Denied by network"
+msgstr "Отклонено сетью"
+
+msgid "Not registered"
+msgstr "Не зарегистрировано"
+
+msgid "Unknown"
+msgstr "Неизвестно"
