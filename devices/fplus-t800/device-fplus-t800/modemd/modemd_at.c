@@ -616,6 +616,13 @@ int modemd_network_set_mode(struct modemd *m, const char *mode)
 		snprintf(m->net_mode, sizeof(m->net_mode), "%s", old);
 		return -1;
 	}
+	/* CFUN=0/1 restores the modem's default URC setup on MD1.  Put
+	 * incoming SMS back into SIM store/poll mode and re-enable clip/colp
+	 * immediately, otherwise the next incoming SMS is sent as a direct
+	 * +CMT URC and lost between AT commands. */
+	modemd_sms_arm(&m->at);
+	modemd_at_cmd(&m->at, "AT+CLIP=1", resp, sizeof(resp), 3000);
+	modemd_at_cmd(&m->at, "AT+COLP=1", resp, sizeof(resp), 3000);
 	mkdir("/var/lib/fplus-t800-modem", 0755);
 	f = fopen("/var/lib/fplus-t800-modem/netmode", "w");
 	if (f) {

@@ -488,6 +488,22 @@ int modemd_sms_parse_list_response(const char *resp, struct modemd_sms **out,
 	return 0;
 }
 
+/* Put the AT channel in the incoming-SMS mode used by modemd: PDU mode,
+ * SIM storage, store-and-notify (+CMTI) so the message survives until the
+ * next sms list poll instead of being delivered as a direct +CMT URC. */
+int modemd_sms_arm(struct modemd_at *at)
+{
+	char resp[512];
+
+	if (!at || at->fd < 0)
+		return -1;
+	modemd_at_cmd(at, "AT+CMGF=0", resp, sizeof(resp), 3000);
+	modemd_at_cmd(at, "AT+CPMS=\"SM\",\"SM\",\"SM\"", resp, sizeof(resp),
+		      3000);
+	modemd_at_cmd(at, "AT+CNMI=2,1,0,0,0", resp, sizeof(resp), 3000);
+	return 0;
+}
+
 int modemd_sms_list(struct modemd_at *at, struct modemd_sms **out, size_t *n)
 {
 	char resp[8192];
@@ -496,7 +512,7 @@ int modemd_sms_list(struct modemd_at *at, struct modemd_sms **out, size_t *n)
 	*n = 0;
 	if (!at)
 		return -1;
-	if (modemd_at_cmd(at, "AT+CMGF=0", resp, sizeof(resp), 3000) < 0)
+	if (modemd_sms_arm(at) < 0)
 		return -1;
 	if (modemd_at_cmd(at, "AT+CMGL=4", resp, sizeof(resp), 5000) < 0)
 		return -1;

@@ -4,6 +4,7 @@
 #include "../modemd.h"
 
 int modemd_data_down(struct modemd *m) { (void)m; return 0; }
+int modemd_sms_arm(struct modemd_at *at) { (void)at; return 0; }
 
 int main(void)
 {

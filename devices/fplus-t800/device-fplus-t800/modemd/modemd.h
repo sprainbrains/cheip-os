@@ -80,6 +80,7 @@ int modemd_network_registered(struct modemd *m);
 int modemd_network_apply_mode(struct modemd *m, const char *mode);
 
 int modemd_sms_send(struct modemd_at *at, const char *number, const char *text);
+int modemd_sms_arm(struct modemd_at *at);
 int modemd_sms_list(struct modemd_at *at, struct modemd_sms **out, size_t *n);
 int modemd_sms_delete(struct modemd_at *at, const char *id);
 void modemd_sms_free(struct modemd_sms *items, size_t n);

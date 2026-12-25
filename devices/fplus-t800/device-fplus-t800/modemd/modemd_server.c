@@ -183,12 +183,7 @@ void modemd_init(struct modemd *m)
 						      resp, sizeof(resp), 3000);
 				}
 			}
-			modemd_at_cmd(&m->at, "AT+CMGF=0", resp, sizeof(resp),
-				      3000);
-			/* Incoming SMS is stored on the SIM and polled by list;
-			 * direct +CMT URCs would be lost between AT commands. */
-			modemd_at_cmd(&m->at, "AT+CNMI=2,1,0,0,0", resp,
-				      sizeof(resp), 3000);
+			modemd_sms_arm(&m->at);
 			modemd_at_cmd(&m->at, "AT+CLIP=1", resp, sizeof(resp),
 				      3000);
 			modemd_at_cmd(&m->at, "AT+COLP=1", resp, sizeof(resp),
