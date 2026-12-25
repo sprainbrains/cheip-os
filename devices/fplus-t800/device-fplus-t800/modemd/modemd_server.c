@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-only
 #include <errno.h>
 #include <fcntl.h>
+#include <pthread.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -144,6 +145,13 @@ void modemd_init(struct modemd *m)
 
 			m->at.fd = fd;
 			m->at_ok = 1;
+			/* SIM/radio init sequence used by the stock RIL.
+			 * ESIMS=1 enables the SIM interface before CFUN=1 and
+			 * CMEE=1 keeps the error codes readable. */
+			modemd_at_cmd(&m->at, "AT+ESIMS=1", resp, sizeof(resp),
+				      3000);
+			modemd_at_cmd(&m->at, "AT+CMEE=1", resp, sizeof(resp),
+				      3000);
 			/* Data allow must be set before CFUN=1 on stock MD1. */
 			modemd_at_cmd(&m->at, "AT+EDALLOW=1", resp, sizeof(resp),
 				      3000);
@@ -163,6 +171,8 @@ void modemd_init(struct modemd *m)
 			/* Bring radio to full functionality for standalone use. */
 			modemd_at_cmd(&m->at, "AT+CFUN=1", resp, sizeof(resp),
 				      15000);
+			modemd_at_cmd(&m->at, "AT+CMGF=0", resp, sizeof(resp),
+				      3000);
 			/* Incoming SMS is stored on the SIM and polled by list;
 			 * direct +CMT URCs would be lost between AT commands. */
 			modemd_at_cmd(&m->at, "AT+CNMI=2,1,0,0,0", resp,
@@ -435,6 +445,42 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 	return modemd_format_response(0, "2 unknown command", NULL, out, out_len);
 }
 
+struct modemd_client_ctx {
+	struct modemd *m;
+	int fd;
+};
+
+static void *modemd_client_thread(void *arg)
+{
+	struct modemd_client_ctx *ctx = arg;
+	struct modemd *m = ctx->m;
+	int cfd = ctx->fd;
+	char req[MODEMD_LINE_MAX], out[MODEMD_LINE_MAX];
+	size_t off = 0;
+
+	free(ctx);
+	while (off + 1 < sizeof(req)) {
+		ssize_t n = read(cfd, req + off, sizeof(req) - 1 - off);
+
+		if (n <= 0)
+			break;
+		off += (size_t)n;
+		req[off] = 0;
+		if (strchr(req, '\n'))
+			break;
+	}
+	if (off) {
+		char *nl = strchr(req, '\n');
+
+		if (nl)
+			*nl = 0;
+		modemd_handle_line(m, req, out, sizeof(out));
+		send_all(cfd, out, strlen(out));
+	}
+	close(cfd);
+	return NULL;
+}
+
 int modemd_server_run(struct modemd *m, const char *sock_path)
 {
 	struct sockaddr_un addr;
@@ -474,36 +520,27 @@ int modemd_server_run(struct modemd *m, const char *sock_path)
 	m->listen_fd = s;
 	for (;;) {
 		int cfd = accept(s, NULL, NULL);
+		struct modemd_client_ctx *ctx;
+		pthread_t tid;
 
 		if (cfd < 0) {
 			if (errno == EINTR)
 				continue;
 			break;
 		}
-		{
-			char req[MODEMD_LINE_MAX], out[MODEMD_LINE_MAX];
-			size_t off = 0;
-
-			while (off + 1 < sizeof(req)) {
-				ssize_t n = read(cfd, req + off,
-						 sizeof(req) - 1 - off);
-
-				if (n <= 0)
-					break;
-				off += (size_t)n;
-				req[off] = 0;
-				if (strchr(req, '\n'))
-					break;
-			}
-			if (off) {
-				char *nl = strchr(req, '\n');
-
-				if (nl) *nl = 0;
-				modemd_handle_line(m, req, out, sizeof(out));
-				send_all(cfd, out, strlen(out));
-			}
+		ctx = malloc(sizeof(*ctx));
+		if (!ctx) {
+			close(cfd);
+			continue;
 		}
-		close(cfd);
+		ctx->m = m;
+		ctx->fd = cfd;
+		if (pthread_create(&tid, NULL, modemd_client_thread, ctx) != 0) {
+			close(cfd);
+			free(ctx);
+			continue;
+		}
+		pthread_detach(tid);
 	}
 	close(s);
 	m->listen_fd = -1;

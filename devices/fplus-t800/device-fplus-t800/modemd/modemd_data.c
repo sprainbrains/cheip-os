@@ -100,12 +100,17 @@ int modemd_data_up(struct modemd *m, const char *apn, const char *user,
 		return -1;
 	}
 	/*
-	 * The shell may bring mobile data up while the modem is still
-	 * registering after boot.  Wait for registration (up to 60 s)
-	 * before asking for the PDP context.
+	 * Auto mode may spend up to a minute on LTE/WCDMA before falling back
+	 * to GSM.  Wait for registration/PS attach here, but modemd serves
+	 * each client in its own thread and holds the AT lock only per
+	 * command, so UI status polling stays responsive during this wait.
 	 */
-	for (i = 0; i < 75 && !network_registered(m); i++)
+	for (i = 0; i < 60 && !network_registered(m); i++)
 		usleep(1000000);
+	if (!network_registered(m)) {
+		snprintf(m->data_state, sizeof(m->data_state), "down");
+		return -1;
+	}
 	/*
 	 * Stock MD1 data path: data allow must be enabled before bearer
 	 * activation; legacy CGDCONT + CGACT works without EAPNACT.

@@ -2,6 +2,7 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -11,6 +12,11 @@
 #include <sys/stat.h>
 
 #include "modemd.h"
+
+/* Only one AT transaction may own /dev/ttyC0 at a time.  Calls are short
+ * (seconds at most); data-up waits for registration outside this lock so
+ * status queries keep being served by other client threads. */
+static pthread_mutex_t at_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static long long now_ms(void)
 {
@@ -110,8 +116,8 @@ static int has_final(const char *s, int *is_err)
 	return 0;
 }
 
-int modemd_at_cmd(struct modemd_at *at, const char *cmd, char *resp,
-		  size_t len, int timeout_ms)
+static int modemd_at_cmd_unlocked(struct modemd_at *at, const char *cmd,
+				  char *resp, size_t len, int timeout_ms)
 {
 	char tx[512];
 	size_t clen, off = 0;
@@ -159,9 +165,23 @@ int modemd_at_cmd(struct modemd_at *at, const char *cmd, char *resp,
 	return -3; /* timeout */
 }
 
-int modemd_at_cmd_prompt(struct modemd_at *at, const char *cmd,
-			 const char *payload, size_t payload_len,
-			 char eof, char *resp, size_t len, int timeout_ms)
+int modemd_at_cmd(struct modemd_at *at, const char *cmd, char *resp,
+		  size_t len, int timeout_ms)
+{
+	int rc;
+
+	pthread_mutex_lock(&at_mutex);
+	rc = modemd_at_cmd_unlocked(at, cmd, resp, len, timeout_ms);
+	pthread_mutex_unlock(&at_mutex);
+	return rc;
+}
+
+static int modemd_at_cmd_prompt_unlocked(struct modemd_at *at,
+					 const char *cmd,
+					 const char *payload,
+					 size_t payload_len,
+					 char eof, char *resp, size_t len,
+					 int timeout_ms)
 {
 	char tx[512];
 	size_t clen, off = 0;
@@ -249,8 +269,21 @@ int modemd_at_cmd_prompt(struct modemd_at *at, const char *cmd,
 	return -3;
 }
 
-int modemd_at_expect(struct modemd_at *at, const char *prefix, char *out,
-		     size_t len)
+int modemd_at_cmd_prompt(struct modemd_at *at, const char *cmd,
+			 const char *payload, size_t payload_len,
+			 char eof, char *resp, size_t len, int timeout_ms)
+{
+	int rc;
+
+	pthread_mutex_lock(&at_mutex);
+	rc = modemd_at_cmd_prompt_unlocked(at, cmd, payload, payload_len,
+					   eof, resp, len, timeout_ms);
+	pthread_mutex_unlock(&at_mutex);
+	return rc;
+}
+
+static int modemd_at_expect_unlocked(struct modemd_at *at, const char *prefix,
+				     char *out, size_t len)
 {
 	long long end = now_ms() + 2000;
 	size_t off = 0;
@@ -278,6 +311,17 @@ int modemd_at_expect(struct modemd_at *at, const char *prefix, char *out,
 	return -1;
 }
 
+int modemd_at_expect(struct modemd_at *at, const char *prefix, char *out,
+		     size_t len)
+{
+	int rc;
+
+	pthread_mutex_lock(&at_mutex);
+	rc = modemd_at_expect_unlocked(at, prefix, out, len);
+	pthread_mutex_unlock(&at_mutex);
+	return rc;
+}
+
 /* -------- response parsers -------- */
 
 static const char *find_line(const char *resp, const char *prefix)
@@ -293,34 +337,6 @@ static const char *find_line(const char *resp, const char *prefix)
 			p++;
 	}
 	return NULL;
-}
-
-
-static void ensure_cfun_on(struct modemd *m)
-{
-	char resp[1536];
-	int cfun = -1;
-
-	if (!m || !m->at_ok || m->at.fd < 0)
-		return;
-	if (modemd_at_cmd(&m->at, "AT+CFUN?", resp, sizeof(resp), 5000) == 0) {
-		const char *p = find_line(resp, "+CFUN:");
-
-		if (p)
-			cfun = atoi(p + 6);
-	}
-	if (cfun != 1) {
-		int tries;
-
-		modemd_at_cmd(&m->at, "AT+EDALLOW=1", resp, sizeof(resp),
-			      3000);
-		for (tries = 0; tries < 2; tries++) {
-			if (modemd_at_cmd(&m->at, "AT+CFUN=1", resp,
-					  sizeof(resp), 30000) == 0)
-				break;
-			usleep(1000000);
-		}
-	}
 }
 
 
@@ -504,7 +520,6 @@ int modemd_sim_status(struct modemd *m, char *body, size_t len)
 	snprintf(body, len, "sim=%s", m->sim_state[0] ? m->sim_state : "unknown");
 	if (!m->at_ok || !m->at.fd)
 		return 0;
-	ensure_cfun_on(m);
 	if (modemd_at_cmd(&m->at, "AT+CPIN?", resp, sizeof(resp), 3000) < 0) {
 		/* still parse CME error codes from response */
 	}
@@ -540,37 +555,6 @@ int modemd_sim_unlock_puk(struct modemd *m, const char *puk, const char *pin,
 		return -1;
 	snprintf(m->sim_state, sizeof(m->sim_state), "ready");
 	snprintf(body, len, "sim=ready");
-	return 0;
-}
-
-static const char *eratl_mode_name(int c, int d)
-{
-	if (c == 6 || c == 14)
-		return "auto";
-	if (c == 3 || c == 5)
-		return "lte";
-	if (c == 1 || c == 2)
-		return "3g";
-	if (c == 0)
-		return "2g";
-	(void)d;
-	return "auto";
-}
-
-static int parse_erat_mode(const char *resp, char *mode, size_t len)
-{
-	const char *p = strstr(resp, "+ERAT:");
-	int a = -1, b = -1, c = -1, d = -1, e = -1;
-
-	if (!mode || !len)
-		return -1;
-	snprintf(mode, len, "auto");
-	if (!p)
-		return -1;
-	if (sscanf(p + 6, "%d,%d,%d,%d,%d", &a, &b, &c, &d, &e) < 3)
-		return -1;
-	(void)a; (void)b; (void)e;
-	snprintf(mode, len, "%s", eratl_mode_name(c, d));
 	return 0;
 }
 
@@ -632,13 +616,11 @@ int modemd_network_query(struct modemd *m, char *body, size_t len)
 {
 	char resp[1024], state[32], op[64], rat[32], imsi[32] = { };
 	char cs[32] = { };
-	char mode[16] = { };
 	int csq = -1;
 	int pos = 0;
 
 	if (!m->at_ok)
 		return -1;
-	ensure_cfun_on(m);
 	resp[0] = 0;
 	if (modemd_at_cmd(&m->at, "AT+CEREG?", resp, sizeof(resp), 3000) < 0 &&
 	    !strstr(resp, "+CEREG"))
@@ -663,17 +645,20 @@ int modemd_network_query(struct modemd *m, char *body, size_t len)
 		csq = modemd_parse_csq(resp);
 	if (modemd_at_cmd(&m->at, "AT+CIMI", resp, sizeof(resp), 3000) == 0)
 		parse_imsi(resp, imsi, sizeof(imsi));
-	if (modemd_at_cmd(&m->at, "AT+ERAT?", resp, sizeof(resp), 3000) == 0)
-		parse_erat_mode(resp, mode, sizeof(mode));
-	if (!mode[0])
-		snprintf(mode, sizeof(mode), "%s", m->net_mode[0] ? m->net_mode : "auto");
-	snprintf(m->net_mode, sizeof(m->net_mode), "%s", mode);
+	/*
+	 * +ERAT? reports the current firmware RAT pair; older MD1 builds
+	 * sometimes answer with a generic pair (5,4) that does not match the
+	 * configured preference.  The mode shown in the UI is the preference
+	 * we applied and persisted in m->net_mode, not that diagnostic value.
+	 */
+	if (!m->net_mode[0])
+		snprintf(m->net_mode, sizeof(m->net_mode), "auto");
 	snprintf(m->net_state, sizeof(m->net_state), "%s", state);
 	snprintf(m->operator_name, sizeof(m->operator_name), "%s", op);
 	snprintf(m->rat, sizeof(m->rat), "%s", rat);
 	m->signal = csq;
 	pos += snprintf(body + pos, pos < (int)len ? len - pos : 0,
 			"state=%s\noperator=%s\nsignal=%d\nrat=%s\ncs=%s\nimsi=%s\nmode=%s\n",
-			state, op, csq, rat, cs, imsi, mode);
+			state, op, csq, rat, cs, imsi, m->net_mode);
 	return 0;
 }
