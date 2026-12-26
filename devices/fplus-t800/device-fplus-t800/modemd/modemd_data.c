@@ -84,6 +84,239 @@ int modemd_network_registered(struct modemd *m)
 	}
 }
 
+static char *read_whole_file(const char *path, size_t *len_out)
+{
+	FILE *f = fopen(path, "rb");
+	char *buf;
+	long sz;
+
+	if (!f)
+		return NULL;
+	if (fseek(f, 0, SEEK_END) != 0 || (sz = ftell(f)) <= 0 ||
+	    sz > 8 * 1024 * 1024 || fseek(f, 0, SEEK_SET) != 0) {
+		fclose(f);
+		return NULL;
+	}
+	buf = malloc((size_t)sz + 1);
+	if (!buf) {
+		fclose(f);
+		return NULL;
+	}
+	if (fread(buf, 1, (size_t)sz, f) != (size_t)sz) {
+		free(buf);
+		fclose(f);
+		return NULL;
+	}
+	fclose(f);
+	buf[sz] = 0;
+	if (len_out)
+		*len_out = (size_t)sz;
+	return buf;
+}
+
+static int json_pref(const char *json, const char *key, char *out, size_t len)
+{
+	char pat[128];
+	const char *p, *q;
+	size_t n = 0;
+
+	if (!json || !out || !len)
+		return 0;
+	snprintf(pat, sizeof(pat), "\"%s\"", key);
+	p = strstr(json, pat);
+	if (!p)
+		return 0;
+	p += strlen(pat);
+	while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
+		p++;
+	if (*p != ':')
+		return 0;
+	p++;
+	while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
+		p++;
+	if (*p != '"')
+		return 0;
+	p++;
+	q = p;
+	while (*q && *q != '"' && *q != '\n' && n + 1 < len) {
+		if (*q == '\\' && q[1])
+			q++;
+		out[n++] = *q++;
+	}
+	out[n] = 0;
+	return n > 0;
+}
+
+static int attr_value(const char *block, const char *name, char *out, size_t len)
+{
+	char pat[64];
+	const char *p, *q;
+	size_t n = 0;
+
+	snprintf(pat, sizeof(pat), "%s=\"", name);
+	p = strstr(block, pat);
+	if (!p)
+		return 0;
+	p += strlen(pat);
+	q = strchr(p, '"');
+	if (!q)
+		return 0;
+	while (p < q && n + 1 < len)
+		out[n++] = *p++;
+	out[n] = 0;
+	return n > 0;
+}
+
+static int tag_value(const char *block, const char *name, char *out, size_t len)
+{
+	char open[64], close[64];
+	const char *p, *q;
+	size_t n = 0;
+
+	snprintf(open, sizeof(open), "<%s>", name);
+	snprintf(close, sizeof(close), "</%s>", name);
+	p = strstr(block, open);
+	if (!p)
+		return 0;
+	p += strlen(open);
+	q = strstr(p, close);
+	if (!q)
+		return 0;
+	while (p < q && n + 1 < len)
+		out[n++] = *p++;
+	out[n] = 0;
+	return n > 0;
+}
+
+static int provider_mms_defaults(const char *imsi, char *apn, size_t apn_len,
+				 char *user, size_t user_len, char *pass,
+				 size_t pass_len, char *mmsc, size_t mmsc_len,
+				 char *proxy, size_t proxy_len)
+{
+	char *xml, mcc[4], mnc[4];
+	char tagpat[96], mncpat[32];
+	size_t xml_len = 0, off = 0;
+	int found = 0;
+
+	if (!imsi || strlen(imsi) < 5)
+		return 0;
+	xml = read_whole_file("/usr/share/mobile-broadband-provider-info/serviceproviders.xml", &xml_len);
+	if (!xml)
+		return 0;
+	memcpy(mcc, imsi, 3);
+	mcc[3] = 0;
+	mnc[0] = imsi[3];
+	mnc[1] = imsi[4];
+	mnc[2] = 0;
+	snprintf(tagpat, sizeof(tagpat), "mcc=\"%s\"", mcc);
+	snprintf(mncpat, sizeof(mncpat), "mnc=\"%s\"", mnc);
+	while (off < xml_len && !found) {
+		const char *nt = strstr(xml + off, "<network-id");
+		const char *gt, *apn_block, *apn_end, *prov_end;
+		char tag[256];
+		size_t tl;
+
+		if (!nt)
+			break;
+		gt = strchr(nt, '>');
+		if (!gt)
+			break;
+		tl = (size_t)(gt - nt + 1);
+		if (tl >= sizeof(tag))
+			tl = sizeof(tag) - 1;
+		memcpy(tag, nt, tl);
+		tag[tl] = 0;
+		off = (size_t)(gt - xml + 1);
+		if (!strstr(tag, tagpat) || !strstr(tag, mncpat))
+			continue;
+		prov_end = strstr(gt, "</provider>");
+		if (!prov_end)
+			prov_end = xml + xml_len;
+		apn_block = strstr(gt, "<apn ");
+		while (apn_block && apn_block < prov_end) {
+			char apn_attr[96] = { }, block[1024];
+			const char *aend = strstr(apn_block, "</apn>");
+			size_t bl;
+
+			if (!aend || aend > prov_end)
+				break;
+			bl = (size_t)(aend + 6 - apn_block);
+			if (bl >= sizeof(block))
+				bl = sizeof(block) - 1;
+			memcpy(block, apn_block, bl);
+			block[bl] = 0;
+			attr_value(apn_block, "value", apn_attr, sizeof(apn_attr));
+			if (apn_attr[0] && strstr(block, "usage type=\"mms\"")) {
+				snprintf(apn, apn_len, "%s", apn_attr);
+				tag_value(block, "mmsc", mmsc, mmsc_len);
+				tag_value(block, "mmsproxy", proxy, proxy_len);
+				tag_value(block, "username", user, user_len);
+				tag_value(block, "password", pass, pass_len);
+				if (!strcmp(mcc, "250") && !strcmp(mnc, "99") &&
+				    !strcmp(mmsc, "http://mms"))
+					snprintf(mmsc, mmsc_len, "http://mms.beeline.ru");
+				found = 1;
+				break;
+			}
+			apn_block = strstr(aend + 6, "<apn ");
+		}
+	}
+	free(xml);
+	return found;
+}
+
+int modemd_mms_get_config(struct modemd *m, char *apn, size_t apn_len,
+			  char *user, size_t user_len, char *pass, size_t pass_len,
+			  char *mmsc, size_t mmsc_len, char *proxy,
+			  size_t proxy_len)
+{
+	char resp[512], imsi[32] = { };
+	char *json;
+
+	if (!m || !apn || !apn_len)
+		return -1;
+	apn[0] = 0;
+	if (user && user_len) user[0] = 0;
+	if (pass && pass_len) pass[0] = 0;
+	if (mmsc && mmsc_len) mmsc[0] = 0;
+	if (proxy && proxy_len) proxy[0] = 0;
+	if (m->at_ok && modemd_at_cmd(&m->at, "AT+CIMI", resp, sizeof(resp), 3000) == 0) {
+		for (const char *p = resp; *p && !imsi[0]; p++) {
+			if (*p >= '0' && *p <= '9') {
+				size_t n = 0;
+
+				while (p[n] >= '0' && p[n] <= '9' && n + 1 < sizeof(imsi))
+					n++;
+				if (n >= 5 && (p[n] == '\r' || p[n] == '\n' || !p[n])) {
+					memcpy(imsi, p, n);
+					imsi[n] = 0;
+				}
+			}
+		}
+	}
+	if (imsi[0] && user && pass && mmsc && proxy)
+		provider_mms_defaults(imsi, apn, apn_len, user, user_len,
+				      pass, pass_len, mmsc, mmsc_len,
+				      proxy, proxy_len);
+	json = read_whole_file("/home/cheip/.local/share/cheip/data.json", NULL);
+	if (json) {
+		char tmp[256];
+
+		if (json_pref(json, "apn_mms", tmp, sizeof(tmp)))
+			snprintf(apn, apn_len, "%s", tmp);
+		if (user && json_pref(json, "mms_user", tmp, sizeof(tmp)))
+			snprintf(user, user_len, "%s", tmp);
+		if (pass && json_pref(json, "mms_pass", tmp, sizeof(tmp)))
+			snprintf(pass, pass_len, "%s", tmp);
+		if (mmsc && json_pref(json, "mmsc", tmp, sizeof(tmp)))
+			snprintf(mmsc, mmsc_len, "%s", tmp);
+		if (proxy && json_pref(json, "mms_proxy", tmp, sizeof(tmp)))
+			snprintf(proxy, proxy_len, "%s", tmp);
+		free(json);
+	}
+	return apn[0] ? 0 : -1;
+}
+
 int modemd_data_up(struct modemd *m, const char *apn, const char *user,
 		   const char *pass)
 {

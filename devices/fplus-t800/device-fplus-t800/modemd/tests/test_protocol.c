@@ -35,6 +35,18 @@ int modemd_mms_send_to_mmsc(const char *to, const char *text,
 int modemd_mms_data_up(struct modemd *m, const char *apn, const char *u, const char *p,
                        const char *proxy, char *ip, size_t ipl)
 { (void)m; (void)apn; (void)u; (void)p; (void)proxy; if (ip && ipl) snprintf(ip, ipl, "10.0.0.2"); return 0; }
+int modemd_mms_get_config(struct modemd *m, char *apn, size_t al, char *u, size_t ul,
+                          char *p, size_t pl, char *mmsc, size_t ml, char *proxy, size_t xl)
+{ (void)m; (void)u; (void)ul; (void)p; (void)pl; (void)mmsc; (void)ml; (void)proxy; (void)xl;
+  if (apn && al) apn[0] = 0; return -1; }
+int modemd_mms_retrieve(const char *url, const char *proxy, unsigned char *out, size_t *len)
+{ (void)url; (void)proxy; (void)out; (void)len; return -1; }
+int modemd_mms_decode_retrieve_pdu(const unsigned char *pdu, size_t pdu_len,
+                                   char *text_out, size_t text_len,
+                                   unsigned char *att_out, size_t *att_len,
+                                   char *att_mime, size_t mime_len)
+{ (void)pdu; (void)pdu_len; (void)att_out; (void)att_mime; (void)mime_len;
+  if (text_out && text_len) text_out[0] = 0; if (att_len) *att_len = 0; return 0; }
 int modemd_call_status(struct modemd *m, char *body, size_t len) { (void)m; snprintf(body, len, "state=idle\nnumber=\nincoming=0"); return 0; }
 int modemd_sms_send(struct modemd_at *at, const char *number, const char *text)
 { (void)at; snprintf(g_num, sizeof(g_num), "%s", number); snprintf(g_text, sizeof(g_text), "%s", text); return 0; }

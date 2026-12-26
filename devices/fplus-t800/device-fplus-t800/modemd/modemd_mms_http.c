@@ -40,6 +40,33 @@ static void mms_log(const char *fmt, ...)
     fclose(f);
 }
 
+static void learn_from_header(const char *resp)
+{
+    const char *p = strstr(resp, "x-nokia-mmsc-from:");
+    char num[64];
+    size_t n = 0;
+
+    if (!p)
+        return;
+    p += strlen("x-nokia-mmsc-from:");
+    while (*p == ' ' || *p == '\t')
+        p++;
+    while (*p && *p != '\r' && *p != '\n' && *p != '/' && n + 1 < sizeof(num))
+        num[n++] = *p++;
+    num[n] = 0;
+    if (num[0] != '+' || n < 7)
+        return;
+    for (size_t i = 1; i < n; i++)
+        if (num[i] < '0' || num[i] > '9')
+            return;
+    FILE *f = fopen("/var/lib/fplus-t800-modem/msisdn", "w");
+
+    if (f) {
+        fprintf(f, "%s\n", num);
+        fclose(f);
+    }
+}
+
 /* ---------- socket helpers ---------- */
 
 static int tcp_connect_addr(const struct sockaddr *sa, socklen_t salen,
@@ -191,45 +218,103 @@ static int http_post(int fd, const char *host, const char *path,
 
     int ok = (strstr(resp, "200 ") || strstr(resp, "HTTP/1.1 200") ||
               strstr(resp, "201 ") || strstr(resp, "HTTP/1.1 201"));
+    if (ok)
+        learn_from_header(resp);
     mms_log("modemd: mms POST response (%s): %.600s\n",
             ok ? "accepted" : "rejected", resp);
     return ok ? 0 : -1;
 }
 
-/* ---------- HTTP GET ---------- */
+/* ---------- HTTP GET (binary safe) ---------- */
+
+static int read_full(int fd, unsigned char *buf, size_t len, int timeout_ms)
+{
+    size_t got = 0;
+
+    while (got < len) {
+        struct pollfd pfd = { .fd = fd, .events = POLLIN };
+        int pr = poll(&pfd, 1, timeout_ms);
+
+        if (pr <= 0)
+            return -1;
+        ssize_t n = read(fd, buf + got, len - got);
+
+        if (n <= 0)
+            return -1;
+        got += (size_t)n;
+    }
+    return 0;
+}
 
 static int http_get(int fd, const char *host, const char *path,
                     unsigned char *out, size_t *out_len)
 {
-    char req[8192];
-    int n;
-
-    n = snprintf(req, sizeof(req),
+    char req[1024];
+    int n = snprintf(req, sizeof(req),
         "GET %s HTTP/1.1\r\n"
         "Host: %s\r\n"
         "Connection: close\r\n"
         "\r\n",
         path ? path : "/", host);
 
-    if (write(fd, req, (size_t)n) < 0)
+    if (n <= 0 || n >= (int)sizeof(req) || write(fd, req, (size_t)n) < 0)
         return -1;
 
-    char resp[131072];
-    if (http_read_response(fd, resp, sizeof(resp), 30000) < 0)
+    char hdr[4096];
+    size_t hlen = 0;
+
+    while (hlen + 1 < sizeof(hdr)) {
+        struct pollfd pfd = { .fd = fd, .events = POLLIN };
+        int pr = poll(&pfd, 1, 30000);
+
+        if (pr <= 0)
+            return -1;
+        ssize_t r = read(fd, hdr + hlen, 1);
+
+        if (r <= 0)
+            return -1;
+        hlen++;
+        hdr[hlen] = 0;
+        if (hlen >= 4 && !memcmp(hdr + hlen - 4, "\r\n\r\n", 4))
+            break;
+    }
+    if (!strstr(hdr, "200 ") && !strstr(hdr, "HTTP/1.1 200") &&
+        !strstr(hdr, "201 ") && !strstr(hdr, "HTTP/1.1 201"))
         return -1;
 
-    char *hdr_end = strstr(resp, "\r\n\r\n");
-    if (!hdr_end)
-        return -1;
+    long clen = -1;
+    const char *cl = strstr(hdr, "Content-Length:");
+    if (!cl)
+        cl = strstr(hdr, "content-length:");
+    if (cl)
+        clen = strtol(cl + 15, NULL, 10);
 
-    if (!strstr(resp, "200 ") && !strstr(resp, "HTTP/1.1 200"))
-        return -1;
+    if (clen >= 0) {
+        if ((size_t)clen > *out_len)
+            return -1;
+        if (read_full(fd, out, (size_t)clen, 30000) < 0)
+            return -1;
+        *out_len = (size_t)clen;
+        return 0;
+    }
 
-    size_t body_start = (size_t)(hdr_end - resp) + 4;
-    size_t body_len = strlen(resp + body_start);
-    if (body_len >= *out_len) body_len = *out_len - 1;
-    memcpy(out, resp + body_start, body_len);
-    *out_len = body_len;
+    /* No Content-Length: read until close */
+    size_t got = 0;
+    while (got < *out_len) {
+        struct pollfd pfd = { .fd = fd, .events = POLLIN };
+        int pr = poll(&pfd, 1, 15000);
+
+        if (pr <= 0)
+            break;
+        ssize_t r = read(fd, out + got, *out_len - got);
+
+        if (r <= 0)
+            break;
+        got += (size_t)r;
+    }
+    if (!got)
+        return -1;
+    *out_len = got;
     return 0;
 }
 

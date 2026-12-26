@@ -222,6 +222,37 @@ static void build_status(struct modemd *m, char *body, size_t len)
 		 m->net_mode[0] ? m->net_mode : "auto");
 }
 
+static void save_mms_attachment(const char *id, const char *mime,
+				const unsigned char *data, size_t len)
+{
+	const char *dir = "/home/cheip/.local/share/cheip/mms";
+	char path[256], ext[16] = "bin";
+	FILE *f;
+
+	if (!len)
+		return;
+	if (mime && strstr(mime, "jpeg"))
+		snprintf(ext, sizeof(ext), "jpg");
+	else if (mime && strstr(mime, "png"))
+		snprintf(ext, sizeof(ext), "png");
+	else if (mime && strstr(mime, "gif"))
+		snprintf(ext, sizeof(ext), "gif");
+	mkdir(dir, 0755);
+	snprintf(path, sizeof(path), "%s/%s_%ld.%s", dir, id, (long)time(NULL), ext);
+	f = fopen(path, "wb");
+	if (!f)
+		return;
+	fwrite(data, 1, len, f);
+	fclose(f);
+	chmod(path, 0644);
+	{
+		struct passwd *pw = getpwnam("cheip");
+
+		if (pw)
+			chown(path, pw->pw_uid, pw->pw_gid);
+	}
+}
+
 int modemd_handle_line(struct modemd *m, const char *line, char *out,
 		       size_t out_len)
 {
@@ -317,14 +348,76 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 			struct modemd_sms *items = NULL;
 			size_t n = 0, i;
 			int pos = 0;
+			char mms_apn[64], mms_user[64], mms_pass[64];
+			char mms_mmsc[128], mms_proxy[64], mms_ip[64];
+			int mms_cfg = 0, mms_pdp = 0;
+			unsigned char *mmsbuf = NULL;
 
 			if (modemd_sms_list(&m->at, &items, &n) < 0)
 				return modemd_format_response(0, "3 sms_list_failed",
 							      NULL, out, out_len);
 			for (i = 0; i < n; i++) {
-				char text[256];
+				char text[1024];
 				size_t k = 0;
 
+				if (items[i].is_mms) {
+					int ok = 0;
+
+					if (!mms_cfg) {
+						mms_cfg = 1;
+						if (modemd_mms_get_config(m, mms_apn,
+							sizeof(mms_apn), mms_user,
+							sizeof(mms_user), mms_pass,
+							sizeof(mms_pass), mms_mmsc,
+							sizeof(mms_mmsc), mms_proxy,
+							sizeof(mms_proxy)) < 0)
+							mms_apn[0] = 0;
+					}
+					if (!mms_pdp && mms_apn[0]) {
+						if (modemd_mms_data_up(m, mms_apn,
+							mms_user, mms_pass, mms_proxy,
+							mms_ip, sizeof(mms_ip)) == 0)
+							mms_pdp = 1;
+					}
+					if (mms_pdp && items[i].mms_url[0]) {
+						if (!mmsbuf)
+							mmsbuf = malloc(512 * 1024);
+						if (mmsbuf) {
+							size_t len = 512 * 1024;
+							if (modemd_mms_retrieve(items[i].mms_url, mms_proxy,
+										mmsbuf, &len) == 0) {
+								unsigned char *att = malloc(512 * 1024);
+								char mtext[1024] = { }, mime[128] = { };
+								size_t attlen = att ? 512 * 1024 : 0;
+								if (att && modemd_mms_decode_retrieve_pdu(mmsbuf, len,
+									mtext, sizeof(mtext), att, &attlen,
+									mime, sizeof(mime)) == 0) {
+									free(items[i].text);
+									items[i].text = strdup(mtext);
+									ok = 1;
+									if (attlen > 0)
+										save_mms_attachment(items[i].id, mime, att, attlen);
+									if (items[i].text && !items[i].text[0]) {
+										free(items[i].text);
+										if (items[i].mms_subject[0])
+											items[i].text = strdup(items[i].mms_subject);
+										else
+											items[i].text = strdup("[MMS]");
+									}
+								}
+								free(att);
+							}
+						}
+					}
+					if (!ok) {
+						free(items[i].text);
+						items[i].text = strdup("[MMS] load failed");
+					}
+					if (items[i].mms_from[0])
+						snprintf(items[i].number, sizeof(items[i].number), "%s", items[i].mms_from);
+					else if (!items[i].number[0] || items[i].number[0] != '+')
+						snprintf(items[i].number, sizeof(items[i].number), "MMS");
+				}
 				if (items[i].text) {
 					for (k = 0; items[i].text[k] &&
 					     k + 1 < sizeof(text); k++)
@@ -341,6 +434,7 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 				if (pos >= (int)sizeof(body))
 					pos = (int)sizeof(body) - 1;
 			}
+			free(mmsbuf);
 			modemd_sms_free(items, n);
 			return modemd_format_response(1, NULL, body, out, out_len);
 		}
@@ -432,13 +526,32 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 				return modemd_format_response(0, "4 mms_pdp_failed",
 							      NULL, out, out_len);
 			}
-			if (modemd_mms_send_to_mmsc(to, text, att_buf, att_len,
-						     mmsc,
-						     !strcmp(proxy, "-") ? NULL : proxy,
-						     NULL) < 0) {
-				free(att_buf);
-				return modemd_format_response(0, "3 mms_send_failed",
-							      NULL, out, out_len);
+			{
+				int had_from = access("/var/lib/fplus-t800-modem/msisdn", R_OK) == 0;
+
+				if (modemd_mms_send_to_mmsc(to, text, att_buf, att_len,
+							     mmsc,
+							     !strcmp(proxy, "-") ? NULL : proxy,
+							     NULL) < 0) {
+					free(att_buf);
+					return modemd_format_response(0, "3 mms_send_failed",
+								      NULL, out, out_len);
+				}
+				/* The MMSC tells us the subscriber's own MSISDN in its
+				 * response headers.  The first send had to use the
+				 * insert-address-token; resend once with the explicit
+				 * From so cross-operator delivery works. */
+				if (!had_from &&
+				    access("/var/lib/fplus-t800-modem/msisdn", R_OK) == 0) {
+					if (modemd_mms_send_to_mmsc(to, text, att_buf, att_len,
+								     mmsc,
+								     !strcmp(proxy, "-") ? NULL : proxy,
+								     NULL) < 0) {
+						free(att_buf);
+						return modemd_format_response(0, "3 mms_send_failed",
+									      NULL, out, out_len);
+					}
+				}
 			}
 			free(att_buf);
 			return modemd_format_response(1, NULL, NULL, out, out_len);

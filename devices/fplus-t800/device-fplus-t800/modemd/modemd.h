@@ -27,6 +27,10 @@ struct modemd_sms {
 	char number[42];
 	char ts[32];
 	char *text;
+	int is_mms;
+	char mms_url[512];
+	char mms_from[64];
+	char mms_subject[256];
 };
 
 struct modemd {
@@ -91,7 +95,8 @@ int modemd_mms_encode_submit(const char *to, const char *text,
                              char *out_pdu, size_t out_len);
 int modemd_mms_decode_notification(const char *pdu_hex,
                                    char *location_url, size_t url_len,
-                                   char *subject, size_t subj_len);
+                                   char *subject, size_t subj_len,
+                                   char *from, size_t from_len);
 int mms_hexval_public(int c); /* shared hex decoder */
 int modemd_mms_decode_retrieve_pdu(const unsigned char *pdu, size_t pdu_len,
                                    char *text_out, size_t text_len,
@@ -127,6 +132,10 @@ int modemd_data_up(struct modemd *m, const char *apn, const char *user, const ch
 int modemd_mms_data_up(struct modemd *m, const char *apn, const char *user,
 		       const char *pass, const char *proxy, char *ip,
 		       size_t ip_len);
+int modemd_mms_get_config(struct modemd *m, char *apn, size_t apn_len,
+			  char *user, size_t user_len, char *pass, size_t pass_len,
+			  char *mmsc, size_t mmsc_len, char *proxy,
+			  size_t proxy_len);
 int modemd_data_down(struct modemd *m);
 int modemd_data_status(struct modemd *m, char *out, size_t out_len);
 int modemd_data_plan(const char *apn, char *out, size_t out_len);

@@ -226,6 +226,29 @@ static void length_value(unsigned char *out, size_t *off, size_t len)
 }
 
 /* ---------- encode ---------- */
+static int read_msisdn(char *out, size_t len)
+{
+    FILE *f = fopen("/var/lib/fplus-t800-modem/msisdn", "r");
+
+    if (!f)
+        return 0;
+    if (!fgets(out, (int)len, f)) {
+        fclose(f);
+        return 0;
+    }
+    fclose(f);
+    size_t n = strlen(out);
+    while (n && (out[n - 1] == '\n' || out[n - 1] == '\r' || out[n - 1] == ' '))
+        out[--n] = 0;
+    if (out[0] != '+' || n < 7)
+        return 0;
+    for (size_t i = 1; i < n; i++)
+        if (out[i] < '0' || out[i] > '9')
+            return 0;
+    return 1;
+}
+
+
 
 struct pdu_b {
     unsigned char *d;
@@ -371,10 +394,24 @@ int modemd_mms_encode_submit(const char *to, const char *text,
     pb_byte(&b, HDR_DATE);
     pb_long(&b, now);
 
-    /* From: Value-length(1) Insert-address-token(0x81) */
+    /* From: use the learned own MSISDN when available (Beeline's MMSC
+     * rejects cross-operator delivery with insert-address-token), else
+     * fall back to the standard insert-address-token. */
     pb_byte(&b, HDR_FROM);
-    pb_lenval(&b, 1);
-    pb_byte(&b, FROM_INSERT_ADDRESS_TOKEN);
+    {
+        char msisdn[64];
+
+        if (read_msisdn(msisdn, sizeof(msisdn))) {
+            char frombuf[96];
+            snprintf(frombuf, sizeof(frombuf), "%s/TYPE=PLMN", msisdn);
+            pb_lenval(&b, 1 + strlen(frombuf) + 1);
+            pb_byte(&b, FROM_ADDRESS_PRESENT_TOKEN);
+            pb_text(&b, frombuf);
+        } else {
+            pb_lenval(&b, 1);
+            pb_byte(&b, FROM_INSERT_ADDRESS_TOKEN);
+        }
+    }
 
     /* To: Encoded-String-Value with phone address type */
     if (strchr(to, '/'))
@@ -527,308 +564,417 @@ int modemd_mms_encode_submit(const char *to, const char *text,
 
 /* ---------- decode ---------- */
 
+static size_t pdu_uintvar(const unsigned char *b, size_t n, size_t *off)
+{
+    size_t v = 0;
+
+    while (*off < n) {
+        unsigned char c = b[(*off)++];
+
+        v = (v << 7) | (c & 0x7f);
+        if (!(c & 0x80))
+            break;
+    }
+    return v;
+}
+
+static int pdu_value_length(const unsigned char *b, size_t n, size_t *off,
+                            size_t *len)
+{
+    if (*off >= n)
+        return -1;
+    unsigned char first = b[*off];
+
+    if (first <= 30) {
+        (*off)++;
+        *len = first;
+        return 0;
+    }
+    if (first == 31) {
+        (*off)++;
+        *len = pdu_uintvar(b, n, off);
+        return 0;
+    }
+    return -1;
+}
+
+/* WSP Text-string (and Quoted-string): optional quote, NUL terminated. */
+static int pdu_text_string(const unsigned char *b, size_t n, size_t *off,
+                           char *out, size_t out_len)
+{
+    if (*off >= n)
+        return -1;
+    if (b[*off] == 0x7f || b[*off] == 0x22)
+        (*off)++;
+    size_t start = *off;
+
+    while (*off < n && b[*off] != 0)
+        (*off)++;
+    size_t len = *off - start;
+
+    if (out && out_len) {
+        if (len >= out_len)
+            len = out_len - 1;
+        memcpy(out, b + start, len);
+        out[len] = 0;
+    }
+    if (*off < n && b[*off] == 0)
+        (*off)++;
+    return 0;
+}
+
+static int pdu_encoded_string(const unsigned char *b, size_t n, size_t *off,
+                              char *out, size_t out_len)
+{
+    if (*off >= n)
+        return -1;
+    if (out && out_len)
+        out[0] = 0;
+    if (b[*off] == 0) {
+        (*off)++;
+        return 0;
+    }
+    if (b[*off] < 32) {
+        size_t vlen, vend;
+
+        if (pdu_value_length(b, n, off, &vlen) < 0)
+            return -1;
+        vend = *off + vlen;
+        if (vend > n)
+            vend = n;
+        if (*off < vend && b[*off] > 127)
+            (*off)++; /* charset short-integer */
+        pdu_text_string(b, vend, off, out, out_len);
+        *off = vend;
+    } else {
+        pdu_text_string(b, n, off, out, out_len);
+    }
+    if (out) {
+        char *slash = strchr(out, '/');
+
+        if (slash)
+            *slash = 0;
+    }
+    return 0;
+}
+
+static const char *pdu_ct_name(int id)
+{
+    switch (id) {
+    case 0x03: return "text/plain";
+    case 0x1D: return "image/gif";
+    case 0x1E: return "image/jpeg";
+    case 0x20: return "image/png";
+    case 0x33: return "application/vnd.wap.multipart.related";
+    case 0x23: return "application/vnd.wap.multipart.mixed";
+    case 0x26: return "application/vnd.wap.multipart.alternative";
+    case 0x3E: return "application/vnd.wap.mms-message";
+    default: return NULL;
+    }
+}
+
+/* Parse Content-type-value at *off; returns MIME string in mime if non-NULL. */
+static int pdu_parse_content_type(const unsigned char *b, size_t n,
+                                  size_t *off, char *mime, size_t mime_len)
+{
+    size_t end = n;
+
+    if (*off >= n)
+        return -1;
+    if (b[*off] < 32) {
+        size_t len;
+
+        if (pdu_value_length(b, n, off, &len) < 0)
+            return -1;
+        end = *off + len;
+        if (end > n)
+            end = n;
+    }
+    if (*off >= end)
+        return -1;
+    if (b[*off] > 127) {
+        int id = b[(*off)++] & 0x7f;
+        const char *s = pdu_ct_name(id);
+
+        if (mime && mime_len)
+            snprintf(mime, mime_len, "%s", s ? s : "application/octet-stream");
+    } else {
+        pdu_text_string(b, end, off, mime, mime_len);
+    }
+    while (*off < end) {
+        unsigned char p = b[(*off)++];
+
+        if (p == 0)
+            continue;
+        if (p == 0x81 || p == 0x82 || p == 0x88 || p == 0x8E ||
+            p == 0x90 || p == 0x96) {
+            if (*off < end) {
+                if (b[*off] > 127) {
+                    (*off)++;
+                } else {
+                    size_t tmp;
+
+                    pdu_value_length(b, end, off, &tmp);
+                }
+            }
+        } else {
+            pdu_text_string(b, end, off, NULL, 0);
+        }
+    }
+    *off = end;
+    return 0;
+}
+
 int modemd_mms_decode_notification(const char *pdu_hex,
                                    char *location_url, size_t url_len,
-                                   char *subject, size_t subj_len)
+                                   char *subject, size_t subj_len,
+                                   char *from, size_t from_len)
 {
-    unsigned char buf[2048];
+    unsigned char buf[4096];
     size_t blen = 0, off = 0;
-    int got_location = 0, got_subject = 0;
-    int got_type = 0;
+    int got_type = 0, got_location = 0;
 
     if (!pdu_hex || !location_url || !url_len)
         return -1;
     location_url[0] = 0;
     if (subject && subj_len)
         subject[0] = 0;
-
-    /* Decode hex to binary */
+    if (from && from_len)
+        from[0] = 0;
     while (pdu_hex[0] && pdu_hex[1] && blen < sizeof(buf)) {
-        int a = (unsigned char)pdu_hex[0];
-        int b = (unsigned char)pdu_hex[1];
-        
-        buf[blen++] = (unsigned char)((mms_hexval_public(a) << 4) | mms_hexval_public(b));
+        buf[blen++] = (unsigned char)((mms_hexval_public((unsigned char)pdu_hex[0]) << 4) |
+                                      mms_hexval_public((unsigned char)pdu_hex[1]));
         pdu_hex += 2;
     }
-    if (blen < 4)
-        return -1;
-
-    /* Parse headers: each header is <id-byte> <value...> */
     while (off < blen) {
         unsigned char id = buf[off++];
-        size_t remaining = blen - off;
-        
-        if (id == HDR_MESSAGE_TYPE) {
-            unsigned char mt = buf[off++];
-            if (mt != MMS_MT_NOTIFICATION_IND)
+
+        switch (id) {
+        case HDR_MESSAGE_TYPE:
+            if (off >= blen || buf[off++] != MMS_MT_NOTIFICATION_IND)
                 return -1;
             got_type = 1;
-        } else if (id == HDR_CONTENT_LOCATION) {
-            /* TextString: length byte + chars */
-            if (remaining < 1) return -1;
-            size_t slen = buf[off++];
-            if (slen > remaining - 1) return -1;
-            if (slen >= url_len) slen = url_len - 1;
-            memcpy(location_url, buf + off, slen);
-            location_url[slen] = 0;
-            off += slen;
-            got_location = 1;
-        } else if (id == HDR_SUBJECT) {
-            /* EncodedStringValue: length + 1 byte charset + text */
-            if (remaining < 1) return -1;
-            size_t slen = buf[off++];
-            if (slen > remaining) return -1;
-            /* Skip charset byte */
-            if (slen < 1) return -1;
-            size_t txt_len = slen - 1;
-            if (txt_len >= subj_len) txt_len = subj_len - 1;
-            memcpy(subject, buf + off + 1, txt_len);
-            subject[txt_len] = 0;
-            off += slen;
-            got_subject = 1;
-        } else if (id == HDR_TRANSACTION_ID ||
-                   id == HDR_MESSAGE_ID ||
-                   id == HDR_RESPONSE_TEXT ||
-                   id == HDR_RETRIEVE_TEXT ||
-                   id == HDR_STATUS_TEXT ||
-                   id == HDR_STORE_STATUS_TEXT) {
-            /* TextString */
-            if (remaining < 1) return -1;
-            size_t slen = buf[off++];
-            if (slen > remaining - 1) return -1;
-            off += slen;
-        } else if (id == HDR_FROM) {
-            /* EncodedStringValue or insert-address-token */
-            if (remaining < 1) return -1;
-            if (buf[off] == FROM_INSERT_ADDRESS_TOKEN)
-                off++;
-            else {
-                size_t slen = buf[off++];
-                if (slen > remaining - 1) return -1;
-                off += slen; /* skip the from string */
-            }
-        } else if (id == HDR_MESSAGE_SIZE || id == HDR_EXPIRY ||
-                   id == HDR_DELIVERY_TIME || id == HDR_REPLY_CHARGING_SIZE ||
-                   id == HDR_TOTALS || id == HDR_MBOX_TOTALS ||
-                   id == HDR_QUOTAS || id == HDR_MBOX_QUOTAS ||
-                   id == HDR_MESSAGE_COUNT || id == HDR_START ||
-                   id == HDR_LIMIT || id == HDR_REPLY_CHARGING_DEADLINE ||
-                   id == HDR_REPLY_CHARGING_ID) {
-            /* Long-integer or encoded-string-value; skip length-prefixed */
-            if (remaining < 1) return -1;
-            if (id == HDR_START || id == HDR_REPLY_CHARGING_ID ||
-                id == HDR_REPLY_CHARGING_DEADLINE) {
-                /* These are EncodedStringValues: length byte first */
-                size_t slen = buf[off++];
-                if (slen > remaining - 1) return -1;
-                off += slen;
-            } else {
-                /* Long-integer: first byte is length (1-7) */
-                size_t ilen = buf[off++];
-                if (ilen > remaining - 1) ilen = remaining - 1;
-                off += ilen;
-            }
-        } else if (id == HDR_DELIVERY_REPORT || id == HDR_READ_REPORT ||
-                   id == HDR_REPORT_ALLOWED || id == HDR_SENDER_VISIBILITY ||
-                   id == HDR_STORE || id == HDR_RECOMMENDED_RETRIEVAL_MODE ||
-                   id == HDR_ADAPTATION_ALLOWED ||
-                   id == HDR_CONTENT_CLASS || id == HDR_PRIORITY ||
-                   id == HDR_READ_STATUS || id == HDR_STATUS ||
-                   id == HDR_RESPONSE_STATUS || id == HDR_RETRIEVE_STATUS ||
-                   id == HDR_STORE_STATUS || id == HDR_CANCEL_STATUS ||
-                   id == HDR_REPLY_CHARGING ||
-                   id == HDR_DRM_CONTENT || id == HDR_DISTRIBUTION_INDICATOR ||
-                   id == HDR_RECOMMENDED_RETRIEVAL_MODE_TEXT ||
-                   id == HDR_MM_STATE ||
-                   id == HDR_MMS_VERSION) {
-            /* Octet: 1 byte value */
-            if (remaining < 1) return -1;
+            break;
+        case HDR_TRANSACTION_ID:
+        case HDR_MESSAGE_ID:
+        case HDR_RETRIEVE_TEXT:
+            if (pdu_text_string(buf, blen, &off, NULL, 0) < 0)
+                return -1;
+            break;
+        case HDR_MMS_VERSION:
+        case HDR_PRIORITY:
+        case HDR_MESSAGE_CLASS:
+        case HDR_DELIVERY_REPORT:
+        case HDR_READ_REPORT:
+        case HDR_SENDER_VISIBILITY:
+        case HDR_STORE:
+        case HDR_MM_STATE:
+            if (off >= blen)
+                return -1;
             off++;
-        } else if (id == HDR_TO || id == HDR_CC || id == HDR_BCC) {
-            /* EncodedStringValues list */
-            continue; /* skip for now */
-        } else if (id == HDR_CONTENT_TYPE) {
-            /* Content type value follows; skip remaining body */
             break;
-        } else {
-            /* Unknown header: try to skip by checking the type */
+        case HDR_FROM: {
+            size_t vlen, vend;
+
+            if (pdu_value_length(buf, blen, &off, &vlen) < 0)
+                return -1;
+            vend = off + vlen;
+            if (vend > blen)
+                return -1;
+            if (off < vend && buf[off++] == FROM_ADDRESS_PRESENT_TOKEN)
+                pdu_encoded_string(buf, vend, &off, from, from_len);
+            off = vend;
             break;
+        }
+        case HDR_SUBJECT:
+            if (pdu_encoded_string(buf, blen, &off, subject, subj_len) < 0)
+                return -1;
+            break;
+        case HDR_CONTENT_LOCATION:
+            if (pdu_text_string(buf, blen, &off, location_url, url_len) < 0)
+                return -1;
+            got_location = 1;
+            break;
+        case HDR_MESSAGE_SIZE: {
+            size_t l;
+
+            if (off >= blen)
+                return -1;
+            l = buf[off++];
+            off += l;
+            if (off > blen)
+                return -1;
+            break;
+        }
+        case HDR_EXPIRY:
+        case HDR_DELIVERY_TIME: {
+            size_t vlen;
+
+            if (pdu_value_length(buf, blen, &off, &vlen) < 0)
+                return -1;
+            off += vlen;
+            if (off > blen)
+                return -1;
+            break;
+        }
+        case HDR_CONTENT_TYPE:
+            if (pdu_parse_content_type(buf, blen, &off, NULL, 0) < 0)
+                return -1;
+            break;
+        default:
+            return -1;
         }
     }
     return (got_type && got_location) ? 0 : -1;
 }
 
-int modemd_mms_decode_retrieve_pdu(const unsigned char *pdu, size_t pdu_len,
+int modemd_mms_decode_retrieve_pdu(const unsigned char *b, size_t n,
                                    char *text_out, size_t text_len,
                                    unsigned char *att_out, size_t *att_len,
                                    char *att_mime, size_t mime_len)
 {
-    size_t off = 0;
+    size_t off = 0, count, i, att_cap;
     int got_type = 0;
-    int is_multipart = 0;
-    size_t body_start = 0;
 
-    if (!pdu || !pdu_len || !text_out || !text_len)
+    if (!b || !n || !text_out || !text_len || !att_len)
         return -1;
+    att_cap = *att_len;
     text_out[0] = 0;
-    if (att_out && att_len) *att_len = 0;
-    if (att_mime && mime_len) att_mime[0] = 0;
+    *att_len = 0;
+    if (att_mime && mime_len)
+        att_mime[0] = 0;
 
-    /* Parse headers until we hit Content-Type */
-    while (off < pdu_len) {
-        unsigned char id = pdu[off++];
-        
-        if (off >= pdu_len) return -1;
-        
-        if (id == HDR_MESSAGE_TYPE) {
-            if (pdu[off++] != MMS_MT_RETRIEVE_CONF)
+    while (off < n) {
+        unsigned char id = b[off++];
+
+        switch (id) {
+        case HDR_MESSAGE_TYPE:
+            if (off >= n || b[off++] != MMS_MT_RETRIEVE_CONF)
                 return -1;
             got_type = 1;
-        } else if (id == HDR_CONTENT_TYPE) {
-            unsigned char ct = pdu[off++];
-            
-            if (ct == CT_APPLICATION_VND_WAP_MULTIPART_RELATED ||
-                ct == CT_APPLICATION_VND_WAP_MULTIPART_MIXED ||
-                ct == CT_APPLICATION_VND_WAP_MULTIPART_ALTERNATIVE)
-                is_multipart = 1;
-            body_start = off;
             break;
-        } else if (id == HDR_TRANSACTION_ID || id == HDR_MESSAGE_ID ||
-                   id == HDR_RESPONSE_TEXT || id == HDR_RETRIEVE_TEXT ||
-                   id == HDR_STATUS_TEXT || id == HDR_STORE_STATUS_TEXT ||
-                   id == HDR_CONTENT_LOCATION ||
-                   id == HDR_SUBJECT || id == HDR_FROM ||
-                   id == HDR_PREVIOUSLY_SENT_BY) {
-            /* Skip TextString or EncodedStringValue */
-            if (off >= pdu_len) return -1;
-            size_t slen = pdu[off++];
-            if (slen > pdu_len - off) return -1;
-            off += slen;
-        } else if (id == HDR_TO || id == HDR_CC || id == HDR_BCC) {
-            /* Skip EncodedStringValues list (won't do full parsing) */
+        case HDR_TRANSACTION_ID:
+        case HDR_MESSAGE_ID:
+        case HDR_CONTENT_LOCATION:
+            if (pdu_text_string(b, n, &off, NULL, 0) < 0)
+                return -1;
             break;
-        } else if (id == HDR_DATE || id == HDR_DELIVERY_TIME ||
-                   id == HDR_EXPIRY || id == HDR_REPLY_CHARGING_DEADLINE ||
-                   id == HDR_PREVIOUSLY_SENT_DATE ||
-                   id == HDR_MESSAGE_SIZE || id == HDR_REPLY_CHARGING_SIZE ||
-                   id == HDR_TOTALS || id == HDR_MBOX_TOTALS ||
-                   id == HDR_MESSAGE_COUNT) {
-            /* Long-integer: length byte + value */
-            if (off >= pdu_len) return -1;
-            size_t ilen = pdu[off++];
-            if (ilen > pdu_len - off) return -1;
-            off += ilen;
-        } else if (id == HDR_DELIVERY_REPORT || id == HDR_READ_REPORT ||
-                   id == HDR_REPORT_ALLOWED || id == HDR_SENDER_VISIBILITY ||
-                   id == HDR_STORE || id == HDR_RECOMMENDED_RETRIEVAL_MODE ||
-                   id == HDR_ADAPTATION_ALLOWED ||
-                   id == HDR_CONTENT_CLASS || id == HDR_PRIORITY ||
-                   id == HDR_READ_STATUS || id == HDR_STATUS ||
-                   id == HDR_RESPONSE_STATUS || id == HDR_RETRIEVE_STATUS ||
-                   id == HDR_STORE_STATUS || id == HDR_CANCEL_STATUS ||
-                   id == HDR_REPLY_CHARGING ||
-                   id == HDR_DRM_CONTENT || id == HDR_DISTRIBUTION_INDICATOR ||
-                   id == HDR_MM_STATE ||
-                   id == HDR_RECOMMENDED_RETRIEVAL_MODE_TEXT ||
-                   id == HDR_MM_FLAGS) {
+        case HDR_MMS_VERSION:
+        case HDR_PRIORITY:
+        case HDR_MESSAGE_CLASS:
+        case HDR_DELIVERY_REPORT:
+        case HDR_READ_REPORT:
+        case HDR_SENDER_VISIBILITY:
+            if (off >= n)
+                return -1;
             off++;
-        } else if (id == HDR_ADDITIONAL_HEADERS ||
-                   id == HDR_ELEMENT_DESCRIPTOR ||
-                   id == HDR_ATTRIBUTES || id == HDR_CONTENT ||
-                   id == HDR_STORED) {
-            /* variable length; skip for now */
             break;
-        } else {
+        case HDR_DATE: {
+            size_t l;
+
+            if (off >= n)
+                return -1;
+            l = b[off++];
+            off += l;
+            if (off > n)
+                return -1;
             break;
         }
+        case HDR_EXPIRY:
+        case HDR_DELIVERY_TIME: {
+            size_t vlen;
+
+            if (pdu_value_length(b, n, &off, &vlen) < 0)
+                return -1;
+            off += vlen;
+            if (off > n)
+                return -1;
+            break;
+        }
+        case HDR_FROM: {
+            size_t vlen, vend;
+
+            if (pdu_value_length(b, n, &off, &vlen) < 0)
+                return -1;
+            vend = off + vlen;
+            if (vend > n)
+                return -1;
+            if (off < vend && b[off++] == FROM_ADDRESS_PRESENT_TOKEN)
+                pdu_encoded_string(b, vend, &off, NULL, 0);
+            off = vend;
+            break;
+        }
+        case HDR_TO:
+        case HDR_CC:
+        case HDR_BCC:
+        case HDR_SUBJECT:
+            if (pdu_encoded_string(b, n, &off, NULL, 0) < 0)
+                return -1;
+            break;
+        case HDR_RETRIEVE_TEXT:
+        case HDR_RESPONSE_TEXT:
+            if (pdu_encoded_string(b, n, &off, NULL, 0) < 0)
+                return -1;
+            break;
+        case HDR_CONTENT_TYPE:
+            if (pdu_parse_content_type(b, n, &off, NULL, 0) < 0)
+                return -1;
+            goto body;
+        default:
+            return -1;
+        }
     }
-    
+    return -1;
+
+body:
     if (!got_type)
         return -1;
-    
-    if (!is_multipart) {
-        /* Single part: body is directly at body_start */
-        /* For now, copy as text */
-        size_t remaining = pdu_len - body_start;
-        if (remaining >= text_len) remaining = text_len - 1;
-        memcpy(text_out, pdu + body_start, remaining);
-        text_out[remaining] = 0;
-        return 0;
-    }
-    
-    /* Parse WSP multipart body.
-     * Format: each part = {u16be total_len, u16be hdr_len, [headers], [data]}.
-     * total_len includes the 4 header-bytes + hdr_len + data.
-     * So: data = total_len - 4 - hdr_len.
-     */
-    off = body_start;
-    
-    while (off + 4 <= pdu_len) {
-        unsigned int total_len = ((unsigned int)pdu[off] << 8) | pdu[off + 1];
-        unsigned int hdr_len = ((unsigned int)pdu[off + 2] << 8) | pdu[off + 3];
-        
-        if (off + (size_t)total_len > pdu_len)
-            return -1;
-        
-        off += 4;
-        
-        /* Scan part headers for a well-known content-type */
-        int ct_short = -1;
-        unsigned int hdr_off = 0;
-        
-        while (hdr_off < hdr_len && off + hdr_off < pdu_len) {
-            unsigned char b = pdu[off + hdr_off];
-            
-            if (b == 0x00) {
-                /* Well-known content type code follows */
-                if (hdr_off + 1 < hdr_len) {
-                    ct_short = pdu[off + hdr_off + 1];
-                    hdr_off += 2;
-                    continue;
-                }
-            } else if (b >= 0x60 && b <= 0x7F) {
-                ct_short = b - 0x60;
-                hdr_off += 2;
-                continue;
-            } else if (b == 0x01 || b == 0x03) {
-                /* charset or content-length parameter */
-                hdr_off++;
-                if (hdr_off < hdr_len) hdr_off++;
-            } else if (b >= 0x80) {
-                hdr_off += 2;
-            } else {
-                hdr_off++;
-            }
+    count = pdu_uintvar(b, n, &off);
+    size_t text_used = 0;
+
+    for (i = 0; i < count && off < n; i++) {
+        size_t hlen = pdu_uintvar(b, n, &off);
+        size_t dlen = pdu_uintvar(b, n, &off);
+        size_t hend = off + hlen;
+        size_t dend = hend + dlen;
+        char mime[128] = { };
+
+        if (dend > n || hend > n)
             break;
-        }
-        
-        /* Skip remaining headers */
-        off += hdr_len;
-        
-        /* Calculate data bytes: total_len includes the 8 header size fields */
-        unsigned int part_data = total_len - 4 - hdr_len;
-        if (off + part_data > pdu_len) part_data = (unsigned int)(pdu_len - off);
-        
-        /* Copy text or attachment */
-        if (ct_short == CT_TEXT_PLAIN && text_out && text_len && part_data > 0) {
-            unsigned int cp = part_data;
-            if (cp >= (unsigned int)text_len) cp = (unsigned int)text_len - 1;
-            memcpy(text_out, pdu + off, cp);
-            text_out[cp] = 0;
-        } else if ((ct_short == CT_IMAGE_JPEG || ct_short == CT_IMAGE_GIF ||
-                    ct_short == CT_IMAGE_PNG) && att_out && att_len && part_data > 0) {
-            unsigned int cp = part_data;
-            if (*att_len < cp) cp = (unsigned int)*att_len;
-            memcpy(att_out, pdu + off, cp);
-            *att_len = cp;
-            if (att_mime && mime_len) {
-                const char *m = CT_STR(ct_short);
-                snprintf(att_mime, mime_len, "%s", m);
+        if (pdu_parse_content_type(b, hend, &off, mime, sizeof(mime)) < 0)
+            break;
+        while (off < hend) {
+            unsigned char id = b[off++];
+
+            if (id == 0xC0 || id == 0x8E || id == 0xAE || id == 0xC5) {
+                pdu_text_string(b, hend, &off, NULL, 0);
+            } else {
+                off = hend;
+                break;
             }
         }
-        
-        off += part_data;
+        off = hend;
+        if (!strncmp(mime, "text/", 5)) {
+            size_t cp = dlen;
+
+            if (text_used + cp >= text_len)
+                cp = text_len - 1 - text_used;
+            if (cp > 0) {
+                memcpy(text_out + text_used, b + off, cp);
+                text_used += cp;
+                text_out[text_used] = 0;
+            }
+        } else if (dlen > 0 && *att_len == 0 && att_out) {
+            size_t cp = dlen;
+
+            if (cp > att_cap)
+                cp = att_cap;
+            memcpy(att_out, b + off, cp);
+            *att_len = cp;
+            if (att_mime && mime_len)
+                snprintf(att_mime, mime_len, "%s", mime[0] ? mime : "application/octet-stream");
+        }
+        off = dend;
     }
-    
     return 0;
 }

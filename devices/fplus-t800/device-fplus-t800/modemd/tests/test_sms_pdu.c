@@ -7,6 +7,12 @@
 static char g_cmd[128], g_payload[512];
 static char g_eof;
 
+int modemd_mms_decode_notification(const char *hex, char *url, size_t url_len,
+                                   char *subj, size_t subj_len,
+                                   char *from, size_t from_len)
+{ (void)hex; (void)subj; (void)subj_len; (void)from; (void)from_len;
+  if (url && url_len) url[0] = 0; return -1; }
+
 /* stubs for unresolved at functions in modemd_sms.c */
 int modemd_at_open(const char *d, int b) { (void)d; (void)b; return -1; }
 void modemd_at_close(struct modemd_at *a) { (void)a; }

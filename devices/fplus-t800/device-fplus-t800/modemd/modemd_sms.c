@@ -286,6 +286,83 @@ int modemd_sms_encode_submit(const char *number, const char *text,
 	return 0;
 }
 
+
+static size_t udh_uintvar(const unsigned char *b, size_t n, size_t *off)
+{
+	size_t v = 0;
+
+	while (*off < n) {
+		unsigned char c = b[(*off)++];
+
+		v = (v << 7) | (c & 0x7f);
+		if (!(c & 0x80))
+			break;
+	}
+	return v;
+}
+
+/* WAP-push MMS notification: UDH with destination port 2948 (0x0B84),
+ * WSP Push PDU (0x06) whose body is an MMS NotificationInd. */
+static int try_wap_push_mms(const unsigned char *b, size_t n, size_t doff,
+			    size_t dlen, struct modemd_sms *out)
+{
+	size_t ies, ie_end, udhl;
+	int dest_port = 0, src_port = 0;
+	size_t woff, hlen, moff, mlen;
+	char hex[8192], url[512], subj[256], from[64];
+
+	if (dlen < 2)
+		return 0;
+	udhl = b[doff];
+	if (1 + udhl > dlen)
+		return 0;
+	ies = doff + 1;
+	ie_end = ies + udhl;
+	while (ies + 2 <= ie_end) {
+		unsigned char iei = b[ies++];
+		unsigned char ielen = b[ies++];
+
+		if (ies + ielen > ie_end)
+			break;
+		if (iei == 0x05 && ielen == 4) {
+			dest_port = (b[ies] << 8) | b[ies + 1];
+			src_port = (b[ies + 2] << 8) | b[ies + 3];
+		}
+		ies += ielen;
+	}
+	if (dest_port != 2948 && src_port != 2948)
+		return 0;
+
+	woff = doff + 1 + udhl;
+	if (woff + 4 > doff + dlen || b[woff + 1] != 0x06)
+		return 0;
+	{
+		size_t ho = woff + 2;
+		hlen = udh_uintvar(b, doff + dlen, &ho);
+		moff = ho + hlen;
+	}
+	if (moff >= doff + dlen)
+		return 0;
+	mlen = doff + dlen - moff;
+	if (mlen * 2 + 1 > sizeof(hex))
+		return 0;
+	for (size_t i = 0; i < mlen; i++)
+		snprintf(hex + i * 2, 3, "%02X", b[moff + i]);
+	hex[mlen * 2] = 0;
+	if (modemd_mms_decode_notification(hex, url, sizeof(url),
+					    subj, sizeof(subj),
+					    from, sizeof(from)) < 0)
+		return 0;
+	out->is_mms = 1;
+	snprintf(out->mms_url, sizeof(out->mms_url), "%s", url);
+	snprintf(out->mms_from, sizeof(out->mms_from), "%s", from);
+	snprintf(out->mms_subject, sizeof(out->mms_subject), "%s", subj);
+	if (from[0])
+		snprintf(out->number, sizeof(out->number), "%s", from);
+	out->text = strdup("");
+	return out->text ? 1 : 0;
+}
+
 int modemd_sms_decode_deliver(const char *pdu_hex, struct modemd_sms *out)
 {
 	unsigned char b[512];
@@ -350,6 +427,23 @@ int modemd_sms_decode_deliver(const char *pdu_hex, struct modemd_sms *out)
 	if (off >= n) return -1;
 	udl = b[off++];
 	if (off > n) return -1;
+	{
+		size_t udbytes = udl <= (n - off) ? udl : (n - off);
+		int is_8bit = ((dcs & 0xf0) == 0xf0) || ((dcs & 0x0c) == 0x04);
+
+		if ((first & 0x40) && is_8bit) {
+			int r = try_wap_push_mms(b, n, off, udbytes, out);
+
+			if (r > 0)
+				return 0;
+			if (r == 0 && udbytes && b[off] > 0 && b[off] <= udbytes) {
+				/* UDH present but not an MMS notification: keep
+				 * binary SMS out of the text UI. */
+				out->text = strdup("[binary SMS]");
+				return out->text ? 0 : -1;
+			}
+		}
+	}
 	{
 		char text[1024];
 		char *tp = text, *end = text + sizeof(text) - 1;
