@@ -474,6 +474,8 @@ pub struct Sms {
     /// RFC 3339 dal modem
     pub timestamp: String,
     pub outgoing: bool,
+    /// Local path of an MMS attachment (image), empty for SMS/text MMS
+    pub attachment: String,
 }
 
 pub fn sms_from(path: &str, kv: &HashMap<String, String>) -> Sms {
@@ -484,13 +486,14 @@ pub fn sms_from(path: &str, kv: &HashMap<String, String>) -> Sms {
         text: get("sms.content.text"),
         timestamp: get("sms.properties.timestamp"),
         outgoing: get("sms.properties.pdu-type") == "submit",
+        attachment: get("sms.content.attachment"),
     }
 }
 
 /// SMS ricevuti completi presenti nel modem
 pub fn received_sms() -> Vec<Sms> {
     let Ok(body) = crate::modem_client::cmd("sms list") else { return vec![] };
-    let mut rows: BTreeMap<String, (String, String, String)> = BTreeMap::new();
+    let mut rows: BTreeMap<String, (String, String, String, String)> = BTreeMap::new();
     for line in body.lines() {
         let Some((k, v)) = line.split_once('=') else { continue };
         let Some(rest) = k.strip_prefix("sms.") else { continue };
@@ -500,16 +503,18 @@ pub fn received_sms() -> Vec<Sms> {
             "number" => e.0 = v.to_string(),
             "text" => e.1 = v.to_string(),
             "ts" => e.2 = v.to_string(),
+            "attachment" => e.3 = v.to_string(),
             _ => {}
         }
     }
     rows.into_iter()
-        .map(|(id, (number, text, timestamp))| Sms {
+        .map(|(id, (number, text, timestamp, attachment))| Sms {
             path: id,
             number,
             text,
             timestamp,
             outgoing: false,
+            attachment,
         })
         .collect()
 }

@@ -223,12 +223,15 @@ static void build_status(struct modemd *m, char *body, size_t len)
 }
 
 static void save_mms_attachment(const char *id, const char *mime,
-				const unsigned char *data, size_t len)
+				const unsigned char *data, size_t len,
+				char *out_path, size_t out_len)
 {
 	const char *dir = "/home/cheip/.local/share/cheip/mms";
 	char path[256], ext[16] = "bin";
 	FILE *f;
 
+	if (out_path && out_len)
+		out_path[0] = 0;
 	if (!len)
 		return;
 	if (mime && strstr(mime, "jpeg"))
@@ -248,9 +251,12 @@ static void save_mms_attachment(const char *id, const char *mime,
 	{
 		struct passwd *pw = getpwnam("cheip");
 
-		if (pw)
-			chown(path, pw->pw_uid, pw->pw_gid);
+		if (pw) {
+			if (chown(path, pw->pw_uid, pw->pw_gid) != 0) { }
+		}
 	}
+	if (out_path && out_len)
+		snprintf(out_path, out_len, "%s", path);
 }
 
 int modemd_handle_line(struct modemd *m, const char *line, char *out,
@@ -358,6 +364,7 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 							      NULL, out, out_len);
 			for (i = 0; i < n; i++) {
 				char text[1024];
+				char att_path[256] = "";
 				size_t k = 0;
 
 				if (items[i].is_mms) {
@@ -381,14 +388,14 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 					}
 					if (mms_pdp && items[i].mms_url[0]) {
 						if (!mmsbuf)
-							mmsbuf = malloc(512 * 1024);
+							mmsbuf = malloc(2 * 1024 * 1024);
 						if (mmsbuf) {
-							size_t len = 512 * 1024;
+							size_t len = 2 * 1024 * 1024;
 							if (modemd_mms_retrieve(items[i].mms_url, mms_proxy,
 										mmsbuf, &len) == 0) {
-								unsigned char *att = malloc(512 * 1024);
+								unsigned char *att = malloc(2 * 1024 * 1024);
 								char mtext[1024] = { }, mime[128] = { };
-								size_t attlen = att ? 512 * 1024 : 0;
+								size_t attlen = att ? 2 * 1024 * 1024 : 0;
 								if (att && modemd_mms_decode_retrieve_pdu(mmsbuf, len,
 									mtext, sizeof(mtext), att, &attlen,
 									mime, sizeof(mime)) == 0) {
@@ -396,7 +403,7 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 									items[i].text = strdup(mtext);
 									ok = 1;
 									if (attlen > 0)
-										save_mms_attachment(items[i].id, mime, att, attlen);
+										save_mms_attachment(items[i].id, mime, att, attlen, att_path, sizeof(att_path));
 									if (items[i].text && !items[i].text[0]) {
 										free(items[i].text);
 										if (items[i].mms_subject[0])
@@ -431,6 +438,10 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 					items[i].id, items[i].number,
 					items[i].id, text,
 					items[i].id, items[i].ts);
+				if (att_path[0])
+					pos += snprintf(body + pos, sizeof(body) - (size_t)pos,
+						"sms.%s.attachment=%s\n",
+						items[i].id, att_path);
 				if (pos >= (int)sizeof(body))
 					pos = (int)sizeof(body) - 1;
 			}

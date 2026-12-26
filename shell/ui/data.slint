@@ -31,7 +31,7 @@ export struct ContactRow { name: string, number: string, label: string, numbers:
 export struct ThreadRow { number: string, name: string, last: string, when: string, unread: int, initial: string, selected: bool }
 // day: a day separator above this bubble ("" none); state: delivery line under
 // a sent bubble; tail: last of a group (the corner and the time show); idx: place in the thread
-export struct Bubble { text: string, when: string, out: bool, day: string, state: string, failed: bool, tail: bool, idx: int, selected: bool }
+export struct Bubble { text: string, when: string, out: bool, day: string, state: string, failed: bool, tail: bool, idx: int, selected: bool, img: image, has-img: bool }
 export struct WebBlock { kind: int, text: string, href: string }
 export struct LogSection { title: string, body: string }
 export struct TabRow { title: string, url: string, initial: string }

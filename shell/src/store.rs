@@ -199,6 +199,9 @@ pub struct Message {
     /// Sent messages: "sending", "failed", or "" once the modem took it
     #[serde(default)]
     pub state: String,
+    /// MMS attachment path (image) shown inline in the conversation
+    #[serde(default)]
+    pub attachment: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]

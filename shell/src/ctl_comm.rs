@@ -275,6 +275,12 @@ pub fn push_conversation(ui: &AppWindow, st: &State) {
                 (true, _) if i + 1 == n => "Sent",
                 _ => "",
             };
+            let has_img = !x.attachment.is_empty() && std::path::Path::new(&x.attachment).exists();
+            let img = if has_img {
+                slint::Image::load_from_path(std::path::Path::new(&x.attachment)).unwrap_or_default()
+            } else {
+                slint::Image::default()
+            };
             Bubble {
                 text: x.text.clone().into(),
                 when: time.into(),
@@ -285,6 +291,8 @@ pub fn push_conversation(ui: &AppWindow, st: &State) {
                 tail: !next_same,
                 idx: i as i32,
                 selected: st.msg_pick.contains(x),
+                img,
+                has_img,
             }
         })
         .collect();
@@ -398,7 +406,7 @@ fn store_incoming(ui: &AppWindow, st: &mut State, list: Vec<modem::Sms>) {
             .unwrap_or_else(now_ts);
         let is_open = crate::store::same_number(&sms.number, &st.open_thread);
         let blocked = st.store.is_blocked(&sms.number);
-        let added = st.store.add_message(Message { number: sms.number.clone(), text: sms.text.clone(), ts, outgoing: false, read: is_open, ..Default::default() });
+        let added = st.store.add_message(Message { number: sms.number.clone(), text: sms.text.clone(), ts, outgoing: false, read: is_open, attachment: sms.attachment.clone(), ..Default::default() });
         if added && !blocked {
             fresh += 1;
             let who = name_or_number(st, &sms.number);
@@ -732,7 +740,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         let ts = now_ts();
         // shown at once as "Sending", then sent or failed
         let state = if s.live { "sending".to_string() } else { String::new() };
-        s.store.add_message(Message { number: number.clone(), text: text.clone(), ts, outgoing: true, read: true, state });
+        s.store.add_message(Message { number: number.clone(), text: text.clone(), ts, outgoing: true, read: true, state, ..Default::default() });
         s.store.save();
         if s.live {
             let weak = ui.as_weak();

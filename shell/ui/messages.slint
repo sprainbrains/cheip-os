@@ -293,7 +293,14 @@ export component MessagesApp inherits Rectangle {
                                 background: m.failed ? Theme.error-container : m.out ? Theme.primary : Theme.container-high;
                                 VerticalLayout {
                                     padding-left: 14px; padding-right: 14px; padding-top: 9px; padding-bottom: 9px;
-                                    Text {
+                                    spacing: 6px;
+                                    if m.has-img: Image {
+                                        source: m.img;
+                                        width: min(220px, flick.width * 0.55);
+                                        height: min(260px, flick.width * 0.55);
+                                        image-fit: contain;
+                                    }
+                                    if m.text != "": Text {
                                         text: m.text; wrap: word-wrap;
                                         color: m.failed ? Theme.on-error-container : m.out ? Theme.on-primary : Theme.on-surface;
                                         font-family: Theme.body; font-size: 15px;

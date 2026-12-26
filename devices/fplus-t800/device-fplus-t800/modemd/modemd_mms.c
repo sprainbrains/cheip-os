@@ -964,7 +964,9 @@ body:
                 text_used += cp;
                 text_out[text_used] = 0;
             }
-        } else if (dlen > 0 && *att_len == 0 && att_out) {
+        } else if (dlen > 0 && *att_len == 0 && att_out &&
+                   strncmp(mime, "application/smil", 16) != 0 &&
+                   strncmp(mime, "application/vnd.wap.smil", 24) != 0) {
             size_t cp = dlen;
 
             if (cp > att_cap)
