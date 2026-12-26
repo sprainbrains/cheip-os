@@ -7,6 +7,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <pwd.h>
+#include <stdarg.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/un.h>
@@ -222,6 +223,19 @@ static void build_status(struct modemd *m, char *body, size_t len)
 		 m->net_mode[0] ? m->net_mode : "auto");
 }
 
+static void srv_log(const char *fmt, ...)
+{
+	FILE *f = fopen("/var/log/fplus-t800-modem.log", "a");
+	va_list ap;
+
+	if (!f)
+		return;
+	va_start(ap, fmt);
+	vfprintf(f, fmt, ap);
+	va_end(ap);
+	fclose(f);
+}
+
 static void save_mms_attachment(const char *id, const char *mime,
 				const unsigned char *data, size_t len,
 				char *out_path, size_t out_len)
@@ -379,26 +393,40 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 							sizeof(mms_mmsc), mms_proxy,
 							sizeof(mms_proxy)) < 0)
 							mms_apn[0] = 0;
+						srv_log("modemd: mms config apn='%s' proxy='%s' mmsc='%s'\n",
+							mms_apn, mms_proxy, mms_mmsc);
 					}
 					if (!mms_pdp && mms_apn[0]) {
 						if (modemd_mms_data_up(m, mms_apn,
 							mms_user, mms_pass, mms_proxy,
 							mms_ip, sizeof(mms_ip)) == 0)
 							mms_pdp = 1;
+						srv_log("modemd: mms pdp %s ip=%s\n",
+							mms_pdp ? "ok" : "FAILED", mms_ip);
 					}
+					srv_log("modemd: mms incoming url='%s' from='%s' pdp=%d\n",
+						items[i].mms_url, items[i].mms_from, mms_pdp);
 					if (mms_pdp && items[i].mms_url[0]) {
 						if (!mmsbuf)
-							mmsbuf = malloc(2 * 1024 * 1024);
+							mmsbuf = malloc(8 * 1024 * 1024);
 						if (mmsbuf) {
-							size_t len = 2 * 1024 * 1024;
+							size_t len = 8 * 1024 * 1024;
 							if (modemd_mms_retrieve(items[i].mms_url, mms_proxy,
 										mmsbuf, &len) == 0) {
-								unsigned char *att = malloc(2 * 1024 * 1024);
+								FILE *rf = fopen("/run/fplus-t800-modem/last_mms_retrieve.bin", "wb");
+								if (rf) { fwrite(mmsbuf, 1, len, rf); fclose(rf); }
+								srv_log("modemd: mms retrieve ok len=%zu first=%02x%02x%02x%02x\n",
+									len, mmsbuf[0], len > 1 ? mmsbuf[1] : 0,
+									len > 2 ? mmsbuf[2] : 0, len > 3 ? mmsbuf[3] : 0);
+								unsigned char *att = malloc(8 * 1024 * 1024);
 								char mtext[1024] = { }, mime[128] = { };
-								size_t attlen = att ? 2 * 1024 * 1024 : 0;
-								if (att && modemd_mms_decode_retrieve_pdu(mmsbuf, len,
+								size_t attlen = att ? 8 * 1024 * 1024 : 0;
+								int drc = att ? modemd_mms_decode_retrieve_pdu(mmsbuf, len,
 									mtext, sizeof(mtext), att, &attlen,
-									mime, sizeof(mime)) == 0) {
+									mime, sizeof(mime)) : -1;
+								srv_log("modemd: mms decode rc=%d text='%s' att=%zu mime=%s\n",
+									drc, mtext, attlen, mime);
+								if (drc == 0) {
 									free(items[i].text);
 									items[i].text = strdup(mtext);
 									ok = 1;
@@ -408,11 +436,15 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 										free(items[i].text);
 										if (items[i].mms_subject[0])
 											items[i].text = strdup(items[i].mms_subject);
-										else
+										else if (!att_path[0])
 											items[i].text = strdup("[MMS]");
+										else
+											items[i].text = strdup("");
 									}
 								}
 								free(att);
+							} else {
+								srv_log("modemd: mms retrieve FAILED url='%s'\n", items[i].mms_url);
 							}
 						}
 					}
@@ -504,7 +536,7 @@ int modemd_handle_line(struct modemd *m, const char *line, char *out,
 					return modemd_format_response(0, "4 attachment_open_failed",
 								      NULL, out, out_len);
 				if (fseek(f, 0, SEEK_END) != 0 ||
-				    (sz = ftell(f)) < 0 || sz > 2 * 1024 * 1024 ||
+				    (sz = ftell(f)) < 0 || sz > 8 * 1024 * 1024 ||
 				    fseek(f, 0, SEEK_SET) != 0) {
 					fclose(f);
 					return modemd_format_response(0, "4 attachment_too_big",
