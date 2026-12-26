@@ -541,10 +541,13 @@ pub fn send_sms(number: &str, text: &str) -> bool {
 pub fn send_mms(number: &str, text: &str, attach_path: &str) -> bool {
     let clean: String = number.chars().filter(|c| c.is_ascii_digit() || *c == '+').collect();
     let text = text.replace('\r', " ").replace('\n', " ");
-    if clean.is_empty() || text.is_empty() {
+    if clean.is_empty() {
         return false;
     }
     if attach_path.is_empty() {
+        if text.is_empty() {
+            return false;
+        }
         return send_sms_retry(number, &text, 1, std::time::Duration::ZERO);
     }
     if attach_path.chars().any(|c| c.is_control() || c.is_whitespace()) {

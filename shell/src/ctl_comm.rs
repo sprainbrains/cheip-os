@@ -728,9 +728,35 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         s.msg_pick.clear();
         push_conversation(&ui, &s);
     }));
-    m.on_send(with!(ui, st, |ui, s, number, text| {
-        let (number, text) = (number.trim().to_string(), text.trim().to_string());
-        if number.is_empty() || text.is_empty() {
+    m.on_pick_attach({
+        let w = ui.as_weak();
+        move || {
+            let Some(ui) = w.upgrade() else { return };
+            crate::ctl_pick::ask(&ui, "Choose a photo", false, false, "Pictures", move |files| {
+                let Some(path) = files.and_then(|v| v.into_iter().next()) else { return };
+                let Some(ui) = crate::controller::ui_handle() else { return };
+                let img = slint::Image::load_from_path(std::path::Path::new(&path)).unwrap_or_default();
+                let name = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                let g = ui.global::<Msg>();
+                g.set_attach_path(path.into());
+                g.set_attach_name(name.into());
+                g.set_attach_img(img);
+            });
+        }
+    });
+    m.on_clear_attach({
+        let w = ui.as_weak();
+        move || {
+            let Some(ui) = w.upgrade() else { return };
+            let g = ui.global::<Msg>();
+            g.set_attach_path("".into());
+            g.set_attach_name("".into());
+            g.set_attach_img(slint::Image::default());
+        }
+    });
+    m.on_send(with!(ui, st, |ui, s, number, text, attach| {
+        let (number, text, attach) = (number.trim().to_string(), text.trim().to_string(), attach.trim().to_string());
+        if number.is_empty() || (text.is_empty() && attach.is_empty()) {
             return;
         }
         if s.live && !s.modem_ok {
@@ -740,13 +766,17 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         let ts = now_ts();
         // shown at once as "Sending", then sent or failed
         let state = if s.live { "sending".to_string() } else { String::new() };
-        s.store.add_message(Message { number: number.clone(), text: text.clone(), ts, outgoing: true, read: true, state, ..Default::default() });
+        s.store.add_message(Message { number: number.clone(), text: text.clone(), ts, outgoing: true, read: true, state, attachment: attach.clone(), ..Default::default() });
         s.store.save();
         if s.live {
             let weak = ui.as_weak();
-            let (n2, t2) = (number.clone(), text.clone());
+            let (n2, t2, a2) = (number.clone(), text.clone(), attach.clone());
             std::thread::spawn(move || {
-                let ok = modem::send_sms_retry(&n2, &t2, 6, std::time::Duration::from_secs(12));
+                let ok = if a2.is_empty() {
+                    modem::send_sms_retry(&n2, &t2, 6, std::time::Duration::from_secs(12))
+                } else {
+                    modem::send_mms(&n2, &t2, &a2)
+                };
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(ui) = weak.upgrade() else { return };
                     let Some(st2) = crate::controller::shared() else { return };
@@ -776,7 +806,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         }
         s.store.data.messages.retain(|m| m != &old);
         drop(s);
-        ui.global::<Msg>().invoke_send(old.number.into(), old.text.into());
+        ui.global::<Msg>().invoke_send(old.number.into(), old.text.into(), old.attachment.into());
     }));
     m.on_search(with!(ui, st, |ui, s, q| {
         ui.global::<Msg>().set_query(q);

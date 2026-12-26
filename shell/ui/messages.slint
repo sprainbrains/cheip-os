@@ -390,9 +390,23 @@ export component MessagesApp inherits Rectangle {
             }
         }
 
+        // MMS attachment preview, above the composer
+        if Msg.attach-path != "" && !root.picking-msgs: Rectangle {
+            x: 12px; y: th.height - th.bar-h - 76px; width: th.width - 24px; height: 68px; border-radius: 16px;
+            background: Theme.container-high;
+            Image { x: 6px; y: 6px; width: 56px; height: 56px; source: Msg.attach-img; image-fit: contain; }
+            Text {
+                x: 72px; y: 10px; width: parent.width - 130px; overflow: elide;
+                text: Msg.attach-name; color: Theme.on-surface; font-family: Theme.body; font-size: 14px; font-weight: 600;
+            }
+            RoundButton {
+                x: parent.width - 52px; y: 12px; size: 44px; icon: Icons.close; outlined: false;
+                clicked => { Msg.clear-attach(); }
+            }
+        }
         // modem news or a failed send, above the composer
         if Msg.status != "": Rectangle {
-            x: 12px; y: th.height - th.bar-h - 36px; width: th.width - 24px; height: 32px; border-radius: 16px;
+            x: 12px; y: th.height - th.bar-h - (Msg.attach-path != "" ? 112px : 36px); width: th.width - 24px; height: 32px; border-radius: 16px;
             background: Theme.secondary-container;
             Text {
                 x: 14px; width: parent.width - 28px; height: parent.height; vertical-alignment: center; overflow: elide;
@@ -402,11 +416,19 @@ export component MessagesApp inherits Rectangle {
         Rectangle {
             y: th.height - th.bar-h; height: th.bar-h; background: Theme.container;
         }
+        // Attach a photo (MMS)
+        if !root.picking-msgs: RoundButton {
+            x: 8px; y: th.height - 60px; size: 44px;
+            icon: Icons.attach; outlined: false;
+            fill: Msg.attach-path != "" ? Theme.primary-container : transparent;
+            tint: Msg.attach-path != "" ? Theme.primary : Theme.on-surface-variant;
+            clicked => { Msg.pick-attach(); }
+        }
         // Composer: grows line by line as the text wraps
         comp := Rectangle {
             // while messages are ticked the action bar takes its place
             visible: !root.picking-msgs;
-            x: 12px; y: th.height - th.bar-h + 12px; width: th.width - 84px; height: th.comp-h;
+            x: 64px; y: th.height - th.bar-h + 12px; width: th.width - 136px; height: th.comp-h;
             border-radius: min(26px, self.height / 2); background: Theme.container-highest;
             border-width: ci.has-focus ? 2px : 0px; border-color: Theme.primary;
             animate height { duration: 120ms; }
@@ -426,19 +448,21 @@ export component MessagesApp inherits Rectangle {
         RoundButton {
             visible: !root.picking-msgs;
             x: th.width - 64px; y: th.height - 64px; size: 52px;
-            icon: Icons.send-f; fill: ci.text != "" ? Theme.primary : Theme.container-high; tint: ci.text != "" ? Theme.on-primary : Theme.on-surface-variant; outlined: false;
+            icon: Icons.send-f; fill: (ci.text != "" || Msg.attach-path != "") ? Theme.primary : Theme.container-high; tint: (ci.text != "" || Msg.attach-path != "") ? Theme.on-primary : Theme.on-surface-variant; outlined: false;
             clicked => {
-                if (ci.text != "") {
+                if (ci.text != "" || Msg.attach-path != "") {
                     if (root.composing) {
                         if (root.to-number != "") {
-                            Msg.send(root.to-number, ci.text);
+                            Msg.send(root.to-number, ci.text, Msg.attach-path);
                             root.to-number = "";
                             root.composing = false;
                             ci.text = "";
+                            Msg.clear-attach();
                         }
                     } else {
-                        Msg.send(Msg.open-number, ci.text);
+                        Msg.send(Msg.open-number, ci.text, Msg.attach-path);
                         ci.text = "";
+                        Msg.clear-attach();
                     }
                 }
             }

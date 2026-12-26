@@ -693,7 +693,13 @@ export global Msg {
     // New message: contacts matching what is typed in "To"
     in property <[ContactRow]> picks;
     callback pick-search(string);
-    callback send(string, string);
+    // MMS attachment chosen in the composer
+    in-out property <string> attach-path: "";
+    in-out property <string> attach-name: "";
+    in property <image> attach-img;
+    callback pick-attach();
+    callback clear-attach();
+    callback send(string, string, string);
 }
 
 // 2048: a tile place on the board (slot), where its tile is, and how it moves
