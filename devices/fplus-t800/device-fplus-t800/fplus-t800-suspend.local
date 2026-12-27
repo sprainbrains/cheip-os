@@ -1,0 +1,8 @@
+#!/bin/sh
+# OpenRC's cached deptree on this image ignores services added after the
+# image was built, so load the T800 deep-suspend module from local.d too.
+if [ ! -d /sys/module/t800_deep_suspend ]; then
+	/usr/libexec/fplus-t800-deep-suspend-load >/dev/null 2>&1 || true
+fi
+/usr/libexec/fplus-t800-suspend mode >/dev/null 2>&1 || true
+exit 0

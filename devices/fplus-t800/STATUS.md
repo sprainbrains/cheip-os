@@ -1,6 +1,6 @@
 # Fplus T800 (`fplus-t800`) port status
 
-Kernel: mainline **7.3.6-wifi1** with the T800 patches (19 patches in
+Kernel: mainline **7.3.6-wifi1** with the T800 patches (23 patches in
 `kernel/`), consolidated DTS `mt6771-fplus-t800.dts`.
 
 | Component | Model | Status | Notes |
@@ -16,9 +16,9 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (19 patches in
 | Flashlight | MT6370 FLED (2 channels, joint torch/strobe) | Works | `CONFIG_LEDS_CLASS_FLASH=y` + `CONFIG_LEDS_MT6370_FLASH=y`; DTS `flashlight/led@0` (`led-sources = <0 1>`, 300 mA torch / 1.2 A strobe / 2.4 s timeout); `/sys/class/leds/white:flash`, writable by `cheip` (verified max brightness 23 and off). |
 | Sensors | STK3338 ALS, ICM42607 accel/gyro, MMC5603 compass on i2c-gpio | Works (with blobs for ALS) | IIO drivers; auto-rotate reads the mount matrix from the device-tree `invensense,mount-matrix` property too (fixes the 180° landscape flip) then `in_accel_*`. |
 | microSD | MSDC1 `/dev/mmcblk1p1` (ext4/vfat/exfat) | Works (ro fallback) | `fplus-t800-sdcard` OpenRC service + udev rule mounts at `/media/sdcard`; Settings > Storage and Files show the card. The tested card hit UHS write I/O errors on mainline `mtk-sd`, so the service falls back to `ro,noload`. |
-| USB | MTU3 gadget (NCM/ACM) via `cheip-usb` | Works (verified) | Peripheral-only DT + `phy-mtk-tphy` `mediatek,force-device-mode` (patch 0018); `cheip-usb` brings up serial + NCM at 172.16.42.1, host DHCP 172.16.42.x, SSH user `cheip`. Host OTG is not enabled in this image. |
+| USB | MTU3 gadget (NCM/ACM) via `cheip-usb` | Works (verified) | Peripheral-only DT + `phy-mtk-tphy` `mediatek,force-device-mode` (patch 0018); `cheip-usb` brings up serial + NCM at 172.16.42.1, host DHCP 172.16.42.x, SSH user `cheip`. Deep suspend keeps the gadget bound through suspend (patch 0022); `fplus-t800-suspend` detaches the configfs gadget, triggers the kernel `mtu3_reinit` helper (patch 0023) to re-initialize PHY/controller/CSR state, and re-attaches the gadget to the same UDC on resume. Host OTG is not enabled in this image. |
 | Storage | Internal eMMC `userdata` (`p50`); microSD MSDC1 | Works | Rootfs is ext4 on internal `userdata`; `boot_a` (`p29`) holds `boot.img`. Stock GPT is unchanged. microSD works as removable storage. |
-| Suspend | deep `mem` / s2idle | Not enabled | Deep suspend needs the `t800-deep-suspend` module (in t800-linux); not wired into this image yet. |
+| Suspend | deep `mem` / s2idle | Works | `t800-deep-suspend.ko` (SPM/SSPM/MCDI handshake + PSCI CPU_SUSPEND, loaded at boot via `fplus-t800-deep-suspend-load`) selects deep `mem`; falls back to `s2idle` without it. `fplus-t800-suspend` unbinds BTIF/magnetometer before sleep and restores them, re-initializes `mtu3` via `mtu3_reinit` and re-attaches the USB gadget after wake; `cheip-sleep` handles RTC alarms, screen-off state and auto-sleep guards (`no-sleep`, `sleep-plugged`, `sleep-with-ssh`). Verified 10/15/50 s deep sleeps, repeated cycles, `cheip-sleep`, USB/SSH, modem/LTE, shell, backlight and OVL IRQ state after resume. |
 | Headphone jack | MT6358 ACCDET | Not enabled | Jack detection (`t800-accdet`) and automatic speaker/headphone route are not built into this image. |
 | Camera | IMX214/OV8858 + CSI-RX | Not working | CSI2 capture not functional on mainline. |
 | Modem / LTE | MT6771 modem (CCCI) | Works (mainline 7.3.6) | `t800_ccci`/`t800_ccmni` kernel modules (ccmni0..ccmni7) + standalone `fplus-t800-modemd` (stock `ccci_fsd`/`ccci_mdinit` runtime). `md1:4`, SIM, LTE attach and mobile data over the modem-assigned CCMNI interface work after cold boot: `AT+EGTYPE=1`, `AT+EIFCONFIG=3`, `AT+EIAREG=1`, `AT+EDALLOW=1` and `AT+EIAAPN` before the radio cycle; the APN is taken from prefs or derived from the IMSI/provider table on first boot. `+EIF` selects the matching `ccmniN`, then `AT+EIF=<ifid>,"ifst","up",1`; verified ping/DNS/HTTP on LTE. Incoming/outgoing calls and two-way voice audio work (`+EAIC` approval, `+CLCCS`/`+CLCC` polling, `ATA` retries, number normalization, `Hostless_Speech` voice route) and SMS/MMS transport lives in modemd. Cheip shell shows operator/2G-3G-LTE/bars, Network mode chooser and APN/MMS settings; mode changes apply immediately via `AT+ERAT` + CFUN cycle (no reboot). |
@@ -68,7 +68,16 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (19 patches in
 
 ## Build-verified parts
 
-- Kernel 7.3.6 + all 19 device patches builds with `Image` + modules + DTB;
+- Deep suspend verified on the T800: `fplus-t800-suspend test` and
+  `cheip-sleep` (screen-off policy) wake on the RTC alarm, all 8 CPUs
+  return online at the same boot ID, `suspend_stats/success` increments,
+  USB gadget re-enumerates through `mtu3_reinit` and SSH works again,
+  modem stays `ready` with LTE data up, shell/backlight survive and the
+  secondary OVL IRQ stays static with no DRM timeouts. Earlier 10/15/50 s
+  deep-sleep timing tests also passed; five consecutive userspace UDC
+  detach/`mtu3_reinit`/re-attach cycles were verified. The 45 s resume
+  watchdog and hardware WDT guard the recovery path.
+- Kernel 7.3.6 + all 23 device patches builds with `Image` + modules + DTB;
   the DTS is compiled and wrapped as a MediaTek DTBO image for LK.
 - `device-fplus-t800` package is checked by `tools/device_check.py` and
   built by pmbootstrap.
@@ -83,6 +92,10 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (19 patches in
   0 does not mute the analog amp.
 - Without the optional firmware package, touch and wireless do not work
   (the kernel and image still boot).
-- Suspend, jack detection, camera and hardware video decode are open
-  items (see `docs/t800-voice-audio-plan.md` and `docs/t800-mms-plan.md` in
-  `t800-linux`).
+- Jack detection, camera and hardware video decode are open items (see
+  `docs/t800-voice-audio-plan.md` and `docs/t800-mms-plan.md` in
+  `t800-linux`). Deep suspend resumes with the USB gadget detached and
+  re-attached around a kernel `mtu3_reinit`; the host-side link is
+  briefly dropped during that resume. Rapidly repeated suspend cycles can
+  leave the vendor WMT/Wi-Fi stack without an association until a reboot;
+  single resume cycles and the USB/modem path are stable.

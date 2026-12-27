@@ -1,0 +1,348 @@
+#!/bin/sh
+# Fplus T800 (MT6771): deep-suspend device preparation and resume recovery.
+#
+# Called by /usr/libexec/cheip/cheip-sleep around the suspend.  Deep suspend
+# (mem) needs t800-deep-suspend.ko; without it fall back to s2idle (freeze).
+LOG=/var/log/fplus-t800-suspend.log
+MAG_DRV=/sys/bus/i2c/drivers/mmc5633_i2c
+MAG_STATE=/run/fplus-t800-suspend.mag
+BT_STATE=/run/fplus-t800-suspend.bt
+USB_G=/sys/kernel/config/usb_gadget/cheip
+USB_STATE=/run/fplus-t800-suspend.usb
+USB_WD_PID=/run/fplus-t800-usb-resume-watchdog.pid
+
+log() {
+	echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null
+	logger -t fplus-t800-suspend "$*" 2>/dev/null || true
+}
+
+unbind_platform() {
+	drv=$1 dev=$2
+	[ -L "/sys/bus/platform/drivers/$drv/$dev" ] || return 0
+	echo "$dev" > "/sys/bus/platform/drivers/$drv/unbind" 2>/dev/null || return 1
+	log "unbound platform $drv/$dev"
+}
+
+bind_platform() {
+	drv=$1 dev=$2
+	[ -L "/sys/bus/platform/drivers/$drv/$dev" ] && return 0
+	[ -e "/sys/bus/platform/devices/$dev" ] || return 0
+	echo "$dev" > "/sys/bus/platform/drivers/$drv/bind" 2>/dev/null || {
+		log "bind platform $drv/$dev failed"
+		return 1
+	}
+	log "bound platform $drv/$dev"
+}
+
+set_suspend_mode() {
+	# Deep suspend needs the SPM/SSPM module; otherwise use safe s2idle.
+	if [ -d /sys/module/t800_deep_suspend ]; then
+		echo deep > /sys/power/mem_sleep 2>/dev/null || true
+	else
+		echo s2idle > /sys/power/mem_sleep 2>/dev/null || true
+	fi
+}
+
+usb_dump_dmesg() {
+	{
+		echo "--- USB resume diagnostics $(date '+%F %T')"
+		echo "UDC state: $(cat "/sys/class/udc/$udc/state" 2>/dev/null) gadget: $(cat "$USB_G/UDC" 2>/dev/null)"
+		echo "typec: $(cat /sys/class/typec/port0/power_role 2>/dev/null) $(cat /sys/class/typec/port0/data_role 2>/dev/null) $(cat /sys/class/typec/port0/orientation 2>/dev/null)"
+		echo "runtime: $(cat /sys/bus/platform/devices/11201000.usb/power/runtime_status 2>/dev/null) control=$(cat /sys/bus/platform/devices/11201000.usb/power/control 2>/dev/null) wakeup=$(cat /sys/bus/platform/devices/11201000.usb/power/wakeup 2>/dev/null)"
+		echo "charger: online=$(cat /sys/class/power_supply/mt6370-charger/online 2>/dev/null) status=$(cat /sys/class/power_supply/mt6370-charger/status 2>/dev/null) batt=$(cat /sys/class/power_supply/mt6370-battery/capacity 2>/dev/null)%"
+		echo "ifname carrier: $(for n in "$saved_ifname" usb1; do [ -e "/sys/class/net/$n/carrier" ] && echo "$n=$(cat /sys/class/net/$n/carrier 2>/dev/null)"; done | tr '\n' ' ')"
+		dmesg | grep -iE 'mtu3|gadget|udc|tphy|usb-phy|11201000|forced device|pullup|usb_udc|usb_gadget' | tail -80
+	} >> "$LOG" 2>/dev/null
+}
+
+usb_setup_net() {
+	ifname=$(cat "$USB_G/functions/ncm.cheip/ifname" 2>/dev/null)
+	[ -n "$ifname" ] || ifname=$saved_ifname
+	[ -n "$ifname" ] || return 0
+	i=0
+	while [ ! -e "/sys/class/net/$ifname" ] && [ "$i" -lt 30 ]; do
+		i=$((i + 1))
+		sleep 0.1
+	done
+	if [ -e "/sys/class/net/$ifname" ]; then
+		ip addr add 172.16.42.1/24 dev "$ifname" 2>/dev/null || true
+		ip link set "$ifname" up 2>/dev/null || true
+		if ! pgrep -f 'udhcpd.*/run/cheip-udhcpd.conf' >/dev/null 2>&1; then
+			[ -f /run/cheip-udhcpd.conf ] && \
+				( udhcpd -f /run/cheip-udhcpd.conf 9>&- >/dev/null 2>&1 & )
+		fi
+		log "USB net ready ($ifname)"
+	else
+		log "USB interface $ifname absent"
+	fi
+}
+
+prepare_usb() {
+	# With the mtu3 suspend fix the gadget stays bound through deep suspend:
+	# mtu3 soft-disconnects it on suspend and reconnects it on resume.
+	[ -d "$USB_G" ] || return 0
+	udc=$(cat "$USB_G/UDC" 2>/dev/null)
+	[ -n "$udc" ] || return 0
+	ifname=$(cat "$USB_G/functions/ncm.cheip/ifname" 2>/dev/null)
+	old_state=$(cat "/sys/class/udc/$udc/state" 2>/dev/null)
+	printf '%s\n%s\n%s\n' "$udc" "$ifname" "$old_state" > "$USB_STATE"
+	usb_wd_stop
+	rm -f /run/fplus-t800-usb-resume-ok
+	log "USB gadget kept bound ($udc, $ifname, state=$old_state)"
+}
+
+usb_udc_state() {
+	cat "/sys/class/udc/$udc/state" 2>/dev/null
+}
+
+usb_net_connected() {
+	[ "$(usb_udc_state)" = configured ] || return 1
+	for n in "$saved_ifname" "$(cat "$USB_G/functions/ncm.cheip/ifname" 2>/dev/null)"; do
+		[ -n "$n" ] || continue
+		[ -e "/sys/class/net/$n/carrier" ] || continue
+		[ "$(cat "/sys/class/net/$n/carrier" 2>/dev/null)" = 1 ] && return 0
+	done
+	return 1
+}
+
+usb_wd_stop() {
+	if [ -f "$USB_WD_PID" ]; then
+		kill -9 "$(cat "$USB_WD_PID" 2>/dev/null)" 2>/dev/null || true
+		rm -f "$USB_WD_PID"
+	fi
+}
+
+wdt_arm() {
+	if exec 9>/dev/watchdog0 2>/dev/null; then
+		printf '\000' >&9 2>/dev/null || true
+	fi
+}
+
+wdt_ping() {
+	printf '\000' >&9 2>/dev/null || true
+}
+
+wdt_disarm() {
+	printf 'V' >&9 2>/dev/null || true
+	exec 9>&- 2>/dev/null || true
+}
+
+resume_usb() {
+	[ -f "$USB_STATE" ] || return 0
+	{ read -r udc; read -r saved_ifname; read -r old_state; } < "$USB_STATE"
+	[ -n "$udc" ] || { rm -f "$USB_STATE"; return 0; }
+	if [ -d "$USB_G" ]; then
+		was_configured=0
+		case "$old_state" in
+			configured|addressed) was_configured=1 ;;
+		esac
+		if [ "$was_configured" = 1 ]; then
+			# Safety net: if resume diagnostics/state handling ever gets
+			# stuck, reboot this awake system after 45 s to restore USB.
+			usb_wd_stop
+			rm -f /run/fplus-t800-usb-resume-ok
+			( sleep 45
+			  [ -e /run/fplus-t800-usb-resume-ok ] || {
+				echo "$(date '+%F %T') USB resume watchdog reboot" >> "$LOG"
+				sync
+				/sbin/reboot -f
+			  } ) >/dev/null 2>&1 &
+			echo $! > "$USB_WD_PID"
+		fi
+		# The gadget/UDC state left by mtu3 resume can look connected while
+		# the host sees nothing, and deep suspend loses PHY/controller
+		# state.  Detach the configfs gadget, re-initialize the USB PHY and
+		# controller through mtu3_reinit (without tearing down the mtu3
+		# platform device), then re-attach the gadget to the same UDC.
+		log "USB after resume: state=$(usb_udc_state) carrier=$([ -n "$saved_ifname" ] && cat "/sys/class/net/$saved_ifname/carrier" 2>/dev/null); reinitializing mtu3"
+		wdt_arm
+		rebind_ok=0
+		attempt=1
+		while [ "$attempt" -le 2 ] && [ "$rebind_ok" != 1 ]; do
+			wdt_ping
+			det_err=$(echo "" > "$USB_G/UDC" 2>&1)
+			[ -z "$det_err" ] || log "USB UDC detach attempt $attempt: $det_err"
+			pkill -x udhcpd 2>/dev/null || true
+			sleep 1
+			wdt_ping
+			if [ -w "/sys/bus/platform/devices/$udc/mtu3_reinit" ]; then
+				rerr=$(echo 1 > "/sys/bus/platform/devices/$udc/mtu3_reinit" 2>&1)
+				if [ -z "$rerr" ]; then
+					attached=0
+					aerr=
+					n=0
+					while [ "$n" -lt 5 ]; do
+						wdt_ping
+						aerr=$(echo "$udc" > "$USB_G/UDC" 2>&1)
+						if [ -z "$aerr" ]; then
+							attached=1
+							break
+						fi
+						sleep 1
+						n=$((n + 1))
+					done
+					if [ "$attached" = 1 ]; then
+						usb_setup_net
+						rebind_ok=1
+						n=0
+						while [ "$was_configured" = 1 ] && [ "$n" -lt 20 ]; do
+							wdt_ping
+							usb_net_connected && break
+							sleep 0.5
+							n=$((n + 1))
+						done
+						if [ "$was_configured" = 1 ] && ! usb_net_connected; then
+							rebind_ok=0
+							log "USB host did not configure after attempt $attempt (udc=$(usb_udc_state))"
+						fi
+					else
+						log "USB UDC re-attach attempt $attempt failed: $aerr (udc=$(cat "$USB_G/UDC" 2>/dev/null) present=$(ls /sys/class/udc 2>/dev/null | tr '\n' ' '))"
+					fi
+				else
+					log "USB mtu3 reinit attempt $attempt failed: $rerr"
+				fi
+			else
+				log "USB mtu3_reinit sysfs missing for $udc"
+				sleep 1
+			fi
+			attempt=$((attempt + 1))
+		done
+		if [ "$was_configured" = 1 ] && ! usb_net_connected; then
+			log "USB did not reconnect (state=$(usb_udc_state)); rebooting to restore USB"
+			usb_dump_dmesg
+			sync
+			# Keep the hardware watchdog armed across reboot -f so a
+			# stuck kernel still resets itself after 31 s.
+			/sbin/reboot -f 2>/dev/null || true
+			echo b > /proc/sysrq-trigger 2>/dev/null || true
+			rm -f "$USB_STATE"
+			return 0
+		fi
+		wdt_disarm
+		st=$(cat "/sys/class/udc/$udc/state" 2>/dev/null)
+		log "USB state after resume: $st (carrier=$([ -n "$saved_ifname" ] && cat "/sys/class/net/$saved_ifname/carrier" 2>/dev/null))"
+		usb_setup_net
+		: > /run/fplus-t800-usb-resume-ok
+		usb_wd_stop
+	fi
+	rm -f "$USB_STATE"
+}
+
+prepare() {
+	mkdir -p /run
+	: > /run/fplus-t800-suspended
+	set_suspend_mode
+
+	# The vendor MT6631 BTIF driver rejects suspend; stop the BT stack,
+	# drop t1100_bt, unbind the platform driver, and restore it on resume.
+	rc-service bluetooth stop >/dev/null 2>&1 || true
+	rmmod t1100_bt 2>/dev/null || true
+	if ! unbind_platform mtk_btif mtk_btif; then
+		log "warning: mtk_btif unbind failed"
+	fi
+	if lsmod | grep -q '^t1100_bt '; then
+		echo 0 > "$BT_STATE"
+	else
+		echo 1 > "$BT_STATE"
+	fi
+
+	# MMC5603 magnetometer regcache restore warns on resume; unbind it.
+	mag=$(cat "$MAG_STATE" 2>/dev/null)
+	if [ -z "$mag" ]; then
+		for p in "$MAG_DRV"/*-0030; do
+			[ -L "$p" ] || continue
+			mag=${p##*/}
+		done
+	fi
+	if [ -n "$mag" ] && [ -L "$MAG_DRV/$mag" ]; then
+		echo "$mag" > "$MAG_DRV/unbind" 2>/dev/null && {
+			echo "$mag" > "$MAG_STATE"
+			log "unbound magnetometer $mag"
+		}
+	fi
+
+	prepare_usb
+}
+
+resume() {
+	rm -f /run/fplus-t800-suspended
+	resume_usb
+
+	# Rebind the BT transport and reload the vendor HCI driver if needed.
+	if [ -L /sys/bus/platform/drivers/mtk_btif/mtk_btif ] || \
+	   [ -e /sys/bus/platform/devices/mtk_btif ]; then
+		bind_platform mtk_btif mtk_btif || true
+	fi
+	if [ -e /sys/class/net/wlan0 ] && \
+	   ! lsmod | grep -q '^t1100_bt '; then
+		modprobe t1100_bt >/dev/null 2>&1 || true
+	fi
+	if ! rc-service bluetooth status >/dev/null 2>&1; then
+		rc-service bluetooth start >/dev/null 2>&1 || true
+	fi
+	rc-service bluealsa status >/dev/null 2>&1 || \
+		rc-service bluealsa start >/dev/null 2>&1 || true
+	( i=0
+	  while [ ! -d /sys/class/bluetooth/hci0 ] && [ "$i" -lt 20 ]; do
+		i=$((i + 1)); sleep 1
+	  done
+	  command -v rfkill >/dev/null 2>&1 && rfkill unblock bluetooth
+	  n=0
+	  while [ "$n" -lt 5 ]; do
+		n=$((n + 1))
+		bluetoothctl power on >/dev/null 2>&1 && break
+		sleep 2
+	  done ) >/dev/null 2>&1 &
+
+	# Rebind the magnetometer.
+	mag=$(cat "$MAG_STATE" 2>/dev/null)
+	if [ -n "$mag" ] && [ -e "$MAG_DRV/bind" ]; then
+		echo "$mag" > "$MAG_DRV/bind" 2>/dev/null && \
+			log "bound magnetometer $mag"
+	fi
+
+	# Wi-Fi usually survives; if wlan0 vanished, rerun the bring-up script
+	# asynchronously so a slow WMT reset does not block userspace resume.
+	if [ ! -e /sys/class/net/wlan0 ] && \
+	   [ -x /usr/libexec/fplus-t800-connectivity ]; then
+		log "wlan0 missing after resume, restarting connectivity"
+		( /usr/libexec/fplus-t800-connectivity >/dev/null 2>&1 & )
+	fi
+}
+
+case "${1:-}" in
+	prepare) prepare ;;
+	resume)  resume ;;
+	mode)    set_suspend_mode; cat /sys/power/mem_sleep ;;
+	test)
+		secs=${2:-20}
+		prepare
+		set_suspend_mode
+		state=freeze
+		[ -d /sys/module/t800_deep_suspend ] && state=mem
+		# Arm the RTC alarm only after prepare: stopping services or
+		# unloading BT can take longer than a short test timeout.
+		echo 0 > /sys/class/rtc/rtc0/wakealarm 2>/dev/null
+		echo "+$secs" > /sys/class/rtc/rtc0/wakealarm || {
+			resume
+			exit 1
+		}
+		alarm=$(cat /sys/class/rtc/rtc0/wakealarm 2>/dev/null)
+		if [ -z "$alarm" ]; then
+			log "test: RTC alarm did not arm"
+			resume
+			exit 1
+		fi
+		log "test: state=$state alarm=${secs}s"
+		echo "$state" > /sys/power/state
+		rc=$?
+		resume
+		log "test: resumed rc=$rc"
+		exit $rc
+		;;
+	*)
+		echo "usage: $0 prepare|resume|mode|test [seconds]" >&2
+		exit 2
+		;;
+esac
+exit 0

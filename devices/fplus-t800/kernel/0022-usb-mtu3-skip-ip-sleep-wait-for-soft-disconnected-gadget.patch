@@ -1,0 +1,36 @@
+From: Cheip OS port <maintainer@localhost>
+Date: Sun, 27 Dec 2026
+Subject: [PATCH] usb: mtu3: skip IP sleep wait for a soft-disconnected gadget
+
+When the T800 enters deep suspend with the USB gadget bound, mtu3 performs
+a soft disconnect in ssusb_gadget_suspend() and powers down the device IP.
+On MT6771 the controller then never raises SSUSB_IP_SLEEP_STS, so
+wait_for_ip_sleep() times out after 100 ms with -EBUSY and aborts the whole
+system suspend.  The unbound-UDC path already skips this wait because
+mtu->is_active is 0; do the same when a bound gadget was just
+soft-disconnected.  The gadget is re-attached by ssusb_gadget_resume() on
+resume, keeping the USB network alive across suspend.
+
+---
+--- a/drivers/usb/mtu3/mtu3_plat.c
++++ b/drivers/usb/mtu3/mtu3_plat.c
+@@ -538,7 +538,18 @@
+ 		return -EINVAL;
+ 	}
+ 
+-	ret = wait_for_ip_sleep(ssusb);
++	/*
++	 * In peripheral mode with a bound gadget ssusb_gadget_suspend()
++	 * soft-disconnects the gadget and powers down the device IP, but
++	 * MT6771 never sets SSUSB_IP_SLEEP_STS afterwards: waiting here
++	 * fails with -EBUSY and aborts system suspend.  The unbound-UDC path
++	 * already skips the wait because is_active is 0, so skip it for the
++	 * soft-disconnected bound gadget as well.
++	 */
++	if (ssusb->is_host || !ssusb->u3d || !ssusb->u3d->gadget_driver)
++		ret = wait_for_ip_sleep(ssusb);
++	else
++		ret = 0;
+ 	if (ret)
+ 		goto sleep_err;
+ 

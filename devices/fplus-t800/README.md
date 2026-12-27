@@ -177,8 +177,11 @@ linuxkms/femtovg, touch binds automatically, Wi-Fi connects and passes
 traffic, Bluetooth and the MT6370 flashlight work, battery charging is
 reported, the FocalTech fingerprint sensor captures, enrolls and verifies
 a finger and unlocks the lock screen with the optional runtime blobs, and
-the `Cheip OS` NCM/ACM gadget provides SSH at 172.16.42.1. Display, touch,
-GPU, Wi-Fi/Bluetooth, flashlight, battery/charging, speaker/mic route,
-USB gadget, ambient light, fingerprint and auto-rotate are wired; host
-OTG, suspend, headphone-jack detection, camera, modem, GPS and hardware
-video decode are not enabled.
+the `Cheip OS` NCM/ACM gadget provides SSH at 172.16.42.1. Deep suspend
+and resume (RTC wake, USB gadget detach/`mtu3_reinit`/re-attach, modem/LTE and shell) work
+through the `t800-deep-suspend` module and `fplus-t800-suspend`/
+`cheip-sleep`; SMS/MMS, LTE data and calls with two-way voice run through
+`fplus-t800-modemd`. Display, touch, GPU, Wi-Fi/Bluetooth, flashlight,
+battery/charging, speaker/mic route, USB gadget, ambient light,
+fingerprint and auto-rotate are wired; host OTG, headphone-jack
+detection, camera, GPS and hardware video decode are not enabled.

@@ -1,0 +1,35 @@
+#!/bin/sh
+# Resolve psci_cpu_suspend_enter (not exported by the kernel) and load the
+# T800 SPM/SSPM deep-suspend module.  Safe to run more than once.
+set -u
+
+MODDIR="/lib/modules/$(uname -r)/updates"
+MOD="$MODDIR/t800-deep-suspend.ko"
+LOG=/var/log/fplus-t800-suspend.log
+
+log() {
+	echo "$(date '+%F %T') $*" >> "$LOG" 2>/dev/null
+	logger -t fplus-t800-suspend "$*" 2>/dev/null || true
+}
+
+[ -d /sys/module/t800_deep_suspend ] && exit 0
+[ -f "$MOD" ] || {
+	log "module not found: $MOD"
+	exit 1
+}
+
+addr=$(awk '$3 == "psci_cpu_suspend_enter" { print $1; exit }' /proc/kallsyms)
+case "$addr" in
+	""|*[!0-9a-fA-F]*|0000000000000000)
+		log "cannot resolve psci_cpu_suspend_enter"
+		exit 1
+		;;
+esac
+
+INSMOD=$(command -v insmod || echo /sbin/insmod)
+if "$INSMOD" "$MOD" psci_addr="0x$addr" wake_src_clr=0x20; then
+	log "loaded (psci_addr=0x$addr)"
+	exit 0
+fi
+log "insmod failed"
+exit 1

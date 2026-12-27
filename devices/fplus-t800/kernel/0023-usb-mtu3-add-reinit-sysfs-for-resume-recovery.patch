@@ -1,0 +1,119 @@
+From: Cheip OS port <maintainer@localhost>
+Date: Sun, 27 Dec 2026
+Subject: [PATCH] usb: mtu3: add mtu3_reinit sysfs to re-initialize PHY and controller
+
+Deep suspend on MT6771 loses USB PHY and controller register state, so the
+controller does not enumerate after resume.  Expose a root-only
+mtu3_reinit sysfs attribute which, after the configfs gadget has been
+detached from the UDC, runs the full PHY exit/init/power cycle, re-enables
+the clocks, resets the controller IP, re-enables the device port, and
+re-initializes the device CSR registers (including DEVICE_CONF, MISC_CTRL
+VBUS bits and QMU format).  The gadget can then be re-attached to the same
+UDC device without tearing down the mtu3 platform gadget device (which
+would otherwise force repeated netdev device_move).
+
+---
+--- a/drivers/usb/mtu3/mtu3_plat.c
++++ b/drivers/usb/mtu3/mtu3_plat.c
+@@ -324,6 +324,50 @@
+ 	return 0;
+ }
+ 
++static ssize_t mtu3_reinit_store(struct device *dev,
++				 struct device_attribute *attr,
++				 const char *buf, size_t count)
++{
++	struct ssusb_mtk *ssusb = dev_get_drvdata(dev);
++	int ret;
++
++	if (!ssusb)
++		return -ENODEV;
++	if (ssusb->u3d && ssusb->u3d->gadget_driver)
++		return -EBUSY;
++
++	pm_runtime_get_sync(dev);
++	ssusb_phy_power_off(ssusb);
++	ssusb_phy_exit(ssusb);
++	clk_bulk_disable_unprepare(BULK_CLKS_CNT, ssusb->clks);
++
++	ret = clk_bulk_prepare_enable(BULK_CLKS_CNT, ssusb->clks);
++	if (ret)
++		goto out;
++	ret = ssusb_phy_init(ssusb);
++	if (ret) {
++		clk_bulk_disable_unprepare(BULK_CLKS_CNT, ssusb->clks);
++		goto out;
++	}
++	ret = ssusb_phy_power_on(ssusb);
++	if (ret) {
++		ssusb_phy_exit(ssusb);
++		clk_bulk_disable_unprepare(BULK_CLKS_CNT, ssusb->clks);
++		goto out;
++	}
++	ssusb_ip_sw_reset(ssusb);
++	if (ssusb->u3d) {
++		ret = mtu3_reinit_hw(ssusb->u3d);
++		if (ret)
++			goto out;
++	}
++	dev_info(dev, "USB controller/PHY re-initialized\n");
++out:
++	pm_runtime_put(dev);
++	return ret ? ret : count;
++}
++static DEVICE_ATTR(mtu3_reinit, 0200, NULL, mtu3_reinit_store);
++
+ static int mtu3_probe(struct platform_device *pdev)
+ {
+ 	struct device_node *node = pdev->dev.of_node;
+@@ -434,6 +478,11 @@
+ 	pm_runtime_put_autosuspend(dev);
+ 	pm_runtime_forbid(dev);
+ 
++	ret = device_create_file(dev, &dev_attr_mtu3_reinit);
++	if (ret)
++		dev_warn(dev, "failed to create mtu3_reinit sysfs file: %d\n",
++			 ret);
++
+ 	return 0;
+ 
+ host_exit:
+@@ -454,6 +503,7 @@
+ {
+ 	struct ssusb_mtk *ssusb = platform_get_drvdata(pdev);
+ 
++	device_remove_file(&pdev->dev, &dev_attr_mtu3_reinit);
+ 	pm_runtime_get_sync(&pdev->dev);
+ 
+ 	switch (ssusb->dr_mode) {
+--- a/drivers/usb/mtu3/mtu3_core.c
++++ b/drivers/usb/mtu3/mtu3_core.c
+@@ -666,6 +666,18 @@
+ 		mtu3_writel(mbase, U3D_QFCR, ~0x0);
+ }
+ 
++int mtu3_reinit_hw(struct mtu3 *mtu)
++{
++	int ret;
++
++	mtu3_device_reset(mtu);
++	ret = mtu3_device_enable(mtu);
++	if (ret)
++		return ret;
++	mtu3_regs_init(mtu);
++	return 0;
++}
++
+ static irqreturn_t mtu3_link_isr(struct mtu3 *mtu)
+ {
+ 	void __iomem *mbase = mtu->mac_base;
+--- a/drivers/usb/mtu3/mtu3.h
++++ b/drivers/usb/mtu3/mtu3.h
+@@ -433,6 +433,7 @@
+ void mtu3_deconfig_ep(struct mtu3 *mtu, struct mtu3_ep *mep);
+ void mtu3_ep_stall_set(struct mtu3_ep *mep, bool set);
+ void mtu3_start(struct mtu3 *mtu);
++int mtu3_reinit_hw(struct mtu3 *mtu);
+ void mtu3_stop(struct mtu3 *mtu);
+ void mtu3_dev_on_off(struct mtu3 *mtu, int is_on);
+ 

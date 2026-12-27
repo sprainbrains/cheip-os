@@ -1,0 +1,34 @@
+#!/sbin/openrc-run
+description="Fplus T800 deep suspend module and mode"
+
+depend() {
+	need localmount
+	after modules udev
+	before cheip-shell
+}
+
+start() {
+	ebegin "Loading Fplus T800 deep suspend support"
+	if /usr/libexec/fplus-t800-deep-suspend-load; then
+		/usr/libexec/fplus-t800-suspend mode >/dev/null 2>&1 || true
+		eend 0
+	else
+		ewarn "t800-deep-suspend not loaded; falling back to s2idle"
+		/usr/libexec/fplus-t800-suspend mode >/dev/null 2>&1 || true
+		eend 0
+	fi
+}
+
+stop() {
+	# The module registers suspend/syscore callbacks and has no module_exit.
+	return 0
+}
+
+status() {
+	if [ -d /sys/module/t800_deep_suspend ]; then
+		einfo "deep suspend module is loaded"
+		return 0
+	fi
+	einfo "deep suspend module is not loaded (s2idle fallback)"
+	return 3
+}

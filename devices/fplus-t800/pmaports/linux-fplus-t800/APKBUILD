@@ -34,6 +34,10 @@ source="https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz
 	0017-power-supply-add-mt6358-gauge.patch
 	0018-phy-mediatek-tphy-force-device-mode.patch
 	0019-asoc-mediatek-guard-pcm-pointer-for-hostless-dais.patch
+	0020-drm-mediatek-ovl-clear-interrupt-enable-on-start.patch
+	0021-asoc-mediatek-fix-adda-ul-iir-for-voice-rates.patch
+	0022-usb-mtu3-skip-ip-sleep-wait-for-soft-disconnected-gadget.patch
+	0023-usb-mtu3-add-reinit-sysfs-for-resume-recovery.patch
 	mt6771-fplus-t800.dts
 	t800-modem.dtsi
 	config-fplus-t800.aarch64
@@ -53,7 +57,9 @@ source="https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz
 	t800_ccci_hw.h
 	t800_ccci_uapi.h
 	t800_ccif_regs.h
-	t800-ccci-Makefile"
+	t800-ccci-Makefile
+	t800-deep-suspend.c
+	t800-deep-suspend-Makefile"
 builddir="$srcdir/linux-$pkgver"
 
 prepare() {
@@ -68,6 +74,10 @@ prepare() {
 	cp "$srcdir"/t800_ccci*.c "$srcdir"/t800_ccci*.h \
 		"$srcdir"/t800_ccif_regs.h "$srcdir/t800-ccci-src/"
 	cp "$srcdir"/t800-ccci-Makefile "$srcdir/t800-ccci-src/Makefile"
+	mkdir -p "$srcdir/t800-deep-suspend-src"
+	cp "$srcdir"/t800-deep-suspend.c "$srcdir/t800-deep-suspend-src/"
+	cp "$srcdir"/t800-deep-suspend-Makefile \
+		"$srcdir/t800-deep-suspend-src/Makefile"
 }
 
 build() {
@@ -76,6 +86,8 @@ build() {
 		KBUILD_BUILD_VERSION="$((pkgrel + 1))-$_flavor"
 	make -j"$(nproc)" ARCH="$_carch" CC="${CC:-gcc}" \
 		M="$srcdir/t800-ccci-src" CONFIG_FUNCTION_ALIGNMENT=0 modules
+	make -j"$(nproc)" ARCH="$_carch" CC="${CC:-gcc}" \
+		M="$srcdir/t800-deep-suspend-src" CONFIG_FUNCTION_ALIGNMENT=0 modules
 }
 
 package() {
@@ -96,6 +108,9 @@ package() {
 
 	make -C "$builddir" ARCH="$_carch" CC="${CC:-gcc}" \
 		M="$srcdir/t800-ccci-src" CONFIG_FUNCTION_ALIGNMENT=0 \
+		INSTALL_MOD_PATH="$pkgdir" INSTALL_MOD_STRIP=1 modules_install
+	make -C "$builddir" ARCH="$_carch" CC="${CC:-gcc}" \
+		M="$srcdir/t800-deep-suspend-src" CONFIG_FUNCTION_ALIGNMENT=0 \
 		INSTALL_MOD_PATH="$pkgdir" INSTALL_MOD_STRIP=1 modules_install
 	rm -f "$pkgdir"/lib/modules/*/build "$pkgdir"/lib/modules/*/source
 	install -Dm644 "$builddir"/include/config/kernel.release \
@@ -143,4 +158,10 @@ e5570087384e819ac4b71ecd40c03812a5788b2e872007c8671ce8fe49495fe135936b6c4923c60e
 3fa78a4c4aef861d1371572ef902fb064537b8af9f9b37f330d74281e723d29dd317ea2a3b5f1f73e3ba4f79967baeb391ed2da382f70610d29decbec2d00515  t800_ccif_regs.h
 d888149b1d0f47e68c5130346ff558d3f5fa28813a6d9942959fdbed3429e570cc8e9eaa0d6b3c53c1eda8b849de96c026587c8b7804c9d7d288b50e9beeac20  t800-ccci-Makefile
 6bcba44aa093908f8b11c7b667783906336f77a539c29fe0bbde79e7d7b58f2310a5ba5ac4c492e62e64065acb79ebbb5085666b0f12b2f4c5772fc9e129f313  0019-asoc-mediatek-guard-pcm-pointer-for-hostless-dais.patch
+3617a5733a75d9f98e1c558a18c52f68dcbcaef86ab6a0c695f563bcca7fcdeabfd0f91e19fac68b524020399c2ae6ca6f58757bf87bd2b2c78b652f57a7d07f  0020-drm-mediatek-ovl-clear-interrupt-enable-on-start.patch
+26fb85b0f723a5eabe20f3b73a4c0058960cbf48f2d33655ec5315bdcd7aabf6bd51981c44cf4a360f39c0e2886fa1a9b436549cc3c1c963183b56a0992bb14b  0021-asoc-mediatek-fix-adda-ul-iir-for-voice-rates.patch
+3deb61fc8838cb7292d9f9b2b2ab458d5d36c35ff372d190887d522082c4c3eb0ba730b7e0819840fbc5dc2fc06560c90abd820de9ed391765cdd182f5fb0328  0022-usb-mtu3-skip-ip-sleep-wait-for-soft-disconnected-gadget.patch
+2ff3149ec3002d5b1b11a0529c365665700f7f56af01c3a0c4abb42350b04dee41fb1955968c61c0037430c0b6c9d5f87f2fe489fc3578617a41cba56977cfd0  0023-usb-mtu3-add-reinit-sysfs-for-resume-recovery.patch
+42181cc9e7a805adb1d84578a774a42e0ee6b86874cac8f75561b5143764237a930f13fccf22a877b2c07a63ee7d751ae1e3c5a5669fcf7b8797550ff58f8d78  t800-deep-suspend.c
+7ba8290a7202e747a63b3d784d9f7a7c399f6b4bcd69273292ce3654b43da430b2192f94d9b4c76bc394325283ab02c55abdafe54e2da98e8260929214abe33d  t800-deep-suspend-Makefile
 "

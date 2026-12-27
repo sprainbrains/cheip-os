@@ -1,0 +1,26 @@
+Subject: [PATCH] drm/mediatek: ovl: clear interrupt enable when starting OVL
+
+The bootloader may leave OVL_INTEN bits set on a secondary overlay
+block such as OVL_2L0.  The DRM driver enables vblank interrupts only on
+the primary OVL0, but registers the vblank callback on every component in
+the DDP path.  A leftover enabled INTEN on OVL_2L0 therefore raises a
+second interrupt per frame, which double-counts vblanks and decrements
+cmdq_vblank_cnt twice per frame.  On T800 this produces "CMDQ execute
+command timeout" warnings after deep resume and eventually leaves DRM
+commits or system resume wedged when the primary vblank callback races
+with the stale secondary interrupt.
+
+Clear DISP_REG_OVL_INTEN in mtk_ovl_start() before enabling the block so
+every OVL instance starts with interrupts masked.
+mtk_ovl_enable_vblank() re-enables only the primary OVL0 when required.
+---
+--- a/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
++++ b/drivers/gpu/drm/mediatek/mtk_disp_ovl.c
+@@ -268,5 +268,6 @@ void mtk_ovl_start(struct device *dev)
+ 		reg = reg | OVL_LAYER_SMI_ID_EN;
+ 		writel_relaxed(reg, ovl->regs + DISP_REG_OVL_DATAPATH_CON);
+ 	}
++	writel_relaxed(0x0, ovl->regs + DISP_REG_OVL_INTEN);
+ 	writel_relaxed(0x1, ovl->regs + DISP_REG_OVL_EN);
+ }
+

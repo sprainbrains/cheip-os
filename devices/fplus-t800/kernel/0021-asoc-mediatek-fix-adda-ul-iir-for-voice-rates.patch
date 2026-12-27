@@ -1,0 +1,51 @@
+From: Cheip OS port <maintainer@localhost>
+Date: Sun, 27 Dec 2026
+Subject: [PATCH] ASoC: mediatek: fix MT8183 ADDA UL IIR setup for voice rates
+
+The MT6771 modem voice path opens ADDA UL1 at 8 kHz or 16 kHz.  The
+default 35 Hz @ 48 kHz IIR coefficients and enabled IIR mode cut off
+the call microphone audio.  Match the vendor set_chip_adc_in() setup
+for 8/16 kHz voice: select IIR mode 1 and leave the IIR enable bit
+clear.  Keep the existing 48 kHz coefficients for media capture.
+
+---
+--- a/sound/soc/mediatek/mt8183/mt8183-dai-adda.c
++++ b/sound/soc/mediatek/mt8183/mt8183-dai-adda.c
+@@ -340,16 +340,28 @@
+ 
+ 		ul_src_con0 |= (voice_mode << 17) & (0x7 << 17);
+ 
+-		/* enable iir */
+-		ul_src_con0 |= (1 << UL_IIR_ON_TMP_CTL_SFT) &
+-			       UL_IIR_ON_TMP_CTL_MASK_SFT;
++		if (rate == 8000 || rate == 16000) {
++			/*
++			 * Voice-call rate: match the MT6771 vendor
++			 * set_chip_adc_in(): hardware IIR mode 1 and the IIR
++			 * enable bit clear.  The 35 Hz @ 48 kHz coefficients
++			 * below are wrong for 8/16 kHz voice and their IIR
++			 * would cut off the microphone audio.
++			 */
++			ul_src_con0 |= (1 << UL_IIRMODE_CTL_SFT) &
++				       UL_IIRMODE_CTL_MASK_SFT;
++		} else {
++			/* enable iir */
++			ul_src_con0 |= (1 << UL_IIR_ON_TMP_CTL_SFT) &
++				       UL_IIR_ON_TMP_CTL_MASK_SFT;
+ 
+-		/* 35Hz @ 48k */
+-		regmap_write(afe->regmap, AFE_ADDA_IIR_COEF_02_01, 0x00000000);
+-		regmap_write(afe->regmap, AFE_ADDA_IIR_COEF_04_03, 0x00003FB8);
+-		regmap_write(afe->regmap, AFE_ADDA_IIR_COEF_06_05, 0x3FB80000);
+-		regmap_write(afe->regmap, AFE_ADDA_IIR_COEF_08_07, 0x3FB80000);
+-		regmap_write(afe->regmap, AFE_ADDA_IIR_COEF_10_09, 0x0000C048);
++			/* 35Hz @ 48k */
++			regmap_write(afe->regmap, AFE_ADDA_IIR_COEF_02_01, 0x00000000);
++			regmap_write(afe->regmap, AFE_ADDA_IIR_COEF_04_03, 0x00003FB8);
++			regmap_write(afe->regmap, AFE_ADDA_IIR_COEF_06_05, 0x3FB80000);
++			regmap_write(afe->regmap, AFE_ADDA_IIR_COEF_08_07, 0x3FB80000);
++			regmap_write(afe->regmap, AFE_ADDA_IIR_COEF_10_09, 0x0000C048);
++		}
+ 
+ 		regmap_write(afe->regmap, AFE_ADDA_UL_SRC_CON0, ul_src_con0);
+ 

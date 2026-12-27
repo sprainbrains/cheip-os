@@ -22,6 +22,9 @@ for f in "$DEV"/kernel/t800-ccci/*; do
 	[ "$base" = Makefile ] && base=t800-ccci-Makefile
 	cp "$f" "$K/$base"
 done
+# Out-of-tree deep-suspend module source.
+cp "$DEV/kernel/t800-deep-suspend/t800-deep-suspend.c" "$K/"
+cp "$DEV/kernel/t800-deep-suspend/Makefile" "$K/t800-deep-suspend-Makefile"
 # Standalone modemd sources are shipped in modemd/; flatten for abuild.
 for f in "$D"/modemd/*.c "$D"/modemd/*.h; do
 	cp "$f" "$D/$(basename "$f")"
