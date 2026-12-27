@@ -648,8 +648,8 @@ Header { text: @tr("Typing"); }
         MainRow { last: true; icon: Icons.gesture-f; hue: 3; label: @tr("Gestures"); detail: @tr("What pressing power twice opens"); clicked => { Settings.row-clicked("nav:gestures"); } }
         Header { text: @tr("Display size"); }
         // everything on the screen smaller or larger: a step of this screen's own scale
-        for r[i] in [@tr("Small"), @tr("Default"), @tr("Large")]: RadioRow {
-            first: i == 0; last: i == 2;
+        for r[i] in [@tr("Very small"), @tr("Small"), @tr("Default"), @tr("Large")]: RadioRow {
+            first: i == 0; last: i == 3;
             label: r; on: Sys.display-size == i;
             clicked => { Sys.set-display-size(i); }
         }

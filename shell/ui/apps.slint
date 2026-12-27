@@ -204,7 +204,7 @@ export component CalendarApp inherits Rectangle {
         }
         Segmented {
             x: 16px; y: 252px; width: parent.width - 32px;
-            items: ["None", "30 min", "1 hour", "2 hours"];
+            items: [@tr("None"), @tr("30 min"), @tr("1 hour"), @tr("2 hours")];
             selected: root.ev-remind;
             picked(i) => { root.ev-remind = i; }
         }
@@ -882,7 +882,7 @@ export component WlView inherits Rectangle {
         y: root.top; height: root.ah;
         CheipLoader { size: 72px; }
         // only real news under the loader (a slow first start), never "Opening"
-        if Shell.wl-status != "Opening…": Text {
+        if Shell.wl-status != @tr("Opening…"): Text {
             y: parent.height / 2 + 68px;
             x: 32px; width: parent.width - 64px;
             text: Shell.wl-status; horizontal-alignment: center; wrap: word-wrap;

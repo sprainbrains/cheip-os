@@ -58,11 +58,16 @@ fn kind_id(k: &Kind) -> i32 {
 fn when(modified: i64) -> String {
     let age = chrono::Local::now().timestamp() - modified;
     if age < 86_400 {
-        "Today".into()
+        crate::i18n::tr("Today")
     } else if age < 2 * 86_400 {
-        "Yesterday".into()
+        crate::i18n::tr("Yesterday")
     } else {
-        chrono::DateTime::from_timestamp(modified, 0).map(|d| d.format("%b %-d, %Y").to_string()).unwrap_or_default()
+        chrono::DateTime::from_timestamp(modified, 0)
+            .map(|d| {
+                let date = d.date_naive();
+                format!("{} {}", crate::calendar::short_label(date), date.format("%Y"))
+            })
+            .unwrap_or_default()
     }
 }
 
@@ -71,7 +76,7 @@ fn info(e: &Entry, meta: Option<&Meta>) -> String {
         return i;
     }
     match e.kind {
-        Kind::Dir => format!("Folder · {}", when(e.modified)),
+        Kind::Dir => format!("{} · {}", crate::i18n::tr("Folder"), when(e.modified)),
         _ => format!("{} · {}", files::human_size(e.size), when(e.modified)),
     }
 }
@@ -104,7 +109,7 @@ fn row(fx: &mut FilesState, e: &Entry) -> FileRow {
 }
 
 fn plural(n: usize) -> String {
-    format!("{n} {}", if n == 1 { "item" } else { "items" })
+    crate::i18n::trf("%1 %2", &[&n.to_string(), &crate::i18n::tr(if n == 1 { "item" } else { "items" })])
 }
 
 /// The selection count and, with one item, its name (for Rename)
@@ -156,9 +161,9 @@ fn run_job(ui: &AppWindow, st: &mut State, label: String, job: impl FnOnce() -> 
 /// "3 items copied", or the first error and how many more
 fn job_message(done: usize, errors: Vec<String>, verb: &str) -> String {
     match errors.len() {
-        0 => format!("{} {verb}", plural(done)),
+        0 => format!("{} {}", plural(done), crate::i18n::tr(verb)),
         1 => errors[0].clone(),
-        n => format!("{} (and {} more problems)", errors[0], n - 1),
+        n => crate::i18n::trf("%1 (and %2 more problems)", &[&errors[0], &(n - 1).to_string()]),
     }
 }
 
@@ -183,15 +188,15 @@ pub fn push_home(ui: &AppWindow, st: &State) {
             let n = items.len();
             CatRow {
                 id: c.id().into(),
-                label: c.label().into(),
+                label: crate::i18n::tr(c.label()).into(),
                 glyph: glyph(ui, c),
-                detail: format!("{n} {} · {}", if n == 1 { "item" } else { "items" }, files::human_size(media::total_size(&items))).into(),
+                detail: format!("{} · {}", plural(n), files::human_size(media::total_size(&items))).into(),
             }
         })
         .collect();
     f.set_categories(model(cats));
     if let Some((used, total)) = files::disk_usage(&home) {
-        f.set_storage(format!("{} free of {}", files::human_size(total.saturating_sub(used)), files::human_size(total)).into());
+        f.set_storage(crate::i18n::trf("%1 free of %2", &[&files::human_size(total.saturating_sub(used)), &files::human_size(total)]).into());
         f.set_storage_ratio(if total > 0 { used as f32 / total as f32 } else { 0.0 });
         let s = ui.global::<Settings>();
         s.set_storage_used(files::human_size(used).into());
@@ -202,7 +207,8 @@ pub fn push_home(ui: &AppWindow, st: &State) {
         f.set_sd_ready(true);
         f.set_sd_label(label.into());
         let ro = if files::sdcard_readonly() { format!("{} · ", crate::i18n::tr("Read-only")) } else { String::new() };
-        f.set_sd_storage(format!("{}{} free of {}", ro, files::human_size(total.saturating_sub(used)), files::human_size(total)).into());
+        let free = crate::i18n::trf("%1 free of %2", &[&files::human_size(total.saturating_sub(used)), &files::human_size(total)]);
+        f.set_sd_storage(format!("{ro}{free}").into());
         f.set_sd_ratio(if total > 0 { used as f32 / total as f32 } else { 0.0 });
     } else {
         f.set_sd_ready(false);
@@ -217,16 +223,16 @@ fn push_list(ui: &AppWindow, st: &mut State) {
     let rows: Vec<FileRow> = list.iter().map(|e| row(fx, e)).collect();
     let f = ui.global::<Files>();
     let n = rows.len();
-    f.set_count_label(format!("{n} {}", if n == 1 { "item" } else { "items" }).into());
+    f.set_count_label(plural(n).into());
     f.set_entries(model(rows));
     push_sel(ui, fx);
     let home = files::home();
     let at_home = st.cwd == home;
     let at_sd = st.cwd == std::path::Path::new("/media/sdcard");
     f.set_path_label((if at_home {
-        "Internal storage".to_string()
+        crate::i18n::tr("Internal storage")
     } else if at_sd {
-        "SD card".to_string()
+        crate::i18n::tr("SD card")
     } else {
         st.cwd.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
     }).into());
@@ -290,7 +296,7 @@ pub fn build_meta(items: &[Entry]) -> Vec<(PathBuf, Meta)> {
                             m.thumb = Some(dst);
                         }
                     }
-                    let who = if a.artist.is_empty() { "Unknown artist".to_string() } else { a.artist.clone() };
+                    let who = if a.artist.is_empty() { crate::i18n::tr("Unknown artist") } else { a.artist.clone() };
                     m.info = Some(if a.secs > 0 { format!("{who} · {}", media::fmt_duration(a.secs)) } else { who });
                     m.title = Some(a.title);
                     m.artist = Some(a.artist);
@@ -381,7 +387,7 @@ fn open_category(ui: &AppWindow, st: &mut State, id: &str) {
     let Some(cat) = Category::from_id(id) else { return };
     st.fx.view = id.into();
     st.fx.list = media::filter(&st.fx.all, cat, &files::home());
-    f.set_title(cat.label().into());
+    f.set_title(crate::i18n::tr(cat.label()).into());
     f.set_view(id.into());
     push_list(ui, st);
     let list = st.fx.list.clone();
@@ -411,7 +417,7 @@ fn show_image(ui: &AppWindow, st: &mut State) {
 fn show_pdf_page(ui: &AppWindow, st: &mut State) {
     let Some((p, page, pages)) = st.fx.pdf.clone() else { return };
     let f = ui.global::<Files>();
-    f.set_viewer_pos(format!("Page {page} / {pages}").into());
+    f.set_viewer_pos(crate::i18n::trf("Page %1 / %2", &[&page.to_string(), &pages.to_string()]).into());
     #[cfg(target_arch = "wasm32")]
     {
         let img = crate::vfs::find(&p).and_then(|v| v.pages.get(page as usize - 1)).and_then(|b| crate::vfs::decode(b));
@@ -480,7 +486,7 @@ fn play_track(ui: &AppWindow, st: &mut State) {
     };
     let f = ui.global::<Files>();
     f.set_track_title(title.into());
-    f.set_track_artist((if artist.is_empty() { "Unknown artist".to_string() } else { artist }).into());
+    f.set_track_artist((if artist.is_empty() { crate::i18n::tr("Unknown artist") } else { artist }).into());
     f.set_has_cover(cover.is_some());
     f.set_track_cover(cover.unwrap_or_default());
     f.set_audio_active(true);
@@ -711,11 +717,15 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             return;
         }
         if cwd.join(&name).exists() {
-            ui.global::<Files>().set_status(format!("{name} already exists").into());
+            ui.global::<Files>().set_status(crate::i18n::trf("%1 already exists", &[&name]).into());
             return;
         }
-        run_job(&ui, &mut s, "Creating folder".into(), move || {
-            if files::mkdir(&cwd, &name) { format!("Folder {name} created") } else { format!("Can't create {name}") }
+        run_job(&ui, &mut s, crate::i18n::tr("Creating folder"), move || {
+            if files::mkdir(&cwd, &name) {
+                crate::i18n::trf("Folder %1 created", &[&name])
+            } else {
+                crate::i18n::trf("Can't create %1", &[&name])
+            }
         });
     }));
     f.on_remove(with!(ui, st, |ui, s, i| {
@@ -773,7 +783,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         }
         let items = std::mem::take(&mut s.fx.clip);
         let (dir, cut) = (s.cwd.clone(), s.fx.cut);
-        let label = format!("{} {}", if cut { "Moving" } else { "Copying" }, plural(items.len()));
+        let label = format!("{} {}", crate::i18n::tr(if cut { "Moving" } else { "Copying" }), plural(items.len()));
         run_job(&ui, &mut s, label, move || {
             let mut errors = Vec::new();
             let mut done = 0;
@@ -790,8 +800,8 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         let [p] = s.fx.sel.as_slice() else { return };
         let p = p.clone();
         let name = name.trim().to_string();
-        run_job(&ui, &mut s, "Renaming".into(), move || match files::rename(&p, &name) {
-            Ok(_) => format!("Renamed to {name}"),
+        run_job(&ui, &mut s, crate::i18n::tr("Renaming"), move || match files::rename(&p, &name) {
+            Ok(_) => crate::i18n::trf("Renamed to %1", &[&name]),
             Err(e) => e,
         });
     }));
@@ -800,7 +810,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             return;
         }
         let items = s.fx.sel.clone();
-        let label = format!("Deleting {}", plural(items.len()));
+        let label = crate::i18n::trf("Deleting %1", &[&plural(items.len())]);
         // the media index forgets them now, the list follows after the job
         s.fx.all.retain(|x| !items.iter().any(|p| x.path.starts_with(p)));
         run_job(&ui, &mut s, label, move || {
@@ -808,11 +818,13 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             let mut done = 0;
             for p in &items {
                 if files::protected(p) {
-                    errors.push(format!("{}: {}", p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), files::PROTECTED_MSG.to_lowercase()));
+                    let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    errors.push(format!("{name}: {}", crate::i18n::tr(files::PROTECTED_MSG)));
                 } else if files::remove(p) {
                     done += 1;
                 } else {
-                    errors.push(format!("Can't delete {}", p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
+                    let name = p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+                    errors.push(crate::i18n::trf("Can't delete %1", &[&name]));
                 }
             }
             job_message(done, errors, "deleted")
@@ -871,22 +883,22 @@ fn show_apk(ui: &AppWindow, st: &mut State, path: &Path) {
         Ok(info) => {
             f.set_apk_label(info.label.clone().into());
             f.set_apk_package(info.package.clone().into());
-            f.set_apk_version(format!("Version {}{}", info.version_name, if info.version_code > 0 { format!(" ({})", info.version_code) } else { String::new() }).into());
-            let abis = if info.abis.is_empty() { "No native code".to_string() } else { info.abis.join(", ") };
-            f.set_apk_details(format!("{} · Needs {} · {}", files::human_size(info.size), crate::apk::android_name(info.min_sdk), abis).into());
+            f.set_apk_version(crate::i18n::trf("Version %1", &[&format!("{}{}", info.version_name, if info.version_code > 0 { format!(" ({})", info.version_code) } else { String::new() })]).into());
+            let abis = if info.abis.is_empty() { crate::i18n::tr("No native code") } else { info.abis.join(", ") };
+            f.set_apk_details(format!("{} · {} {} · {}", files::human_size(info.size), crate::i18n::tr("Needs"), crate::apk::android_name(info.min_sdk), abis).into());
             let ok = info.runs_here();
             f.set_apk_compat(ok);
             f.set_apk_note(
                 if !ok {
                     if cfg!(target_arch = "aarch64") {
-                        crate::system::dev_str("This app is not made for ARM processors, so it will not start on this phone.")
+                        crate::i18n::tr(crate::system::dev_str("This app is not made for ARM processors, so it will not start on this phone."))
                     } else {
-                        crate::system::dev_str("This app only ships 64-bit code. This phone has a 32-bit processor, so it will not start.")
+                        crate::i18n::tr(crate::system::dev_str("This app only ships 64-bit code. This phone has a 32-bit processor, so it will not start."))
                     }
                 } else if std::path::Path::new("/var/lib/waydroid/waydroid.cfg").exists() {
-                    ""
+                    String::new()
                 } else {
-                    "Android is set up the first time you install an app: keep Wi-Fi on."
+                    crate::i18n::tr("Android is set up the first time you install an app: keep Wi-Fi on.")
                 }
                 .into(),
             );
@@ -894,7 +906,7 @@ fn show_apk(ui: &AppWindow, st: &mut State, path: &Path) {
             let have = crate::controller::catalog().iter().any(|(id, _, android, _)| *android && id == &info.package);
             f.set_apk_installed(have);
             f.set_apk_state("ready".into());
-            f.set_apk_msg(if have { "Already installed: this updates it and keeps its data".into() } else { "".into() });
+            f.set_apk_msg(if have { crate::i18n::tr("Already installed: this updates it and keeps its data").into() } else { "".into() });
             st.fx.apk = Some((path.to_path_buf(), info));
             f.set_apk_shown(true);
         }
@@ -905,7 +917,7 @@ fn show_apk(ui: &AppWindow, st: &mut State, path: &Path) {
             f.set_apk_details("".into());
             f.set_apk_compat(false);
             f.set_apk_installed(false);
-            f.set_apk_note(format!("Can't read this APK: {e}").into());
+            f.set_apk_note(crate::i18n::trf("Can't read this APK: %1", &[&e.to_string()]).into());
             f.set_apk_state("error".into());
             f.set_apk_msg("".into());
             st.fx.apk = None;
@@ -932,27 +944,27 @@ pub fn wire_apk(ui: &AppWindow, st: &Shared) {
         let Some((path, info)) = s.fx.apk.clone() else { return };
         let f = ui.global::<Files>();
         f.set_apk_state("installing".into());
-        f.set_apk_msg(if f.get_apk_installed() { "Updating…" } else { "Installing…" }.into());
+        f.set_apk_msg(if f.get_apk_installed() { crate::i18n::tr("Updating…") } else { crate::i18n::tr("Installing…") }.into());
         if !s.live {
             // Demo: installazione simulata, l'app compare nella home
             let t = slint::Timer::default();
             t.start(slint::TimerMode::SingleShot, std::time::Duration::from_millis(1800), move || {
                 crate::controller::add_demo_android(&info.package, &info.label);
-                apk_result(true, format!("{} is installed. You'll find it on the home screen.", info.label));
+                apk_result(true, crate::i18n::trf("%1 is installed. You'll find it on the home screen.", &[&info.label]));
             });
             std::mem::forget(t);
             return;
         }
         if !crate::system::android_booted() {
-            f.set_apk_msg("Starting Android, then installing. This can take a few minutes".into());
+            f.set_apk_msg(crate::i18n::tr("Starting Android, then installing. This can take a few minutes").into());
         }
         let label = info.label.clone();
         let update = f.get_apk_installed();
         std::thread::spawn(move || {
             let res = crate::system::install_apk(&path);
             let _ = slint::invoke_from_event_loop(move || match res {
-                Ok(()) if update => apk_result(true, format!("{label} is updated.")),
-                Ok(()) => apk_result(true, format!("{label} is installed. You'll find it on the home screen.")),
+                Ok(()) if update => apk_result(true, crate::i18n::trf("%1 is updated.", &[&label])),
+                Ok(()) => apk_result(true, crate::i18n::trf("%1 is installed. You'll find it on the home screen.", &[&label])),
                 Err(e) => apk_result(false, e),
             });
         });

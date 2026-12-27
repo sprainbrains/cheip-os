@@ -173,8 +173,8 @@ pub fn connect() {
                     let Some(ui) = controller::ui_handle() else { return };
                     let id = pk.get("id").and_then(|x| x.as_i64()).unwrap_or(0);
                     let multiple = pk.get("multiple").and_then(|x| x.as_bool()).unwrap_or(false);
-                    let title = if multiple { "Choose files to send" } else { "Choose a file to send" };
-                    crate::ctl_pick::ask(&ui, title, false, multiple, "Downloads", move |files| {
+                    let title = crate::i18n::tr(if multiple { "Choose files to send" } else { "Choose a file to send" });
+                    crate::ctl_pick::ask(&ui, &title, false, multiple, "Downloads", move |files| {
                         send(serde_json::json!({ "picked": { "id": id, "files": files } }));
                     });
                 });
@@ -192,7 +192,7 @@ pub fn connect() {
                         crate::files::Kind::Pdf | crate::files::Kind::Doc | crate::files::Kind::Text => "Documents",
                         _ => "Downloads",
                     };
-                    crate::ctl_pick::ask(&ui, &format!("Save {name}"), true, false, start, move |dir| {
+                    crate::ctl_pick::ask(&ui, &crate::i18n::trf("Save %1", &[&name]), true, false, start, move |dir| {
                         let folder = dir.and_then(|d| d.into_iter().next());
                         send(serde_json::json!({ "dest": { "id": id, "folder": folder } }));
                     });
@@ -206,18 +206,19 @@ pub fn connect() {
                 let name = d.get("name").and_then(|x| x.as_str()).unwrap_or("").to_string();
                 let key = format!("web-dl-{}", d.get("id").and_then(|x| x.as_i64()).unwrap_or(0));
                 if let Some(e) = d.get("failed").and_then(|x| x.as_str()) {
-                    controller::work_notif(&key, "files", "Download failed", e, None);
-                    controller::toast_any(&format!("Download failed: {e}"));
+                    controller::work_notif(&key, "files", &crate::i18n::tr("Download failed"), e, None);
+                    controller::toast_any(&crate::i18n::trf("Download failed: %1", &[&e]));
                 } else if d.get("done").and_then(|x| x.as_bool()).unwrap_or(false) {
                     let folder = d.get("path").and_then(|x| x.as_str()).and_then(|p| std::path::Path::new(p).parent().and_then(|f| f.file_name()).map(|f| f.to_string_lossy().to_string())).unwrap_or_else(|| "Downloads".into());
-                    controller::work_notif(&key, "files", "Download complete", &format!("{name} is in {folder}"), None);
-                    controller::toast_any(&format!("{name} is in {folder}"));
+                    let done = crate::i18n::trf("%1 is in %2", &[&name, &folder]);
+                    controller::work_notif(&key, "files", &crate::i18n::tr("Download complete"), &done, None);
+                    controller::toast_any(&done);
                 } else if let Some(p) = d.get("progress").and_then(|x| x.as_f64()) {
                     let mb = d.get("bytes").and_then(|x| x.as_f64()).unwrap_or(0.0) / 1_048_576.0;
-                    controller::work_notif(&key, "files", &name, &format!("Downloading, {:.0}%  ·  {mb:.1} MB", p * 100.0), Some(p as f32));
+                    controller::work_notif(&key, "files", &name, &crate::i18n::trf("Downloading, %1%  ·  %2 MB", &[&format!("{:.0}", p * 100.0), &format!("{mb:.1}")]), Some(p as f32));
                 } else {
-                    controller::work_notif(&key, "files", &name, "Downloading…", Some(0.0));
-                    controller::toast_any(&format!("Downloading {name}"));
+                    controller::work_notif(&key, "files", &name, &crate::i18n::tr("Downloading…"), Some(0.0));
+                    controller::toast_any(&crate::i18n::trf("Downloading %1", &[&name]));
                 }
             }
         }
@@ -276,7 +277,7 @@ fn suggest(ui: &AppWindow, q: &str) {
     let mut v: Vec<WebTab> = Vec::new();
     if !q.is_empty() {
         // first: what was typed, as a search or an address
-        v.push(WebTab { title: q.clone().into(), host: if q.contains('.') && !q.contains(' ') { "Go to address".into() } else { "Search".into() }, url: "".into() });
+        v.push(WebTab { title: q.clone().into(), host: crate::i18n::tr(if q.contains('.') && !q.contains(' ') { "Go to address" } else { "Search" }).into(), url: "".into() });
     }
     let h = HISTORY.lock().unwrap_or_else(|e| e.into_inner());
     for (u, t) in h.iter() {
@@ -324,7 +325,7 @@ pub fn wire(ui: &AppWindow) {
         send(json!({ "lite": on }));
         if let Some(ui) = controller::ui_handle() {
             ui.global::<WebG>().set_lite(on);
-            controller::toast(&ui, if on { "Lite on: no ads, no trackers" } else { "Lite off: full pages, slower" });
+            controller::toast(&ui, &crate::i18n::tr(if on { "Lite on: no ads, no trackers" } else { "Lite off: full pages, slower" }));
         }
     });
     g.on_typed(|t| {
@@ -418,7 +419,7 @@ pub fn wire(ui: &AppWindow) {
         let name = if name.trim().is_empty() { host_of(&url) } else { name.trim().to_string() };
         l.push(json!({ "id": id, "name": name, "url": url, "icon": icon, "glyph": glyph.to_string() }));
         write_list("shortcuts.json", &l);
-        controller::toast(&ui, &format!("{name} is on the home screen"));
+        controller::toast(&ui, &crate::i18n::trf("%1 is on the home screen", &[&name]));
         // the site icon is written a moment later by the engine
         let w = ui.as_weak();
         slint::Timer::single_shot(std::time::Duration::from_millis(1200), move || {

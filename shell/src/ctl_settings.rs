@@ -930,8 +930,9 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             val("", "System navigation", "3-button or gesture navigation"),
             nav("nav:gestures", "Gestures", "What pressing power twice opens", i.get_gesture_f()),
             {
-                let d = ui.global::<Sys>().get_display_size().clamp(0, 2);
-                sl("sl:dispsize", &format!("Display size: {}", ["Small", "Default", "Large"][d as usize]), d as f32 / 2.0)
+                let d = ui.global::<Sys>().get_display_size().clamp(0, 3);
+                let size_name = tr(["Very small", "Small", "Default", "Large"][d as usize]);
+                sl("sl:dispsize", &trf("Display size: %1", &[&size_name]), d as f32 / 3.0)
             },
             note("Makes everything on the screen smaller or larger"),
             val("", "Screen timeout", "Turn the screen off after a while"),
@@ -1470,7 +1471,7 @@ const ANDROID_PERMS: [(&str, &str); 8] = [
 fn app_perms(ui: &AppWindow, id: &str, android: bool) {
     let set = ui.global::<Settings>();
     if !android {
-        let rows: Vec<crate::OptRow> = crate::perms::of(id).into_iter().map(|(k, name, hint)| perm_row(k, name, hint, crate::perms::allowed(id, k))).collect();
+        let rows: Vec<crate::OptRow> = crate::perms::of(id).into_iter().map(|(k, name, hint)| perm_row(k, &name, &hint, crate::perms::allowed(id, k))).collect();
         set.set_info_perm_note(if rows.is_empty() { "" } else { "A change counts the next time the app starts" }.into());
         set.set_info_perms(slint::ModelRc::new(slint::VecModel::from(rows)));
         return;
@@ -2392,7 +2393,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             return;
         }
         if key.as_str() == "sl:dispsize" {
-            let step = ((v * 2.0).round() as i32).clamp(0, 2);
+            let step = ((v * 3.0).round() as i32).clamp(0, 3);
             if ui.global::<Sys>().get_display_size() != step {
                 ui.global::<Sys>().invoke_set_display_size(step);
             }

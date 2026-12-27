@@ -497,7 +497,7 @@ component ChatList inherits Rectangle {
     }
     if Nova.chats.length == 0 && Nova.chats-loaded: Text {
         y: root.top; height: parent.height - root.top - 80px; width: parent.width;
-        text: Nova.filter != "" ? @tr("No results for \u{201c}") + Nova.filter + "\u{201d}." : Nova.tab == 0 ? @tr("No chats yet.") : Nova.tab == 1 ? @tr("No groups.") : @tr("No channels.");
+        text: Nova.filter != "" ? @tr("No results for \u{201c}") + Nova.filter + @tr("\u{201d}.") : Nova.tab == 0 ? @tr("No chats yet.") : Nova.tab == 1 ? @tr("No groups.") : @tr("No channels.");
         color: Ink.faint; font-family: Ink.body; font-size: 15px; horizontal-alignment: center; vertical-alignment: center;
     }
 }

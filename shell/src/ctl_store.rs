@@ -125,7 +125,7 @@ fn enqueue(app: App) {
         if q.iter().any(|a| a.id == app.id) {
             return;
         }
-        set_busy(&app.id, Some(("Waiting…".into(), 0.0)));
+        set_busy(&app.id, Some((crate::i18n::tr("Waiting…"), 0.0)));
         q.push_back(app);
     }
     if WORKER.swap(true, std::sync::atomic::Ordering::SeqCst) {
@@ -333,7 +333,7 @@ fn sys_item(ui: &AppWindow, id: &str, name: &str, os_busy: bool, os_p: f32) -> S
         glyph: controller::glyph(ui, id),
         name: name.into(),
         summary: summary.into(),
-        category: if controller::OPTIONAL_APPS.contains(&id) { "System app" } else { "System app  ·  built in" }.into(),
+        category: crate::i18n::tr(if controller::OPTIONAL_APPS.contains(&id) { "System app" } else { "System app  ·  built in" }).into(),
         version: info.version.clone().into(),
         size: format!("v{}", up.as_ref().map(|u| format!("{} → {}", info.version, u.version)).unwrap_or(info.version)).into(),
         icon: Image::default(),
@@ -405,7 +405,7 @@ fn refresh(ui: &AppWindow) {
             with_ui(|ui| {
                 let g = ui.global::<StoreG>();
                 g.set_loading(false);
-                g.set_state("The Store needs the internet: connect to Wi-Fi".into());
+                g.set_state(crate::i18n::tr("The Store needs the internet: connect to Wi-Fi").into());
             });
             return;
         };
@@ -467,7 +467,7 @@ pub fn install_linux(pkg: &str) {
     let id = crate::linux_apps::shell_id(c.pkg);
     let (pkg, name) = (c.pkg.to_string(), c.name.to_string());
     set_busy(&id, Some(("Downloading…".into(), 0.02)));
-    controller::toast_any(&format!("Installing {name}"));
+    controller::toast_any(&crate::i18n::trf("Installing %1", &[&name]));
     controller::work_notif(&id, "store", &name, "Downloading…", Some(0.0));
     let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     {
@@ -499,11 +499,11 @@ pub fn install_linux(pkg: &str) {
         let ok = ok && crate::linux_apps::CURATED.iter().any(|c| c.pkg == pkg && crate::linux_apps::installed(c));
         set_busy(&id, None);
         if ok {
-            controller::work_notif(&id, "store", &name, "Installed. Find it on the home screen", None);
-            controller::toast_any(&format!("{name} installed"));
+            controller::work_notif(&id, "store", &name, &crate::i18n::tr("Installed. Find it on the home screen"), None);
+            controller::toast_any(&crate::i18n::trf("%1 installed", &[&name]));
         } else {
-            controller::work_notif(&id, "store", &name, "Install failed. Check the Wi-Fi and try again", None);
-            controller::toast_any(&format!("{name}: install failed"));
+            controller::work_notif(&id, "store", &name, &crate::i18n::tr("Install failed. Check the Wi-Fi and try again"), None);
+            controller::toast_any(&crate::i18n::trf("%1: install failed", &[&name]));
         }
         with_ui(|ui| {
             if let Some(st) = controller::shared() {
@@ -517,8 +517,8 @@ pub fn install_linux(pkg: &str) {
 pub fn uninstall_linux(id: &str) {
     let Some(c) = crate::linux_apps::by_id(id) else { return };
     let (id, pkg, name) = (id.to_string(), c.pkg.to_string(), c.name.to_string());
-    set_busy(&id, Some(("Removing…".into(), 1.0)));
-    controller::toast_any(&format!("Removing {name}"));
+    set_busy(&id, Some((crate::i18n::tr("Removing…"), 1.0)));
+    controller::toast_any(&crate::i18n::trf("Removing %1", &[&name]));
     #[cfg(feature = "native")]
     crate::ctl_wl::kill_app(&id);
     std::thread::spawn(move || {
@@ -531,7 +531,7 @@ pub fn uninstall_linux(id: &str) {
                 let _ = std::fs::remove_dir_all(std::path::Path::new(&home).join(".local/share/cheip-apps").join(name));
             }
         }
-        controller::toast_any(&if gone { format!("{name} removed") } else { format!("Couldn't remove {name}, try again") });
+        controller::toast_any(&if gone { crate::i18n::trf("%1 removed", &[&name]) } else { crate::i18n::trf("Couldn't remove %1, try again", &[&name]) });
         set_busy(&id, None);
         with_ui(move |ui| {
             if let Some(st) = controller::shared() {
@@ -557,8 +557,8 @@ pub fn uninstall_linux(id: &str) {
 pub fn uninstall_android(pkg: &str) {
     let pkg = pkg.to_string();
     let name = crate::system::android_apps().into_iter().find(|(p, _, _)| *p == pkg).map(|(_, n, _)| n).unwrap_or_else(|| pkg.clone());
-    set_busy(&pkg, Some(("Removing…".into(), 1.0)));
-    controller::toast_any(&format!("Removing {name}"));
+    set_busy(&pkg, Some((crate::i18n::tr("Removing…"), 1.0)));
+    controller::toast_any(&crate::i18n::trf("Removing %1", &[&name]));
     std::thread::spawn(move || {
         let _awake = crate::ctl_wl::AndroidWork::begin();
         let present = || crate::system::helper(&["android", "has", &pkg]);
@@ -592,9 +592,9 @@ pub fn uninstall_android(pkg: &str) {
                 let _ = std::fs::remove_file(home.join(format!(".local/share/waydroid/data/icons/{pkg}.png")));
             }
             let _ = std::fs::remove_file(dir().join(format!("{pkg}.apk")));
-            controller::toast_any(&format!("{name} removed"));
+            controller::toast_any(&crate::i18n::trf("%1 removed", &[&name]));
         } else {
-            controller::toast_any(&format!("Couldn't remove {name}. Android isn't responding, try again"));
+            controller::toast_any(&crate::i18n::trf("Couldn't remove %1. Android isn't responding, try again", &[&name]));
         }
         set_busy(&pkg, None);
         with_ui(move |ui| {
@@ -629,7 +629,7 @@ fn install_blocking(app: App) {
         let note = |text: &str, p: Option<f32>| controller::work_notif(&key, "store", &name, text, p);
         set_busy(&id, Some(("Downloading…".into(), 0.0)));
         note("Downloading…", Some(0.0));
-        controller::toast_any(&format!("Downloading {name}"));
+        controller::toast_any(&crate::i18n::trf("Downloading %1", &[&name]));
         let path = dir().join(format!("{id}.apk"));
         let ok = (|| -> Option<()> {
             let r = ureq::get(&app.apk).timeout(std::time::Duration::from_secs(600)).call().ok()?;
@@ -651,7 +651,7 @@ fn install_blocking(app: App) {
                 got += n as u64;
                 if got - last > 256 * 1024 {
                     last = got;
-                    let text = format!("Downloading {} of {}", size_text(got), size_text(total));
+                    let text = crate::i18n::trf("Downloading %1 of %2", &[&size_text(got), &size_text(total)]);
                     let p = got as f32 / total as f32;
                     set_busy(&id, Some((text.clone(), p)));
                     note(&text, Some(p * 0.7));
@@ -666,14 +666,14 @@ fn install_blocking(app: App) {
         })();
         if ok.is_none() {
             set_busy(&id, None);
-            note("Download failed. Check the Wi-Fi and try again", None);
-            controller::toast_any(&format!("{name}: download failed"));
-            with_ui(|ui| ui.global::<StoreG>().set_state("Download failed, try again".into()));
+            note(&crate::i18n::tr("Download failed. Check the Wi-Fi and try again"), None);
+            controller::toast_any(&crate::i18n::trf("%1: download failed", &[&name]));
+            with_ui(|ui| ui.global::<StoreG>().set_state(crate::i18n::tr("Download failed, try again").into()));
             return;
         }
         // Android must be running and booted (first start: about 4 minutes
         // on the Lumia 735, measured 01/12)
-        let wait = "Starting Android (the first time takes a few minutes)";
+        let wait = crate::i18n::tr("Starting Android (the first time takes a few minutes)");
         set_busy(&id, Some((format!("{wait}…"), 0.75)));
         note(&format!("{wait}…"), Some(0.75));
         crate::ctl_wl::ensure_android();
@@ -695,9 +695,9 @@ fn install_blocking(app: App) {
         let _ = std::fs::remove_file(&path);
         set_busy(&id, None);
         if !done {
-            note("Android did not take the app. Try again", None);
-            controller::toast_any(&format!("{name} was not installed"));
-            with_ui(|ui| ui.global::<StoreG>().set_state("Android did not take the app: try again in a minute".into()));
+            note(&crate::i18n::tr("Android did not take the app. Try again"), None);
+            controller::toast_any(&crate::i18n::trf("%1 was not installed", &[&name]));
+            with_ui(|ui| ui.global::<StoreG>().set_state(crate::i18n::tr("Android did not take the app: try again in a minute").into()));
         } else {
             read_codes();
             // the home icon comes from the .desktop file Waydroid writes a
@@ -713,11 +713,11 @@ fn install_blocking(app: App) {
                 }
             }
             if updating {
-                note("Updated", None);
-                controller::toast_any(&format!("{name} updated"));
+                note(&crate::i18n::tr("Updated"), None);
+                controller::toast_any(&crate::i18n::trf("%1 updated", &[&name]));
             } else {
-                note("Installed. Tap Open in the Store or find it on the home screen", None);
-                controller::toast_any(&format!("{name} installed"));
+                note(&crate::i18n::tr("Installed. Tap Open in the Store or find it on the home screen"), None);
+                controller::toast_any(&crate::i18n::trf("%1 installed", &[&name]));
             }
             with_ui(|ui| {
                 if let Some(st) = controller::shared() {
@@ -746,10 +746,9 @@ pub fn open_detail(ui: &AppWindow, id: &str) {
         g.set_detail(item);
         g.set_detail_desc(desc.into());
         g.set_detail_meta(
-            format!(
-                "Version {}  ·  Cheip Studio  ·  {}  ·  Updates come with Cheip OS",
-                info.version,
-                if FIXED_APPS.contains(&sid) { "Built in" } else { "Can be removed" }
+            crate::i18n::trf(
+                "Version %1  ·  Cheip Studio  ·  %2  ·  Updates come with Cheip OS",
+                &[&info.version, &crate::i18n::tr(if FIXED_APPS.contains(&sid) { "Built in" } else { "Can be removed" })],
             )
             .into(),
         );
@@ -765,7 +764,7 @@ pub fn open_detail(ui: &AppWindow, id: &str) {
         g.set_perm_cam(crate::perms::allowed(id, "cam"));
         g.set_perm_mic(crate::perms::allowed(id, "mic"));
         g.set_detail_desc(c.about.into());
-        g.set_detail_meta(format!("Linux app  ·  {}  ·  from the Alpine repositories, signed", c.pkg).into());
+        g.set_detail_meta(crate::i18n::trf("Linux app  ·  %1  ·  from the Alpine repositories, signed", &[&c.pkg]).into());
         g.set_detail_shots(ModelRc::default());
         g.set_detail_open(true);
         return;
@@ -853,7 +852,7 @@ fn package_job(ui: &AppWindow, id: &str, gone: bool) {
         let _ = slint::invoke_from_event_loop(move || {
             if let Some(ui) = controller::ui_handle() {
                 if !gone {
-                    controller::toast(&ui, if ok { "Installed" } else { "Download failed: the app works anyway, try again later" });
+                    controller::toast(&ui, &crate::i18n::tr(if ok { "Installed" } else { "Download failed: the app works anyway, try again later" }));
                 }
             }
         });
@@ -882,7 +881,7 @@ fn set_removed(ui: &AppWindow, id: &str, gone: bool) {
             controller::push_apps(ui, &s);
         }
         let name = controller::SYSTEM_APPS.iter().find(|a| a.0 == id).map(|a| a.1).unwrap_or(id);
-        controller::toast(ui, &if gone { format!("{name} uninstalled. Get it again from the Store") } else { format!("{name} added to the home screen") });
+        controller::toast(ui, &if gone { crate::i18n::trf("%1 uninstalled. Get it again from the Store", &[name]) } else { crate::i18n::trf("%1 added to the home screen", &[name]) });
         push(ui);
         return;
     }
@@ -906,7 +905,7 @@ fn set_removed(ui: &AppWindow, id: &str, gone: bool) {
         controller::push_apps(ui, &s);
     }
     let name = controller::SYSTEM_APPS.iter().find(|a| a.0 == id).map(|a| a.1).unwrap_or(id);
-    controller::toast(ui, &if gone { format!("{name} uninstalled. Get it again from the Store") } else { format!("{name} is back on the home screen") });
+    controller::toast(ui, &if gone { crate::i18n::trf("%1 uninstalled. Get it again from the Store", &[name]) } else { crate::i18n::trf("%1 is back on the home screen", &[name]) });
     push(ui);
 }
 
@@ -950,7 +949,7 @@ pub fn wire(ui: &AppWindow) {
             } else if crate::appinfo::update(sys_id).is_some() {
                 if ui.global::<crate::Sys>().get_update_progress() < 0.0 {
                     controller::start_os_update(&ui);
-                    controller::toast(&ui, if controller::apps_release() { "Downloading the update" } else { "Updating with Cheip OS" });
+                    controller::toast(&ui, &crate::i18n::tr(if controller::apps_release() { "Downloading the update" } else { "Updating with Cheip OS" }));
                 }
             } else {
                 let w = ui.window().size().to_logical(ui.window().scale_factor());
@@ -968,7 +967,7 @@ pub fn wire(ui: &AppWindow) {
             return;
         }
         if !crate::ctl_wl::android_ready() {
-            ui.global::<StoreG>().set_state("Android apps need Android: set it up in Settings, Android apps".into());
+            ui.global::<StoreG>().set_state(crate::i18n::tr("Android apps need Android: set it up in Settings, Android apps").into());
             crate::ctl_settings::go(&ui, "android");
             let w = ui.window().size().to_logical(ui.window().scale_factor());
             ui.global::<crate::Shell>().invoke_open_app("settings".into(), w.width / 2.0 - 28.0, 60.0, 56.0);
@@ -1017,7 +1016,7 @@ pub fn wire(ui: &AppWindow) {
         if apps.is_empty() {
             return;
         }
-        controller::toast_any(&format!("Updating {} apps, one at a time", apps.len()));
+        controller::toast_any(&crate::i18n::trf("Updating %1 apps, one at a time", &[&apps.len().to_string()]));
         for a in apps {
             enqueue(a);
         }
@@ -1045,7 +1044,11 @@ pub fn wire(ui: &AppWindow) {
             if let Ok(names) = rx.recv_timeout(std::time::Duration::from_secs(10)) {
                 let off = controller::shared().map(|s| controller::notif_off(&s.borrow(), "store")).unwrap_or(false);
                 if !off && !names.is_empty() && names.len() != told {
-                    let text = if names.len() == 1 { format!("{} has an update. Tap to update", names[0]) } else { format!("{} apps can be updated: {}", names.len(), names.join(", ")) };
+                    let text = if names.len() == 1 {
+                        crate::i18n::trf("%1 has an update. Tap to update", &[names[0].as_str()])
+                    } else {
+                        crate::i18n::trf("%1 apps can be updated: %2", &[&names.len().to_string(), &names.join(", ")])
+                    };
                     controller::work_notif("store-updates", "store", "App updates", &text, None);
                 }
                 told = names.len();

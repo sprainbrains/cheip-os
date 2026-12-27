@@ -119,23 +119,23 @@ const NUM: [&str; 13] = ["twelve", "one", "two", "three", "four", "five", "six",
 pub fn words(h: u32, m: u32) -> (String, String) {
     let m5 = ((m + 2) / 5) * 5;
     let (h, m5) = if m5 == 60 { (h + 1, 0) } else { (h, m5) };
-    let hour = |h: u32| NUM[(h % 12) as usize].to_string();
+    let hour = |h: u32| crate::i18n::tr(NUM[(h % 12) as usize]);
     match m5 {
-        0 => ("it's".into(), format!("{} o'clock", hour(h))),
-        15 => ("quarter past".into(), hour(h)),
-        30 => ("half past".into(), hour(h)),
-        45 => ("quarter to".into(), hour(h + 1)),
-        m if m < 30 => (format!("{} past", mins(m)), hour(h)),
-        m => (format!("{} to", mins(60 - m)), hour(h + 1)),
+        0 => (crate::i18n::tr("it's"), crate::i18n::trf("%1 o'clock", &[&hour(h)])),
+        15 => (crate::i18n::tr("quarter past"), hour(h)),
+        30 => (crate::i18n::tr("half past"), hour(h)),
+        45 => (crate::i18n::tr("quarter to"), hour(h + 1)),
+        m if m < 30 => (crate::i18n::trf("%1 past", &[&mins(m)]), hour(h)),
+        m => (crate::i18n::trf("%1 to", &[&mins(60 - m)]), hour(h + 1)),
     }
 }
 
 fn mins(m: u32) -> String {
     match m {
-        5 => "five".into(),
-        10 => "ten".into(),
-        20 => "twenty".into(),
-        25 => "twenty five".into(),
+        5 => crate::i18n::tr("five"),
+        10 => crate::i18n::tr("ten"),
+        20 => crate::i18n::tr("twenty"),
+        25 => crate::i18n::tr("twenty five"),
         _ => m.to_string(),
     }
 }
@@ -143,11 +143,11 @@ fn mins(m: u32) -> String {
 fn since_text(start: i64) -> String {
     let mins = ((Local::now().timestamp() - start).max(0) / 60) as i64;
     if mins < 1 {
-        "Detox just started".into()
+        crate::i18n::tr("Detox just started")
     } else if mins < 60 {
-        format!("Detox for {mins} min")
+        crate::i18n::trf("Detox for %1 min", &[&mins.to_string()])
     } else {
-        format!("Detox for {} h {} min", mins / 60, mins % 60)
+        crate::i18n::trf("Detox for %1 h %2 min", &[&(mins / 60).to_string(), &(mins % 60).to_string()])
     }
 }
 
@@ -164,7 +164,7 @@ pub fn push(ui: &AppWindow) {
     let chosen: Vec<DetoxItem> = ids.iter().filter_map(|id| all.iter().find(|a| a.id.as_str() == id).cloned()).collect();
     let fixed: Vec<DetoxItem> = [("phone", "Phone"), ("messages", "Messages")]
         .iter()
-        .map(|(id, name)| DetoxItem { glyph: controller::glyph(ui, id), on: true, id: (*id).into(), name: (*name).into() })
+        .map(|(id, name)| DetoxItem { glyph: controller::glyph(ui, id), on: true, id: (*id).into(), name: crate::i18n::tr(name).into() })
         .collect();
     d.set_fixed(ModelRc::new(VecModel::from(fixed)));
     d.set_apps(ModelRc::new(VecModel::from(all)));
@@ -230,7 +230,7 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
         } else if ids.len() < MAX_APPS {
             ids.push(id.to_string());
         } else {
-            controller::toast(&ui, "Up to 3 apps: remove one first");
+            controller::toast(&ui, &crate::i18n::tr("Up to 3 apps: remove one first"));
             return;
         }
         save("detox_apps", ids.join(","));
@@ -249,7 +249,7 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
         repush(&ui);
         tick(&ui);
         ui.global::<Shell>().invoke_close_app();
-        controller::toast(&ui, "Detox on. To leave, hold the button at the bottom");
+        controller::toast(&ui, &crate::i18n::tr("Detox on. To leave, hold the button at the bottom"));
     });
     d.on_stop(|| {
         let Some(ui) = controller::ui_handle() else { return };
@@ -260,8 +260,9 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
         repush(&ui);
         restore(&ui);
         save("detox_on", "0".into());
-        let t = since.replace("Detox for ", "");
-        controller::toast(&ui, &if t.is_empty() || t.contains("just") { "Detox off".to_string() } else { format!("Detox off after {t}") });
+        let just = since.as_str() == crate::i18n::tr("Detox just started").as_str();
+        let t = since.replace(&crate::i18n::trf("Detox for %1", &[""]), "");
+        controller::toast(&ui, &if just || t.is_empty() { crate::i18n::tr("Detox off") } else { crate::i18n::trf("Detox off after %1", &[&t]) });
     });
     d.on_open(|id| {
         let Some(ui) = controller::ui_handle() else { return };

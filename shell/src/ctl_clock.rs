@@ -198,9 +198,9 @@ fn until(t: NaiveDateTime, now: NaiveDateTime) -> String {
     let mins = (t - now).num_minutes() + 1;
     let (h, m) = (mins / 60, mins % 60);
     match (h, m) {
-        (0, m) => format!("{} {m} min", crate::i18n::tr("In")),
-        (h, 0) => format!("{} {h} h", crate::i18n::tr("In")),
-        (h, m) => format!("{} {h} h {m} min", crate::i18n::tr("In")),
+        (0, m) => crate::i18n::trf("In %1 min", &[&m.to_string()]),
+        (h, 0) => crate::i18n::trf("In %1 h", &[&h.to_string()]),
+        (h, m) => crate::i18n::trf("In %1 h %2 min", &[&h.to_string(), &m.to_string()]),
     }
 }
 
@@ -306,13 +306,20 @@ pub fn push_cities(ui: &AppWindow, cities: &[String]) {
             let off = offset_now(tz);
             let t = utc + CDur::minutes(off as i64);
             let diff = off - local_off;
-            let day = if t.date() > local.naive_local().date() { "Tomorrow" } else if t.date() < local.naive_local().date() { "Yesterday" } else { "Today" };
+            let day = if t.date() > local.naive_local().date() {
+                crate::i18n::tr("Tomorrow")
+            } else if t.date() < local.naive_local().date() {
+                crate::i18n::tr("Yesterday")
+            } else {
+                crate::i18n::tr("Today")
+            };
             let hours = diff as f32 / 60.0;
             let d = if diff == 0 {
-                format!("{day}, same time")
+                crate::i18n::trf("%1, same time", &[&day])
             } else {
                 let h = if hours.fract() == 0.0 { format!("{}", hours.abs() as i32) } else { format!("{:.1}", hours.abs()) };
-                format!("{day}, {h} h {}", if diff > 0 { "ahead" } else { "behind" })
+                let dir = if diff > 0 { crate::i18n::tr("ahead") } else { crate::i18n::tr("behind") };
+                crate::i18n::trf("%1, %2 hours %3", &[&day, &h, &dir])
             };
             CityRow { city: (*n).into(), time: format!("{:02}:{:02}", t.hour(), t.minute()).into(), diff: d.into(), night: !(7..19).contains(&t.hour()), home: false }
         })
@@ -321,7 +328,7 @@ pub fn push_cities(ui: &AppWindow, cities: &[String]) {
     // with the time zone), then the cities added, without a copy of it
     let home = ui.global::<Clock>().get_local_city();
     let lt = local.naive_local();
-    let mut all = vec![CityRow { city: home.clone(), time: format!("{:02}:{:02}", lt.hour(), lt.minute()).into(), diff: "Your time zone".into(), night: !(7..19).contains(&lt.hour()), home: true }];
+    let mut all = vec![CityRow { city: home.clone(), time: format!("{:02}:{:02}", lt.hour(), lt.minute()).into(), diff: crate::i18n::tr("Your time zone").into(), night: !(7..19).contains(&lt.hour()), home: true }];
     all.extend(rows.into_iter().filter(|r| r.city != home));
     ui.global::<Clock>().set_cities(model(all));
 }
@@ -398,7 +405,7 @@ fn tick() {
         done
     });
     if done {
-        ring(&ui, "timer", "Time's up", "Timer");
+        ring(&ui, "timer", &crate::i18n::tr("Time's up"), &crate::i18n::tr("Timer"));
     }
     ensure_ticker();
 }
@@ -469,7 +476,7 @@ fn check_alarms(st: &Shared) {
     let mut fire: Option<String> = None;
     for a in s.store.data.alarms.iter_mut() {
         if a.on && a.h == now.hour() && a.m == now.minute() && (a.days == 0 || a.days & (1 << wd) != 0) {
-            fire = Some(if a.label.is_empty() { "Alarm".into() } else { a.label.clone() });
+            fire = Some(if a.label.is_empty() { crate::i18n::tr("Alarm") } else { a.label.clone() });
             if a.days == 0 {
                 a.on = false;
             }
@@ -512,7 +519,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         push_alarms(&ui, &s.store.data.alarms);
         if let Some(a) = s.store.data.alarms.last() {
             if let Some(t) = next_fire(a, Local::now().naive_local()) {
-                crate::controller::toast(&ui, &format!("Alarm set for {}", until(t, Local::now().naive_local()).to_lowercase()));
+                crate::controller::toast(&ui, &crate::i18n::trf("Alarm set for %1", &[&until(t, Local::now().naive_local()).to_lowercase()]));
             }
         }
     }));
@@ -555,7 +562,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 }
                 ui.global::<Clock>().set_local_city(n.as_str().into());
                 ui.global::<Settings>().set_timezone(tz.as_str().into());
-                crate::controller::toast(&ui, &format!("Time zone: {n}"));
+                crate::controller::toast(&ui, &crate::i18n::trf("Time zone: %1", &[n.as_str()]));
                 crate::controller::push_clock_force(&ui);
             }
             ui.global::<Clock>().set_city_picking(false);
@@ -709,7 +716,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             let mins = crate::controller::shared().and_then(|st| st.try_borrow().ok().and_then(|s| s.store.data.prefs.get("clock_snooze").and_then(|v| v.parse::<usize>().ok())))
                 .map(|i| [5i64, 10, 15][i.min(2)]).unwrap_or(10);
             C.with(|c| c.borrow_mut().snooze_at = Some((now_ms() + mins * 60_000, label)));
-            crate::controller::toast(&ui, &format!("Snoozed for {mins} minutes"));
+            crate::controller::toast(&ui, &crate::i18n::trf("Snoozed for %1 minutes", &[&mins.to_string()]));
         }
     });
 }

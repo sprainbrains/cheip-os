@@ -580,8 +580,8 @@ component HeroItem inherits Rectangle {
     property <string> icon: root.kind == "weather" ? (Weather.glyph != "" ? Weather.glyph : Icons.sun-f) : root.kind == "alarm" ? Icons.alarm-f
         : root.kind == "ram" ? Icons.chip-f : root.kind == "bat" ? (Sys.charging ? Icons.bolt-f : Icons.battery-f)
         : root.kind == "calendar" ? Icons.calendar-f : Icons.music-f;
-    property <string> value: root.kind == "weather" ? (Weather.temp != "" ? Weather.temp : "Weather")
-        : root.kind == "alarm" ? (Clock.next-alarm != "" ? Clock.next-alarm : "No alarm")
+    property <string> value: root.kind == "weather" ? (Weather.temp != "" ? Weather.temp : @tr("Weather"))
+        : root.kind == "alarm" ? (Clock.next-alarm != "" ? Clock.next-alarm : @tr("No alarm"))
         : root.kind == "ram" ? (Sys.mem-used + Sys.swap-used) + " MB"
         : root.kind == "bat" ? (Sys.has-battery ? Sys.battery + "%" : "--")
         : root.kind == "calendar" ? (Cal.upcoming.length > 0 ? Cal.upcoming[0].title : @tr("No events"))
@@ -610,8 +610,8 @@ component HeroItem inherits Rectangle {
         : root.kind == "alarm" ? (Clock.next-alarm != "" ? Clock.next-alarm : "Off")
         : root.kind == "ram" ? round(root.frac * 100) + "%"
         : root.kind == "bat" ? (Sys.has-battery ? Sys.battery + "%" : "--")
-        : root.kind == "calendar" ? (Cal.upcoming.length > 0 ? Cal.upcoming[0].time : "Free")
-        : (Audio.active ? (Audio.playing ? "Playing" : "Paused") : "Off");
+        : root.kind == "calendar" ? (Cal.upcoming.length > 0 ? Cal.upcoming[0].time : @tr("Free"))
+        : (Audio.active ? (Audio.playing ? @tr("Playing") : @tr("Paused")) : @tr("Off"));
     Text { x: root.ring + 8px; y: root.show-sub ? 3px : (root.ring + 4px - 20px) / 2; width: root.width - root.ring - 10px; text: root.narrow ? root.short : root.value; color: root.ink; font-family: Theme.body; font-size: 15px; font-weight: 600; overflow: elide; }
     if root.show-sub: Text { x: root.ring + 8px; y: 23px; width: root.width - root.ring - 10px; text: root.sub; color: root.ink.with-alpha(0.75); font-family: Theme.body; font-size: 12px; overflow: elide; }
 }
@@ -734,7 +734,7 @@ component WidgetTile inherits Rectangle {
         : root.kind == "alarm" ? (Clock.next-alarm != "" ? Clock.next-alarm : @tr("None set"))
         : (root.has-note ? (Notes.notes[0].title != "" ? Notes.notes[0].title : Notes.notes[0].body) : @tr("No notes"));
     property <string> sub: root.kind == "weather" ? Weather.desc : root.kind == "music" ? (Audio.active ? Audio.sub : "")
-        : root.kind == "ram" ? @tr("System ") + max(0, Sys.mem-used - Sys.mem-android) + (Sys.mem-android > 0 ? ", Android " + Sys.mem-android : "") + ", swap " + Sys.swap-used
+        : root.kind == "ram" ? @tr("System ") + max(0, Sys.mem-used - Sys.mem-android) + (Sys.mem-android > 0 ? @tr(", Android ") + Sys.mem-android : "") + @tr(", swap ") + Sys.swap-used
         : root.kind == "calendar" ? (root.has-event ? Cal.upcoming[0].time : "") : "";
     property <float> frac: root.kind == "ram" ? (Sys.mem-used + Sys.swap-used) / max(1, Sys.mem-total + Sys.swap-total) : root.kind == "bat" ? (Sys.has-battery ? Sys.battery / 100 : 0)
         : root.kind == "disk" ? Sys.disk-frac : -1;
@@ -1537,14 +1537,14 @@ export component HomeScreen inherits Rectangle {
     // of every widget and a clear Add on each. Adding never removes another
     // widget: the big clock and the small ones live together
     property <[{id: string, name: string, desc: string}]> wkinds: [
-        { id: "weather", name: @tr("Weather"), desc: "Temperature and sky" },
-        { id: "music", name: @tr("Now playing"), desc: "Music and radio" },
-        { id: "calendar", name: @tr("Next event"), desc: "Your next appointment" },
-        { id: "alarm", name: @tr("Alarm"), desc: "The next alarm" },
-        { id: "notes", name: @tr("Notes"), desc: "Your latest note" },
-        { id: "bat", name: @tr("Battery"), desc: "Level and charging" },
-        { id: "ram", name: @tr("Memory"), desc: "RAM in use" },
-        { id: "disk", name: @tr("Storage"), desc: "Space used" },
+        { id: "weather", name: @tr("Weather"), desc: @tr("Temperature and sky") },
+        { id: "music", name: @tr("Now playing"), desc: @tr("Music and radio") },
+        { id: "calendar", name: @tr("Next event"), desc: @tr("Your next appointment") },
+        { id: "alarm", name: @tr("Alarm"), desc: @tr("The next alarm") },
+        { id: "notes", name: @tr("Notes"), desc: @tr("Your latest note") },
+        { id: "bat", name: @tr("Battery"), desc: @tr("Level and charging") },
+        { id: "ram", name: @tr("Memory"), desc: @tr("RAM in use") },
+        { id: "disk", name: @tr("Storage"), desc: @tr("Space used") },
     ];
     property <length> pk-cw: (root.width - 32px - 12px) / 2;
     property <bool> wfull: Shell.widgets.length >= 4;
@@ -1649,7 +1649,7 @@ export component HomeScreen inherits Rectangle {
             Text { x: 24px; y: 418px; text: @tr("Clock size"); color: Theme.primary; font-family: Theme.body; font-size: 14px; font-weight: 700; }
             Segmented {
                 x: 16px; y: 442px; width: parent.width - 32px;
-                items: ["Small", "Medium", "Large"];
+                items: [@tr("Small"), @tr("Medium"), @tr("Large")];
                 selected: Sys.hero-size;
                 picked(i) => { Sys.pref("hero_size", i); }
             }
@@ -1682,9 +1682,9 @@ export component HomeScreen inherits Rectangle {
     // Customize one small widget (the one whose pencil was tapped): the same
     // sheet as the big clock. Its look, and only its own options
     property <string> wedit: "weather";
-    property <string> wedit-name: root.wedit == "ram" ? "Memory" : root.wedit == "bat" ? "Battery" : root.wedit == "disk" ? "Storage"
-        : root.wedit == "weather" ? "Weather" : root.wedit == "music" ? "Music" : root.wedit == "calendar" ? "Calendar"
-        : root.wedit == "alarm" ? "Alarm" : "Notes";
+    property <string> wedit-name: root.wedit == "ram" ? @tr("Memory") : root.wedit == "bat" ? @tr("Battery") : root.wedit == "disk" ? @tr("Storage")
+        : root.wedit == "weather" ? @tr("Weather") : root.wedit == "music" ? @tr("Music") : root.wedit == "calendar" ? @tr("Calendar")
+        : root.wedit == "alarm" ? @tr("Alarm") : @tr("Notes");
     property <[{key: string, name: string, icon: string}]> wshow:
         root.wedit == "weather" ? [{ key: "w_sub_weather", name: @tr("Show the description"), icon: Icons.sun-f }]
         : root.wedit == "calendar" ? [{ key: "w_sub_calendar", name: @tr("Show the time of the event"), icon: Icons.calendar-f }]
@@ -1736,7 +1736,7 @@ export component HomeScreen inherits Rectangle {
             Text { x: 24px; y: 336px; text: @tr("Text size"); color: Theme.primary; font-family: Theme.body; font-size: 14px; font-weight: 700; }
             Segmented {
                 x: 16px; y: 360px; width: parent.width - 32px;
-                items: ["Small", "Medium", "Large"];
+                items: [@tr("Small"), @tr("Medium"), @tr("Large")];
                 selected: Sys.w-text;
                 picked(i) => { Sys.pref("w_text", i); }
             }
@@ -2711,7 +2711,7 @@ export component SwitcherScreen inherits Rectangle {
         }
         Text {
             x: parent.width - self.width - 2px; y: 0; height: 16px;
-            text: max(0, ram.all - Sys.mem-used - Sys.swap-used) + " MB free";
+            text: max(0, ram.all - Sys.mem-used - Sys.swap-used) + @tr(" MB free");
             color: #ffffffb0; font-family: Theme.body; font-size: 13px;
         }
         bar := Rectangle {
@@ -2735,7 +2735,7 @@ export component SwitcherScreen inherits Rectangle {
         }
         HorizontalLayout {
             y: 38px; height: 12px; spacing: 12px; alignment: start;
-            for l[i] in [{ t: "System " + ram.sysmb + " MB", a: 1.0 }, { t: "Android " + ram.andr + " MB", a: 0.7 }]: HorizontalLayout {
+            for l[i] in [{ t: @tr("System ") + ram.sysmb + " MB", a: 1.0 }, { t: @tr("Android ") + ram.andr + " MB", a: 0.7 }]: HorizontalLayout {
                 spacing: 4px;
                 visible: i != 1 || ram.andr > 0;
                 Rectangle { width: 8px; height: 8px; y: 2px; border-radius: 4px; background: i == 1 ? ram.tone.mix(#9df0b4, 0.45) : i == 2 ? Theme.tertiary : ram.tone; }

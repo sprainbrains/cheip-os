@@ -82,8 +82,8 @@ def strings():
         seen.setdefault(w, []).append("shell/src/calendar.rs")
     return rust_strings(seen)
 
-RUST = [os.path.join(ROOT, "shell", "src", "ctl_settings.rs")]
-HELPERS = r"\b(h|nav|sw|val|radio|act|note|off|sl|dev_str|tr|trf)\("
+RUST = [os.path.join(ROOT, "shell", "src", x) for x in ("ctl_settings.rs", "ctl_appopts.rs", "perms.rs")]
+HELPERS = r"\b(h|nav|sw|val|radio|act|note|off|sl|dev_str|tr|trf|switch|choice|action|perm)\("
 
 def rust_strings(seen):
     """String literals the Settings page helpers show, and tr("...") anywhere"""
@@ -144,7 +144,16 @@ FIXED = ["January", "February", "March", "April", "May", "June", "July", "August
          "Share mobile data over USB", "Mobile data settings for this SIM", "Mobile data settings for %1",
          "Leave a field not set to use the operator default.", "Invalid value", "Network mode", "Access Point Names",
          "Voice network", "Registered", "Searching…", "Denied by network", "Not registered", "Unknown",
-         "APN", "Username", "Password", "MMS", "MMSC", "MMS proxy"]
+         "APN", "Username", "Password", "MMS", "MMSC", "MMS proxy",
+         # Words picked from tables in the built-in apps
+         "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "twenty",
+         "item", "items", "moved", "copied", "deleted", "ahead", "behind",
+         "Downloads", "Images", "Videos", "Audio", "Documents",
+         "System files can't be changed", "Built in",
+         "Enrolled: tap to remove", "Hotspot", "Needs mobile data and tethering support", "Security & privacy",
+         "Tap again to remove", "Touch the fingerprint sensor", "Touch the sensor to enroll", "space",
+         # Country names in Phone
+         'Italy', 'France', 'Germany', 'Spain', 'Portugal', 'United Kingdom', 'Ireland', 'Switzerland', 'Austria', 'Belgium', 'Netherlands', 'Luxembourg', 'Denmark', 'Sweden', 'Norway', 'Finland', 'Poland', 'Czechia', 'Slovakia', 'Hungary', 'Romania', 'Bulgaria', 'Greece', 'Croatia', 'Slovenia', 'Serbia', 'Albania', 'Malta', 'San Marino', 'Vatican City', 'Monaco', 'Ukraine', 'Moldova', 'Russia', 'Turkey', 'Tunisia', 'Morocco', 'Algeria', 'Libya', 'Egypt', 'Senegal', 'Nigeria', 'Ghana', 'South Africa', 'United States', 'Canada', 'Mexico', 'Brazil', 'Argentina', 'Colombia', 'Peru', 'Chile', 'China', 'India', 'Pakistan', 'Bangladesh', 'Sri Lanka', 'Philippines', 'Japan', 'South Korea', 'Australia', 'New Zealand', 'United Arab Emirates', 'Saudi Arabia', 'Israel', 'Lebanon', 'Jordan', 'Iran']
 
 def entry(k):
     if "\x04" in k:

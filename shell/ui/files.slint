@@ -450,12 +450,12 @@ export component FilesApp inherits Rectangle {
         }
     }
     if root.creating: NameDialog {
-        title: @tr("New folder"); initial: ""; ok-label: "Create";
+        title: @tr("New folder"); initial: ""; ok-label: @tr("Create");
         ok(t) => { root.creating = false; Files.mkdir(t); }
         cancel => { root.creating = false; }
     }
     if root.renaming: NameDialog {
-        title: @tr("Rename"); initial: Files.sel-name; ok-label: "Rename";
+        title: @tr("Rename"); initial: Files.sel-name; ok-label: @tr("Rename");
         ok(t) => { root.renaming = false; Files.rename-selected(t); }
         cancel => { root.renaming = false; }
     }

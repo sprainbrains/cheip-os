@@ -190,7 +190,7 @@ fn push_now(ui: &AppWindow) {
         Now::Episode(i) => EPISODES.with(|e| {
             let e = e.borrow();
             let x = e.get(i).cloned().unwrap_or(Episode { title: String::new(), sub: String::new(), url: String::new() });
-            (x.title, x.sub, None, false, "Podcast".to_string())
+            (x.title, x.sub, None, false, crate::i18n::tr("Podcast"))
         }),
     };
     a.set_title(title.into());
@@ -222,7 +222,7 @@ fn tick(ui: &AppWindow) {
         Event::Error(e) => {
             a.set_playing(false);
             a.set_buffering(false);
-            controller::toast(ui, &format!("Playback stopped: {}", e.chars().take(60).collect::<String>()));
+            controller::toast(ui, &crate::i18n::trf("Playback stopped: %1", &[&e.chars().take(60).collect::<String>()]));
         }
         Event::None => {}
     }
@@ -269,7 +269,7 @@ fn push_lists(ui: &AppWindow) {
                 MediaRow {
                     id: i.to_string().into(),
                     title: x.title.clone().into(),
-                    sub: if x.secs > 0 { format!("{}  ·  {}", if x.artist.is_empty() { "Unknown artist" } else { &x.artist }, mmss(x.secs)).into() } else { x.artist.clone().into() },
+                    sub: if x.secs > 0 { format!("{}  ·  {}", if x.artist.is_empty() { crate::i18n::tr("Unknown artist") } else { x.artist.clone() }, mmss(x.secs)).into() } else { x.artist.clone().into() },
                     art,
                     has_art: has,
                     letter: letter(&x.title),
@@ -278,7 +278,7 @@ fn push_lists(ui: &AppWindow) {
             })
             .collect();
         let m = ui.global::<Music>();
-        m.set_summary(if rows.is_empty() { "".into() } else if rows.len() == 1 { "1 song".into() } else { format!("{} songs", rows.len()).into() });
+        m.set_summary(if rows.is_empty() { "".into() } else if rows.len() == 1 { crate::i18n::tr("1 song").into() } else { crate::i18n::trf("%1 songs", &[&rows.len().to_string()]).into() });
         m.set_tracks(ModelRc::new(VecModel::from(rows)));
     });
     let r = ui.global::<Radio>();

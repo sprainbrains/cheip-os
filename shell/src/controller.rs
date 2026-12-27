@@ -133,7 +133,7 @@ pub fn when(ts: i64, now: NaiveDateTime) -> String {
     let days = (now.date() - t.date()).num_days();
     match days {
         0 => format!("{:02}:{:02}", t.hour(), t.minute()),
-        1 => "Yesterday".into(),
+        1 => crate::i18n::tr("Yesterday"),
         _ => cal::short_label(t.date()),
     }
 }
@@ -2445,7 +2445,7 @@ pub fn push_calendar(ui: &AppWindow, st: &State) {
             remind: REMIND_MINUTES.iter().position(|m| *m == e.remind).unwrap_or(0) as i32,
             remind_label: remind_label(e.remind).into(),
             day: if with_day {
-                d.map(|d| if d == st.today { "Today".to_string() } else if d == st.today.succ_opt().unwrap_or(d) { "Tomorrow".to_string() } else { cal::short_label(d) }).unwrap_or_default()
+                d.map(|d| if d == st.today { crate::i18n::tr("Today") } else if d == st.today.succ_opt().unwrap_or(d) { crate::i18n::tr("Tomorrow") } else { cal::short_label(d) }).unwrap_or_default()
             } else {
                 String::new()
             }
@@ -2468,10 +2468,10 @@ pub const REMIND_MINUTES: [i32; 4] = [0, 30, 60, 120];
 
 fn remind_label(m: i32) -> String {
     match m {
-        0 => "No reminder".into(),
-        m if m < 60 => format!("{m} min before"),
-        60 => "1 hour before".into(),
-        m => format!("{} hours before", m / 60),
+        0 => crate::i18n::tr("No reminder"),
+        m if m < 60 => crate::i18n::trf("%1 min before", &[&m.to_string()]),
+        60 => crate::i18n::tr("1 hour before"),
+        m => crate::i18n::trf("%1 hours before", &[&(m / 60).to_string()]),
     }
 }
 
@@ -2909,21 +2909,45 @@ pub fn set_lite_pref(ui: &AppWindow, on: bool) {
 /// Display size: small, default, large. A step of this screen's own scale
 /// (2 on a 720 px wide phone, 3 on a 1080 px one: what the session set), so
 /// the same choice looks the same on every device
+/// Display size steps, from the smallest to the largest. The stored value is
+/// the step's name; old files with a number 0..2 are migrated (small, default,
+/// large -> 1,2,3).
+pub const DISPLAY_SIZE_FACTORS: [f32; 4] = [0.75, 0.875, 1.0, 1.08];
+pub const DISPLAY_SIZE_NAMES: [&str; 4] = ["very_small", "small", "default", "large"];
+
+pub fn display_size_index(s: &str) -> Option<i32> {
+    match s.trim() {
+        "very_small" => Some(0),
+        "small" => Some(1),
+        "default" => Some(2),
+        "large" => Some(3),
+        // files and preferences from before "Very small" was added
+        "0" => Some(1),
+        "1" => Some(2),
+        "2" => Some(3),
+        _ => None,
+    }
+}
+
+pub fn display_size_name(i: i32) -> &'static str {
+    DISPLAY_SIZE_NAMES[i.clamp(0, 3) as usize]
+}
+
 pub fn apply_display_size(ui: &AppWindow, i: i32) {
     static BASE: std::sync::OnceLock<f32> = std::sync::OnceLock::new();
     let base = *BASE.get_or_init(|| {
         std::env::var("CHEIP_SCALE_BASE").or_else(|_| std::env::var("SLINT_SCALE_FACTOR")).ok().and_then(|v| v.parse::<f32>().ok())
             .filter(|v| *v >= 0.5 && *v <= 8.0).unwrap_or_else(|| ui.window().scale_factor().max(0.5))
     });
-    // large stops at 1.08: every screen was checked down to that width
+    // very small is 0.75 (480 logical px on the tablet), large stops at 1.08
     // a tablet: 600 px or more on the shorter side at the default size
     let px = ui.window().size();
     let tablet = px.width.min(px.height) as f32 / base >= 600.0;
     crate::system::TABLET.store(tablet, std::sync::atomic::Ordering::Relaxed);
     ui.global::<Sys>().set_tablet(tablet);
     ui.global::<Sys>().set_dev(crate::system::dev_word().into());
-    let scale = base * [0.875f32, 1.0, 1.08][i.clamp(0, 2) as usize];
-    ui.global::<Sys>().set_display_size(i.clamp(0, 2));
+    let scale = base * DISPLAY_SIZE_FACTORS[i.clamp(0, 3) as usize];
+    ui.global::<Sys>().set_display_size(i.clamp(0, 3));
     // On the phone's own screen the size is set when the interface starts
     // (main.rs reads the choice): changing it while running left the screen
     // laid out for the old size, in a corner or cut. On a PC window it can
@@ -2942,10 +2966,13 @@ pub fn display_size_file() -> std::path::PathBuf {
 /// Before the window exists: the scale of the screen times the chosen size
 pub fn display_size_env() {
     let Some(base) = std::env::var("SLINT_SCALE_FACTOR").ok().and_then(|v| v.parse::<f32>().ok()).filter(|v| *v >= 0.5 && *v <= 8.0) else { return };
-    let i = std::fs::read_to_string(display_size_file()).ok().and_then(|t| t.trim().parse::<usize>().ok()).unwrap_or(1).min(2);
+    let i = std::fs::read_to_string(display_size_file())
+        .ok()
+        .and_then(|t| display_size_index(&t))
+        .unwrap_or(2);
     std::env::set_var("CHEIP_SCALE_BASE", base.to_string());
-    if i != 1 {
-        std::env::set_var("SLINT_SCALE_FACTOR", format!("{:.3}", base * [0.875f32, 1.0, 1.08][i]));
+    if i != 2 {
+        std::env::set_var("SLINT_SCALE_FACTOR", format!("{:.3}", base * DISPLAY_SIZE_FACTORS[i as usize]));
     }
 }
 
@@ -2956,7 +2983,7 @@ pub fn display_size_picked(ui: &AppWindow, i: i32) {
     if let Some(d) = f.parent() {
         let _ = std::fs::create_dir_all(d);
     }
-    let _ = std::fs::write(&f, i.clamp(0, 2).to_string());
+    let _ = std::fs::write(&f, display_size_name(i));
     let live = shared().and_then(|s| s.try_borrow().ok().map(|s| s.live)).unwrap_or(false);
     if live {
         toast(ui, "The screen comes back in a moment with the new size");
@@ -3205,7 +3232,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             apply_display_size(&ui, i);
             if let Some(st) = shared() {
                 let mut s = st.borrow_mut();
-                s.store.data.prefs.insert("display_size".into(), i.to_string());
+                s.store.data.prefs.insert("display_size".into(), display_size_name(i).into());
                 s.store.save();
             }
             display_size_picked(&ui, i);
@@ -4353,7 +4380,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         let h24 = s.store.data.prefs.get("h24").map(|v| v == "1").unwrap_or(true);
         set_h24(h24);
         ui.global::<Sys>().set_h24_on(h24);
-        let size = s.store.data.prefs.get("display_size").and_then(|v| v.parse().ok()).unwrap_or(1);
+        let size = s.store.data.prefs.get("display_size").and_then(|v| display_size_index(v)).unwrap_or(2);
         // the saved display size, and whether this is a phone or a tablet
         apply_display_size(ui, size);
         let timeout = s.store.data.prefs.get("screen_timeout").and_then(|v| v.parse().ok()).unwrap_or(1);

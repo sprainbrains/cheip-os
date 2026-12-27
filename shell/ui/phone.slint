@@ -226,9 +226,9 @@ export component PhoneApp inherits Rectangle {
             mta := TouchArea { clicked => { Phone.dial = Phone.matches[0].number; Phone.dial-search(Phone.dial); } }
         }
         for k[i] in [
-            {d: "1", l: ""}, {d: "2", l: "ABC"}, {d: "3", l: "DEF"},
-            {d: "4", l: "GHI"}, {d: "5", l: "JKL"}, {d: "6", l: "MNO"},
-            {d: "7", l: "PQRS"}, {d: "8", l: "TUV"}, {d: "9", l: "WXYZ"},
+            {d: "1", l: ""}, {d: "2", l: @tr("ABC")}, {d: "3", l: @tr("DEF")},
+            {d: "4", l: @tr("GHI")}, {d: "5", l: @tr("JKL")}, {d: "6", l: @tr("MNO")},
+            {d: "7", l: @tr("PQRS")}, {d: "8", l: @tr("TUV")}, {d: "9", l: @tr("WXYZ")},
             {d: "*", l: ""}, {d: "0", l: "+"}, {d: "#", l: ""}
         ]: Key {
             x: kp.kx0 + mod(i, 3) * (kp.key-w + kp.gap);
@@ -305,7 +305,7 @@ export component PhoneApp inherits Rectangle {
                         height: 40px; spacing: 6px; alignment: start;
                         if c.section == "Favorites": VerticalLayout { alignment: end; padding-bottom: 2px; Icon { d: Icons.star-f; size: 14px; tint: Theme.primary; } }
                         Text {
-                            vertical-alignment: bottom; text: c.section;
+                            vertical-alignment: bottom; text: c.section == "Favorites" ? @tr("Favorites") : c.section;
                             color: Theme.primary; font-family: Theme.body; font-size: 13px; font-weight: 700;
                         }
                     }

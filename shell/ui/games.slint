@@ -8,7 +8,7 @@ import { Icon, Icons, StatusBar, AppGear } from "components.slint";
 component WinCard inherits Rectangle {
     in property <string> title;
     in property <string> sub;
-    in property <string> button: "New game";
+    in property <string> button: @tr("New game");
     callback again();
     background: #00000088;
     TouchArea { }
@@ -32,7 +32,7 @@ export component TwentyApp inherits Rectangle {
     StatusBar { y: 0; width: parent.width; }
     Text { x: root.land ? root.rx : 20px; y: root.land ? 40px : 36px; text: "2048"; color: Theme.on-surface; font-family: Theme.display; font-size: 34px; font-weight: 700; }
     // score and best
-    for k[i] in ["Score", "Best"]: Rectangle {
+    for k[i] in [@tr("Score"), @tr("Best")]: Rectangle {
         x: root.land ? root.rx + i * 84px : root.width - 64px - (2 - i) * 82px + 6px; y: root.land ? 100px : 34px; width: 76px; height: 56px; border-radius: 18px;
         background: i == 0 ? Theme.primary-container : Theme.container-high;
         Text { y: 8px; width: parent.width; text: k; color: i == 0 ? Theme.on-primary-container : Theme.on-surface-variant; font-family: Theme.body; font-size: 12px; horizontal-alignment: center; }

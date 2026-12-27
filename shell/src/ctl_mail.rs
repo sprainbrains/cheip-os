@@ -136,10 +136,10 @@ fn push_rows(ui: &AppWindow) {
         let g = ui.global::<MailG>();
         g.set_rows(ModelRc::new(VecModel::from(v.rows.iter().map(row).collect::<Vec<_>>())));
         g.set_more_left(v.oldest > 1 && v.search.is_none());
-        let b: Vec<MailBox> = v.boxes.iter().map(|f| MailBox { label: f.label.clone().into(), kind: f.kind.clone().into() }).collect();
+        let b: Vec<MailBox> = v.boxes.iter().map(|f| MailBox { label: crate::i18n::tr(&f.label).into(), kind: f.kind.clone().into() }).collect();
         g.set_boxes(ModelRc::new(VecModel::from(b)));
         g.set_box(v.box_i as i32);
-        g.set_box_label(v.boxes.get(v.box_i).map(|f| f.label.clone()).unwrap_or_else(|| "Inbox".into()).into());
+        g.set_box_label(crate::i18n::tr(v.boxes.get(v.box_i).map(|f| f.label.as_str()).unwrap_or("Inbox")).into());
     });
 }
 
@@ -160,7 +160,8 @@ fn set_pref(key: &str, val: &str) {
 
 fn toast(ui: &AppWindow, t: &str) {
     let g = ui.global::<MailG>();
-    g.set_toast(t.into());
+    let t = crate::i18n::tr(t);
+    g.set_toast(t.clone().into());
     let shown = t.to_string();
     slint::Timer::single_shot(std::time::Duration::from_millis(3200), move || {
         if let Some(ui) = handle() {
@@ -424,7 +425,7 @@ fn remove_open(ui: &AppWindow, delete: bool) {
                 v.rows.remove(i);
             }
         });
-        toast(ui, if trash.as_deref().is_some_and(|t| t != folder) { "Moved to Trash" } else { "Deleted" });
+        toast(ui, &crate::i18n::tr(if trash.as_deref().is_some_and(|t| t != folder) { "Moved to Trash" } else { "Deleted" }));
     } else {
         V.with(|v| {
             if let Some(r) = v.borrow_mut().rows.get_mut(i) {
@@ -492,7 +493,7 @@ fn move_open(ui: &AppWindow, to: usize) {
             v.rows.remove(i);
         }
     });
-    toast(ui, &format!("Moved to {}", dest.label));
+    toast(ui, &crate::i18n::trf("Moved to %1", &[&crate::i18n::tr(&dest.label)]));
     push_rows(ui);
     let uid = s.uid;
     crate::bg(move || {
@@ -675,7 +676,7 @@ fn save_att(ui: &AppWindow, i: usize) {
         n += 1;
     }
     match std::fs::write(&path, &a.data) {
-        Ok(()) => toast(ui, &format!("Saved in Downloads: {}", path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default())),
+        Ok(()) => toast(ui, &crate::i18n::trf("Saved in Downloads: %1", &[&path.file_name().map(|f| f.to_string_lossy().to_string()).unwrap_or_default()])),
         Err(_) => toast(ui, "Could not save the file"),
     }
 }
@@ -697,13 +698,13 @@ fn view_html(ui: &AppWindow) {
 fn hint(email: &str) -> String {
     let dom = email.rsplit('@').next().unwrap_or("").to_lowercase();
     if mail::is_microsoft(email) {
-        return "Outlook and Hotmail: Microsoft turned off sign-in with a password. Not supported yet".into();
+        return crate::i18n::tr("Outlook and Hotmail: Microsoft turned off sign-in with a password. Not supported yet");
     }
     match dom.as_str() {
         "gmail.com" | "googlemail.com" => "Gmail: use an app password, not your Google password. Make one at myaccount.google.com/apppasswords (2-Step Verification must be on)".into(),
-        "icloud.com" | "me.com" | "mac.com" => "iCloud: use an app-specific password from account.apple.com".into(),
-        "yahoo.com" | "yahoo.it" | "ymail.com" => "Yahoo: use an app password from Account security".into(),
-        "proton.me" | "protonmail.com" => "Proton Mail works only through Proton Bridge, not supported".into(),
+        "icloud.com" | "me.com" | "mac.com" => crate::i18n::tr("iCloud: use an app-specific password from account.apple.com"),
+        "yahoo.com" | "yahoo.it" | "ymail.com" => crate::i18n::tr("Yahoo: use an app password from Account security"),
+        "proton.me" | "protonmail.com" => crate::i18n::tr("Proton Mail works only through Proton Bridge, not supported"),
         _ => String::new(),
     }
 }
@@ -731,15 +732,15 @@ fn setup(ui: &AppWindow, email: String, pass: String, name: String, imap: String
     let g = ui.global::<MailG>();
     let email = email.trim().to_string();
     if !email.contains('@') || !email.contains('.') {
-        g.set_s_error("Write your full email address".into());
+        g.set_s_error(crate::i18n::tr("Write your full email address").into());
         return;
     }
     if mail::is_microsoft(&email) {
-        g.set_s_error("Outlook and Hotmail are not supported yet".into());
+        g.set_s_error(crate::i18n::tr("Outlook and Hotmail are not supported yet").into());
         return;
     }
     if pass.is_empty() {
-        g.set_s_error("Write the password".into());
+        g.set_s_error(crate::i18n::tr("Write the password").into());
         return;
     }
     let (mut ih, mut ip, mut sh, mut sp) = servers(&email);
@@ -770,7 +771,7 @@ fn setup(ui: &AppWindow, email: String, pass: String, name: String, imap: String
             match r {
                 Ok(boxes) => {
                     if let Err(e) = mail::save_account(&acc) {
-                        g.set_s_error(format!("Could not save the account: {e}").into());
+                        g.set_s_error(crate::i18n::trf("Could not save the account: %1", &[&e.to_string()]).into());
                         return;
                     }
                     g.set_account(acc.email.clone().into());
@@ -1012,7 +1013,7 @@ fn check_new() {
                 }
                 n => {
                     let who: Vec<&str> = fresh.iter().map(|m| m.from.as_str()).take(3).collect();
-                    controller::post(&ui, &mut st, "mail", &format!("{n} new mails"), &who.join(", "), crate::feedback::Sound::Notification);
+                    controller::post(&ui, &mut st, "mail", &crate::i18n::trf("%1 new mails", &[&n.to_string()]), &who.join(", "), crate::feedback::Sound::Notification);
                 }
             }
         });

@@ -34,16 +34,31 @@ fn set_notif(id: &str, on: bool) {
 }
 
 fn switch(key: &str, label: &str, hint: &str, on: bool) -> OptRow {
-    OptRow { key: key.into(), label: label.into(), hint: hint.into(), kind: 0, on, choices: ModelRc::default(), sel: 0 }
+    OptRow {
+        key: key.into(),
+        label: crate::i18n::tr(label).into(),
+        hint: crate::i18n::tr(hint).into(),
+        kind: 0, on, choices: ModelRc::default(), sel: 0,
+    }
 }
 
 fn choice(key: &str, label: &str, hint: &str, items: &[&str], sel: i32) -> OptRow {
-    let c: Vec<SharedString> = items.iter().map(|s| (*s).into()).collect();
-    OptRow { key: key.into(), label: label.into(), hint: hint.into(), kind: 1, on: false, choices: ModelRc::new(VecModel::from(c)), sel }
+    let c: Vec<SharedString> = items.iter().map(|s| crate::i18n::tr(s).into()).collect();
+    OptRow {
+        key: key.into(),
+        label: crate::i18n::tr(label).into(),
+        hint: crate::i18n::tr(hint).into(),
+        kind: 1, on: false, choices: ModelRc::new(VecModel::from(c)), sel,
+    }
 }
 
 fn action(key: &str, label: &str, hint: &str) -> OptRow {
-    OptRow { key: key.into(), label: label.into(), hint: hint.into(), kind: 2, on: false, choices: ModelRc::default(), sel: 0 }
+    OptRow {
+        key: key.into(),
+        label: crate::i18n::tr(label).into(),
+        hint: crate::i18n::tr(hint).into(),
+        kind: 2, on: false, choices: ModelRc::default(), sel: 0,
+    }
 }
 
 fn num(key: &str, def: i32) -> i32 {
@@ -141,11 +156,11 @@ fn rows(ui: &AppWindow, id: &str) -> Vec<OptRow> {
         // (apps that already list it among their options keep that one)
         if key == "notif" {
             if !v.iter().any(|r| r.key == "notif") {
-                v.push(switch("notif", name, hint, notif_on(id)));
+                v.push(switch("notif", &name, &hint, notif_on(id)));
             }
             continue;
         }
-        v.push(switch(&format!("perm:{key}"), &format!("{name} access"), hint, crate::perms::allowed(id, key)));
+        v.push(switch(&format!("perm:{key}"), &crate::i18n::trf("%1 access", &[&name]), &hint, crate::perms::allowed(id, key)));
     }
     v
 }
@@ -163,11 +178,16 @@ pub fn show(ui: &AppWindow, id: &str) {
     g.set_about(info.about.clone().into());
     g.set_whatsnew(info.new.clone().into());
     let fixed = FIXED_APPS.contains(&id);
-    let mut facts = format!("Part of Cheip OS {}. Updates arrive with Cheip OS updates", controller::VERSION);
+    let mut facts = crate::i18n::trf("Part of Cheip OS %1. Updates arrive with Cheip OS updates", &[controller::VERSION]);
     if let Some(u) = &up {
-        facts = format!("Version {} is ready: {}. {}", u.version, if u.new.is_empty() { "fixes and improvements" } else { u.new.as_str() }, facts);
+        let new = if u.new.is_empty() { crate::i18n::tr("fixes and improvements") } else { u.new.clone() };
+        facts = crate::i18n::trf("Version %1 is ready: %2. %3", &[&u.version, &new, &facts]);
     }
-    facts.push_str(if fixed { ". Built in: it stays on the phone" } else { ". Can be removed, and put back from the Store" });
+    facts.push_str(&if fixed {
+        crate::i18n::tr(". Built in: it stays on the phone")
+    } else {
+        crate::i18n::tr(". Can be removed, and put back from the Store")
+    });
     g.set_facts(facts.into());
     g.set_removable(!fixed);
     g.set_installed(!controller::removed(id));

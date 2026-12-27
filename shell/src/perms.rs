@@ -72,21 +72,28 @@ pub fn set(app: &str, what: &str, on: bool) {
 
 /// (key, name, what it is for) of what a Cheip app or a Store Linux app
 /// uses, for its page. Android apps have their own list
-pub fn of(app: &str) -> Vec<(&'static str, &'static str, &'static str)> {
-    const CAM: (&str, &str, &str) = ("cam", "Camera", "Take photos and videos");
-    const MIC: (&str, &str, &str) = ("mic", "Microphone", "Record sound");
-    const NET: (&str, &str, &str) = ("net", "Network", "Wi-Fi and mobile data");
-    const NOTIF: (&str, &str, &str) = ("notif", "Notifications", "Show in the shade and on the lock screen");
+fn perm(key: &'static str, name: &'static str, what: &'static str) -> (&'static str, String, String) {
+    (key, crate::i18n::tr(name), crate::i18n::tr(what))
+}
+
+pub fn of(app: &str) -> Vec<(&'static str, String, String)> {
     if app.starts_with("linux.") {
-        return vec![CAM, MIC, NET];
+        return vec![
+            perm("cam", "Camera", "Take photos and videos"),
+            perm("mic", "Microphone", "Record sound"),
+            perm("net", "Network", "Wi-Fi and mobile data"),
+        ];
     }
     match app {
-        "camera" => vec![CAM, MIC],
-        "browser" => vec![NET],
+        "camera" => vec![perm("cam", "Camera", "Take photos and videos"), perm("mic", "Microphone", "Record sound")],
+        "browser" => vec![perm("net", "Network", "Wi-Fi and mobile data")],
         // Calendar: the network only for calendars added by their link
-        "mail" | "novagram" | "store" | "calendar" => vec![NET, NOTIF],
-        "weather" | "radio" | "maps" | "code" => vec![NET],
-        "phone" | "messages" | "files" | "settings" => vec![NOTIF],
+        "mail" | "novagram" | "store" | "calendar" => vec![
+            perm("net", "Network", "Wi-Fi and mobile data"),
+            perm("notif", "Notifications", "Show in the shade and on the lock screen"),
+        ],
+        "weather" | "radio" | "maps" | "code" => vec![perm("net", "Network", "Wi-Fi and mobile data")],
+        "phone" | "messages" | "files" | "settings" => vec![perm("notif", "Notifications", "Show in the shade and on the lock screen")],
         _ => vec![],
     }
 }

@@ -247,7 +247,7 @@ export component MailApp inherits Rectangle {
             y: list.top; height: parent.height - list.top - 90px;
             icon: MailG.searching ? Icons.search : Icons.inbox;
             title: !MailG.searching ? @tr("Nothing here") : MailG.query == "" ? @tr("Search this folder") : @tr("No mail found");
-            hint: MailG.searching ? (MailG.query == "" ? @tr("Write a name, an address or some words, then Enter") : @tr("Nothing with \u{201c}") + MailG.query + @tr("\u{201d} in ") + MailG.box-label) : MailG.box-label == "Inbox" ? @tr("New mail shows up here") : "";
+            hint: MailG.searching ? (MailG.query == "" ? @tr("Write a name, an address or some words, then Enter") : @tr("Nothing with \u{201c}") + MailG.query + @tr("\u{201d} in ") + MailG.box-label) : MailG.box-label == @tr("Inbox") ? @tr("New mail shows up here") : "";
         }
         if !MailG.searching: Fab {
             x: parent.width - self.width - 20px; y: parent.height - self.height - 24px;

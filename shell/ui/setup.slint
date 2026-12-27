@@ -67,7 +67,7 @@ component BigButton inherits Rectangle {
 
 export component SetupScreen inherits Rectangle {
     background: Theme.surface;
-    property <[string]> month-names: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    property <[string]> month-names: [@tr("Jan"), @tr("Feb"), @tr("Mar"), @tr("Apr"), @tr("May"), @tr("Jun"), @tr("Jul"), @tr("Aug"), @tr("Sep"), @tr("Oct"), @tr("Nov"), @tr("Dec")];
     property <[string]> month-long: ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
     property <length> dial-w: min(root.width - 48px, 300px);
     TouchArea { } // blocca i tocchi sotto

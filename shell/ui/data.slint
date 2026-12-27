@@ -80,7 +80,7 @@ export global Sys {
     // Centered cutout width (notch/punch-hole) in logical px, 0 = none
     in property <length> notch-width: 0px;
     // Display & touch
-    in-out property <int> display-size: 1;
+    in-out property <int> display-size: 2;
     in-out property <int> screen-timeout: 1;
     callback set-display-size(int);
     callback set-screen-timeout(int);
@@ -298,7 +298,7 @@ export global Shell {
     in-out property <bool> wl-app: false;
     in-out property <bool> wl-has-frame: false;
     // under the icon while an outside app opens
-    in-out property <string> wl-status: "Opening…";
+    in-out property <string> wl-status: @tr("Opening…");
     in-out property <image> wl-frame;
     // GPU path: the window's surfaces as layers (no copy)
     in-out property <[WlLayer]> wl-layers;
@@ -478,7 +478,7 @@ export global Notes {
 export global Cam {
     in property <bool> available: false;
     // a problem to show over the picture ("" = none)
-    in property <string> message: "Camera sensor not supported on this model yet";
+    in property <string> message: @tr("Camera sensor not supported on this model yet");
     // the preview, already turned upright
     in property <image> frame;
     // frames are coming in
@@ -580,7 +580,7 @@ export global ContactLabel {
 
 export global Phone {
     in property <bool> modem-ok: false;
-    in property <string> modem-label: "Modem not available";
+    in property <string> modem-label: @tr("Modem not available");
     in-out property <int> tab: 0;
     in-out property <string> dial: "";
     in property <[CallRow]> recents;
@@ -781,7 +781,7 @@ export global MailG {
     in property <string> account: "";
     in property <[MailBox]> boxes;
     in property <int> box: 0;
-    in property <string> box-label: "Inbox";
+    in property <string> box-label: @tr("Inbox");
     in property <[MailRow]> rows;
     in property <bool> loading: false;
     in property <bool> more-left: false;
@@ -1130,7 +1130,7 @@ export global Settings {
     callback wifi-scan();
     callback wifi-connect(string, string);
     // Display > Frame rate: the choices this panel allows and the one in use
-    in property <[string]> fps-choices: ["Dynamic (30 to 60 fps)", "30 fps", "60 fps"];
+    in property <[string]> fps-choices: [@tr("Dynamic (30 to 60 fps)"), @tr("30 fps"), @tr("60 fps")];
     in property <int> fps-cur: 0;
 }
 
@@ -1159,7 +1159,7 @@ export global Style {
     in property <image> wp-image;
     // the wallpaper blurred (glass behind the PIN pad and sheets)
     in property <image> wp-blur;
-    in property <[string]> wallpaper-names: ["Petal", "Lagoon", "Dune", "Bloom", "Graphite", "Aurora", "Ember", "Ocean", "Moss", "Dusk", "Midnight"];
+    in property <[string]> wallpaper-names: [@tr("Petal"), @tr("Lagoon"), @tr("Dune"), @tr("Bloom"), @tr("Graphite"), @tr("Aurora"), @tr("Ember"), @tr("Ocean"), @tr("Moss"), @tr("Dusk"), @tr("Midnight")];
     // 0 cerchio, 1 squircle, 2 cookie, 3 trifoglio, 4 sole
     in-out property <int> icon-shape: 2;
     // 0 a tema, 1 colori, 2 mono, 3 contorno
@@ -1267,13 +1267,13 @@ export global DetoxG {
     in property <[DetoxItem]> fixed;
     // the app list sheet in the Detox app
     in-out property <bool> picking: false;
-    in property <string> words-a: "ten past";
-    in property <string> words-b: "nine";
+    in property <string> words-a: @tr("ten past");
+    in property <string> words-b: @tr("nine");
     // night clock position, 0..1 each, moved every minute against burn-in
     in property <float> drift-x: 0.5;
     in property <float> drift-y: 0.4;
     in property <string> since: "";
-    out property <[string]> styles: ["Stack", "Bold", "Slim", "Outline", "Shapes", "Analog", "Orbit", "Words", "Neon", "Split", "Ring", "Mono"];
+    out property <[string]> styles: [@tr("Stack"), @tr("Bold"), @tr("Slim"), @tr("Outline"), @tr("Shapes"), @tr("Analog"), @tr("Orbit"), @tr("Words"), @tr("Neon"), @tr("Split"), @tr("Ring"), @tr("Mono")];
     // clock colour: 0 follows the theme, then fixed colours
     in-out property <int> color: 0;
     out property <[color]> colors: [#000000, #ffffff, #ff5c8a, #ffb347, #7cf29c, #4fd8ff, #a78bff, #ff6b5c];
