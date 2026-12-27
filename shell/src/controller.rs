@@ -59,11 +59,16 @@ impl Default for Tab {
 
 #[derive(Default)]
 pub struct CallState {
+    pub id: u64,
     pub path: String,
     pub number: String,
     pub incoming: bool,
     pub answered_at: Option<i64>,
     pub started_at: i64,
+    /// Outgoing ATD is running in the background.
+    pub dial_pending: bool,
+    /// Incoming ATA is running in the background.
+    pub answer_pending: bool,
 }
 
 pub struct State {
@@ -524,11 +529,11 @@ pub fn toast(ui: &AppWindow, text: &str) {
     TOAST.with(|x| *x.borrow_mut() = Some(t));
 }
 
-/// The screen on for something to see now (an alarm or a timer ringing),
-/// as the power key turns it on. Nothing to do when it is on already
-pub fn wake_screen() {
-    let (Some(ui), Some(st)) = (ui_handle(), shared()) else { return };
-    let Ok(mut s) = st.try_borrow_mut() else { return };
+/// The screen on for something to see now (an alarm, a timer or an incoming
+/// call), as the power key turns it on. Nothing to do when it is on already.
+/// Separate from the RefCell borrow so callers that already hold State (the
+/// call poll) can wake the screen too.
+pub fn wake_screen_with(ui: &AppWindow, s: &mut State) {
     if !s.screen_off {
         return;
     }
@@ -541,12 +546,17 @@ pub fn wake_screen() {
             sys::helper(&["ui", "on"]);
         });
     }
-    drop(s);
     // out of standby: the app on screen draws again, none is closed
     crate::ctl_bright::screen_on();
     #[cfg(feature = "native")]
-    crate::ctl_wl::screen(&ui, true);
+    crate::ctl_wl::screen(ui, true);
     STANDBY.with(|x| *x.borrow_mut() = None);
+}
+
+pub fn wake_screen() {
+    let (Some(ui), Some(st)) = (ui_handle(), shared()) else { return };
+    let Ok(mut s) = st.try_borrow_mut() else { return };
+    wake_screen_with(&ui, &mut s);
 }
 
 /// Squillo continuo per la chiamata in arrivo

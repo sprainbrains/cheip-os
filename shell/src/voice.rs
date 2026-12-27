@@ -1,6 +1,8 @@
-//! Call audio. The modem hands the call to the ADSP (CS voice); q6voice
-//! routes it to the codec on SLIMBUS_0 and takes the mic back from it. The
-//! voice front end only runs while its PCM is open, so cheip-voice holds the
+//! Call audio. On Qualcomm the modem hands the call to the ADSP (CS voice)
+//! and q6voice routes it to the codec. On the MT6771 tablet the AFE routes
+//! the modem PCM directly to the MT6358 codec, and opening the Hostless
+//! Speech front end enables the PCM2/ADDA paths. In both cases the voice
+//! front end only runs while its PCM is open, so cheip-voice holds the
 //! playback and capture streams open for the length of the call.
 
 use std::process::{Child, Command};
@@ -84,34 +86,82 @@ const SDM_STOP: &[(&str, &str)] = &[
     ("PRI_MI2S_RX Audio Mixer MultiMedia1", "1"),
 ];
 
+// MT6771 (Fplus T800): Hostless Speech FE, modem on PCM2, MT6358 codec.
+// The tablet has only the loudspeaker, so both call routes use it.
+const MT6771_ROUTE: &[(&str, &str)] = &[
+    // Modem downlink (PCM2 capture) -> ADDA left/right DAC
+    ("ADDA_DL_CH1 PCM_2_CAP_CH1", "on"),
+    ("ADDA_DL_CH2 PCM_2_CAP_CH1", "on"),
+    // MT6358 ADC (microphone) -> modem uplink (PCM2 playback)
+    ("PCM_2_PB_CH1 ADDA_UL_CH1", "on"),
+    ("PCM_2_PB_CH2 ADDA_UL_CH2", "on"),
+    // PCM1 is the other modem interface; keep it out of the call path
+    ("ADDA_DL_CH1 PCM_1_CAP_CH1", "off"),
+    ("ADDA_DL_CH2 PCM_1_CAP_CH1", "off"),
+    ("PCM_1_PB_CH1 ADDA_UL_CH1", "off"),
+    ("PCM_1_PB_CH2 ADDA_UL_CH2", "off"),
+    ("DAC In Mux", "Normal Path"),
+    ("HPL Mux", "LoudSPK Playback"),
+    ("HPR Mux", "LoudSPK Playback"),
+    ("Speaker Switch", "on"),
+    ("Mic Type Mux", "ACC"),
+    ("PGA L Mux", "AIN0"),
+    ("PGA R Mux", "AIN1"),
+    ("ADC L Mux", "Left Preamplifier"),
+    ("ADC R Mux", "Right Preamplifier"),
+];
+const MT6771_LEVELS: &[(&str, &str)] = &[
+    ("Speaker", "on"),
+    ("PGA", "3"),
+    ("Headphone", "12"),
+    ("Lineout", "12"),
+];
+const MT6771_STOP: &[(&str, &str)] = &[
+    ("ADDA_DL_CH1 PCM_2_CAP_CH1", "off"),
+    ("ADDA_DL_CH2 PCM_2_CAP_CH1", "off"),
+    ("PCM_2_PB_CH1 ADDA_UL_CH1", "off"),
+    ("PCM_2_PB_CH2 ADDA_UL_CH2", "off"),
+];
+
 /// True only when both SDM660 LPI_MI2S CS-Voice mixer controls are present.
 pub fn has_sdm660_voice_controls(scontrols: &str) -> bool {
     scontrols.contains("LPI_MI2S_RX_0 Voice Mixer CS-Voice")
         && scontrols.contains("CS-Voice Capture Mixer LPI_MI2S_TX_3")
 }
 
-fn is_sdm_voice(card: u32) -> bool {
+/// True only when both MT6771 MT6358 voice routing mixers are present.
+pub fn has_mt6771_voice_controls(scontrols: &str) -> bool {
+    scontrols.contains("ADDA_DL_CH1 PCM_2_CAP_CH1")
+        && scontrols.contains("PCM_2_PB_CH1 ADDA_UL_CH1")
+}
+
+fn mixer_controls(card: u32) -> String {
     Command::new("amixer")
         .args(["-c", &card.to_string(), "scontrols"])
         .output()
-        .map(|o| has_sdm660_voice_controls(&String::from_utf8_lossy(&o.stdout)))
-        .unwrap_or(false)
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+        .unwrap_or_default()
 }
 
-/// Card and device of the CS-Voice front end, from /proc/asound/pcm
-/// ("00-04: CS-Voice (*) :  : playback 1 : capture 1")
+fn is_sdm_voice(card: u32) -> bool {
+    has_sdm660_voice_controls(&mixer_controls(card))
+}
+
+fn is_mt6771_voice(card: u32) -> bool {
+    has_mt6771_voice_controls(&mixer_controls(card))
+}
+
+/// Card and device of the voice front end, from /proc/asound/pcm
+/// ("00-04: CS-Voice (*) :  : playback 1 : capture 1" on Qualcomm,
+///  "00-03: Hostless_Speech (*) :  : playback 1 : capture 1" on MT6771)
 pub fn voice_pcm(list: &str) -> Option<(u32, u32)> {
-    let line = list.lines().find(|l| l.contains("CS-Voice"))?;
+    let line = list.lines().find(|l| l.contains("CS-Voice") || l.contains("Hostless_Speech"))?;
     let (c, d) = line.split(':').next()?.trim().split_once('-')?;
     Some((c.parse().ok()?, d.parse().ok()?))
 }
 
-fn cset(card: u32, list: &[(&str, &str)]) {
+fn amixer_batch(card: u32, script: &str) {
     // one amixer for the whole list (stdin batch), so a route change is quick
-    let mut script = String::new();
-    for (name, val) in list {
-        script.push_str(&format!("cset name='{name}' {val}\n"));
-    }
     if let Ok(mut child) = Command::new("amixer")
         .args(["-q", "-c", &card.to_string(), "-s"])
         .stdin(std::process::Stdio::piped())
@@ -124,6 +174,24 @@ fn cset(card: u32, list: &[(&str, &str)]) {
         }
         let _ = child.wait();
     }
+}
+
+fn cset(card: u32, list: &[(&str, &str)]) {
+    let mut script = String::new();
+    for (name, val) in list {
+        // Quote multi-word enum values ("LoudSPK Playback", "Normal Path"):
+        // in amixer's -s script mode an unquoted space truncates the value.
+        script.push_str(&format!("cset name='{name}' '{val}'\n"));
+    }
+    amixer_batch(card, &script);
+}
+
+fn sset(card: u32, list: &[(&str, &str)]) {
+    let mut script = String::new();
+    for (name, val) in list {
+        script.push_str(&format!("sset '{name}',0 {val}\n"));
+    }
+    amixer_batch(card, &script);
 }
 
 fn pcm() -> Option<(u32, u32)> {
@@ -144,6 +212,11 @@ pub fn start(speaker: bool) {
     if is_sdm_voice(card) {
         cset(card, SDM_COMMON);
         cset(card, if speaker { SDM_SPEAKER_ROUTE } else { SDM_EARPIECE_ROUTE });
+    } else if is_mt6771_voice(card) {
+        // Set the route and analog gains before opening Hostless_Speech:
+        // the codec latches its gains when the PCM starts.
+        cset(card, MT6771_ROUTE);
+        sset(card, MT6771_LEVELS);
     } else {
         cset(card, COMMON);
         cset(card, MIC_ON);
@@ -163,6 +236,8 @@ pub fn route(speaker: bool) {
     let Some((card, _)) = pcm() else { return };
     if is_sdm_voice(card) {
         cset(card, if speaker { SDM_SPEAKER_ROUTE } else { SDM_EARPIECE_ROUTE });
+    } else if is_mt6771_voice(card) {
+        // No earpiece on the tablet: both call routes use the loudspeaker.
     } else if speaker {
         cset(card, EARPIECE_OFF);
         cset(card, SPEAKER_ON);
@@ -176,6 +251,8 @@ pub fn mute(on: bool) {
     let Some((card, _)) = pcm() else { return };
     if is_sdm_voice(card) {
         cset(card, if on { SDM_MIC_OFF } else { SDM_MIC_ON });
+    } else if is_mt6771_voice(card) {
+        sset(card, &[("PGA", if on { "0" } else { "3" })]);
     } else {
         cset(card, if on { MIC_OFF } else { MIC_ON });
     }
@@ -189,6 +266,9 @@ pub fn stop() {
     let Some((card, _)) = pcm() else { return };
     if is_sdm_voice(card) {
         cset(card, SDM_STOP);
+    } else if is_mt6771_voice(card) {
+        cset(card, MT6771_STOP);
+        sset(card, &[("PGA", "3")]);
     } else {
         cset(card, STOP);
         cset(card, EARPIECE_OFF);
@@ -206,6 +286,8 @@ mod tests {
         let l = "00-00: MultiMedia1 (*) :  : playback 1\n00-01: MultiMedia2 (*) :  : capture 1\n00-04: CS-Voice (*) :  : playback 1 : capture 1\n";
         assert_eq!(voice_pcm(l), Some((0, 4)));
         assert_eq!(voice_pcm("00-00: MultiMedia1 (*) :  : playback 1\n"), None);
+        let mtk = "00-00: Playback_1 (*) :  : playback 1\n00-01: Capture_1 (*) :  : capture 1\n00-03: Hostless_Speech (*) :  : playback 1 : capture 1\n";
+        assert_eq!(voice_pcm(mtk), Some((0, 3)));
     }
 
     #[test]
@@ -216,5 +298,14 @@ mod tests {
         assert!(has_sdm660_voice_controls(sdm));
         assert!(!has_sdm660_voice_controls(lumia));
         assert!(!has_sdm660_voice_controls(partial));
+    }
+
+    #[test]
+    fn detects_mt6771_voice_controls_only_when_both_exist() {
+        let mtk = "Simple mixer control 'ADDA_DL_CH1 PCM_2_CAP_CH1',0\nSimple mixer control 'PCM_2_PB_CH1 ADDA_UL_CH1',0\n";
+        let partial = "Simple mixer control 'ADDA_DL_CH1 PCM_2_CAP_CH1',0\n";
+        assert!(has_mt6771_voice_controls(mtk));
+        assert!(!has_mt6771_voice_controls(partial));
+        assert!(!has_mt6771_voice_controls(lumia));
     }
 }

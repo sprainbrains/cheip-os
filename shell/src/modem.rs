@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 fn mmcli(args: &[&str]) -> Option<String> {
     let out = Command::new("mmcli").args(args).output().ok()?;
@@ -390,17 +391,52 @@ pub fn call_from(path: &str, kv: &HashMap<String, String>) -> Call {
 }
 
 static CALLS: std::sync::Mutex<Vec<Call>> = std::sync::Mutex::new(Vec::new());
+static CALLS_EPOCH: AtomicU64 = AtomicU64::new(0);
+static CALLS_LOG: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
-/// Query the modem for the current call; safe to call off the UI thread only.
-pub fn poll_calls() {
-    let list = query_calls();
-    if let Ok(mut c) = CALLS.lock() {
-        *c = list;
+fn calls_summary(list: &[Call]) -> String {
+    list.iter()
+        .map(|c| format!("{}:{}:{}:{}", c.path, if c.incoming { "in" } else { "out" }, c.state, c.number))
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+fn log_calls(list: &[Call]) {
+    let summary = calls_summary(list);
+    if let Ok(mut last) = CALLS_LOG.lock() {
+        if *last != summary {
+            *last = summary.clone();
+            eprintln!("cheip-shell: calls [{summary}]");
+        }
     }
 }
 
-fn query_calls() -> Vec<Call> {
-    let Ok(body) = crate::modem_client::cmd("call status") else { return vec![] };
+/// Query the modem for the current call; safe to call off the UI thread only.
+pub fn poll_calls() {
+    let start_epoch = CALLS_EPOCH.load(Ordering::SeqCst);
+    let Some(list) = query_calls() else { return };
+    let mut cache = CALLS.lock().unwrap_or_else(|e| e.into_inner());
+    if CALLS_EPOCH.load(Ordering::SeqCst) != start_epoch {
+        return;
+    }
+    *cache = list;
+    drop(cache);
+    log_calls(&CALLS.lock().unwrap_or_else(|e| e.into_inner()));
+}
+
+/// Replace the cached calls from a local state-changing command.  Bumping the
+/// epoch makes any modem poll that started before the command unable to
+/// overwrite the fresh state (which otherwise makes a just-dialled call
+/// disappear for one UI tick and get dropped by the call poll timer).
+fn update_calls(list: Vec<Call>) {
+    let mut cache = CALLS.lock().unwrap_or_else(|e| e.into_inner());
+    CALLS_EPOCH.fetch_add(1, Ordering::SeqCst);
+    *cache = list;
+    log_calls(&cache);
+}
+
+fn query_calls() -> Option<Vec<Call>> {
+    let body = crate::modem_client::cmd("call status").ok()?;
     let kv: HashMap<String, String> = body
         .lines()
         .filter_map(|l| l.split_once('='))
@@ -408,14 +444,14 @@ fn query_calls() -> Vec<Call> {
         .collect();
     let state = kv.get("state").cloned().unwrap_or_default();
     if state.is_empty() || state == "idle" {
-        return vec![];
+        return Some(vec![]);
     }
-    vec![Call {
+    Some(vec![Call {
         path: "call".into(),
-        number: kv.get("number").cloned().unwrap_or_default(),
+        number: normalize_number(&kv.get("number").cloned().unwrap_or_default()),
         incoming: kv.get("incoming").map(|v| v == "1").unwrap_or(false),
         state,
-    }]
+    }])
 }
 
 /// Last call state polled by the background modem-call thread (never blocks UI).
@@ -423,18 +459,67 @@ pub fn calls() -> Vec<Call> {
     CALLS.lock().map(|c| c.clone()).unwrap_or_default()
 }
 
+/// Normalizza i numeri che la rete/il modem presentano senza `+`:
+/// 7XXXXXXXXXX e 8XXXXXXXXXX (Russia) diventano +7XXXXXXXXXX; 00... -> +...
+pub fn normalize_number(number: &str) -> String {
+    let clean: String = number.chars().filter(|c| c.is_ascii_digit() || *c == '+' || *c == '*' || *c == '#').collect();
+    if clean.is_empty() {
+        return clean;
+    }
+    if clean.starts_with('+') {
+        return clean;
+    }
+    if clean.starts_with("00") && clean.len() > 2 {
+        return format!("+{}", &clean[2..]);
+    }
+    let digits = clean.chars().all(|c| c.is_ascii_digit());
+    if digits && clean.len() == 11 && clean.starts_with('8') {
+        return format!("+7{}", &clean[1..]);
+    }
+    if digits && clean.len() == 11 && clean.starts_with('7') {
+        return format!("+{clean}");
+    }
+    clean
+}
+
 /// Avvia una chiamata, restituisce il percorso D-Bus
 pub fn dial(number: &str) -> Option<String> {
-    let clean: String = number.chars().filter(|c| c.is_ascii_digit() || *c == '+' || *c == '*' || *c == '#').collect();
+    let clean = normalize_number(number);
     if clean.is_empty() {
         return None;
     }
-    crate::modem_client::cmd(&format!("call dial {clean}")).ok()?;
+    if let Err(e) = crate::modem_client::cmd(&format!("call dial {clean}")) {
+        eprintln!("cheip-shell: call dial {clean} failed: {e}");
+        return None;
+    }
+    update_calls(vec![Call {
+        path: "call".into(),
+        number: clean,
+        incoming: false,
+        state: "dialing".into(),
+    }]);
     Some("call".to_string())
 }
 
 pub fn accept(_path: &str) -> bool {
-    crate::modem_client::cmd("call answer").is_ok()
+    if let Err(e) = crate::modem_client::cmd("call answer") {
+        eprintln!("cheip-shell: call answer failed: {e}");
+        return false;
+    }
+    let mut cache = CALLS.lock().unwrap_or_else(|e| e.into_inner());
+    CALLS_EPOCH.fetch_add(1, Ordering::SeqCst);
+    if let Some(c) = cache.iter_mut().find(|c| c.state != "terminated" && c.state != "unknown") {
+        c.state = "active".into();
+    } else {
+        cache.push(Call {
+            path: "call".into(),
+            number: String::new(),
+            incoming: true,
+            state: "active".into(),
+        });
+    }
+    log_calls(&cache);
+    true
 }
 
 /// A keypad tone during the call (IVR menus)
@@ -463,7 +548,12 @@ pub fn set_speaker(on: bool) {
 }
 
 pub fn hangup(_path: &str) -> bool {
-    crate::modem_client::cmd("call hangup").is_ok()
+    if let Err(e) = crate::modem_client::cmd("call hangup") {
+        eprintln!("cheip-shell: call hangup failed: {e}");
+        return false;
+    }
+    update_calls(Vec::new());
+    true
 }
 
 #[derive(Clone, Debug, PartialEq)]

@@ -1,12 +1,10 @@
 #!/usr/bin/python3
-# Holds the CS-Voice PCM of the sound card open during a call. Opening the
-# front end starts the voice session on the ADSP (q6voice), hw_params runs
-# prepare on the SLIMbus back end. No samples move: the DSP carries the call
-# audio between the modem and the codec by itself. Usage: cheip-voice hw:0,4
-import ctypes
-import signal
-import sys
-import time
+# Holds the CS-Voice / Hostless Speech PCM open during a call and tells the
+# MT6771 modem (via /dev/ccci_aud) that AP speech audio is on.  Opening the
+# front end powers the AFE modem codec path; the vendor audio HAL additionally
+# sends SPH_MSG_SPEECH_ON (0x2f20) with a 128-byte sph_info_t payload and
+# SPH_MSG_SPEECH_OFF (0x2f21) on close.  Usage: cheip-voice hw:0,4
+import ctypes, errno, os, select, signal, struct, sys, threading, time
 
 dev = (sys.argv[1] if len(sys.argv) > 1 else "hw:0,4").encode()
 asound = ctypes.CDLL("libasound.so.2")
@@ -33,14 +31,106 @@ for stream in (0, 1):  # playback (downlink), capture (uplink)
 if not held:
     sys.exit(1)
 
+AUD_DEV = "/dev/ccci_aud"
+AUD_LOG = "/tmp/cheip-voice-aud.log"
+aud_fd = -1
+aud_stop = threading.Event()
+aud_replies = [0]
+
+
+def aud_log(msg):
+    try:
+        with open(AUD_LOG, "a") as f:
+            f.write(time.strftime("%H:%M:%S ") + msg + "\n")
+    except OSError:
+        pass
+
+
+def speech_on_packet():
+    # Vendor HAL speechMessageToCcciMessage(type=payload):
+    # 16-byte ccci header + 6-byte payload header + sph_info_t.
+    info = bytearray(128)  # scenario 0 (normal call), defaults
+    info[0x54] = 1         # single SmartPA
+    info = bytes(info)
+    pkt = bytearray(22)
+    struct.pack_into("<I", pkt, 0, 0)              # data[0]
+    struct.pack_into("<I", pkt, 4, len(info) + 6)  # data[1] (kernel fixes)
+    struct.pack_into("<H", pkt, 8, 5)              # CCCI_PCM_TX
+    struct.pack_into("<H", pkt, 10, 0)             # seq
+    struct.pack_into("<HH", pkt, 12, len(info) + 6, 0x2f20)  # reserved: len, msg_id
+    struct.pack_into("<HHH", pkt, 16, 0xa2a2, 0x19, len(info))
+    return bytes(pkt) + info
+
+
+def speech_off_packet():
+    # 16-byte header-only mailbox message 0x2f21 (SPH_MSG_SPEECH_OFF).
+    pkt = bytearray(16)
+    struct.pack_into("<I", pkt, 0, 0xffffffff)
+    struct.pack_into("<HH", pkt, 4, 0, 0x2f21)
+    struct.pack_into("<H", pkt, 8, 5)              # CCCI_PCM_TX
+    struct.pack_into("<H", pkt, 10, 0)
+    struct.pack_into("<I", pkt, 12, 0)
+    return bytes(pkt)
+
+
+def aud_reader():
+    while not aud_stop.is_set():
+        try:
+            r, _, _ = select.select([aud_fd], [], [], 0.2)
+        except (OSError, ValueError):
+            break
+        if not r:
+            continue
+        try:
+            data = os.read(aud_fd, 4096)
+        except BlockingIOError:
+            continue
+        except OSError as e:
+            if e.errno not in (errno.EAGAIN, errno.EINTR):
+                aud_log(f"read err {e}")
+                break
+            continue
+        if data:
+            aud_replies[0] += 1
+            if aud_replies[0] <= 64:
+                aud_log(f"rx {len(data)} {data[:96].hex()}")
+
+
+try:
+    aud_fd = os.open(AUD_DEV, os.O_RDWR | os.O_NONBLOCK)
+    try:
+        n = os.write(aud_fd, speech_on_packet())
+        aud_log(f"speech on write={n}")
+    except OSError as e:
+        aud_log(f"speech on write err {e}")
+    threading.Thread(target=aud_reader, daemon=True).start()
+except OSError as e:
+    aud_log(f"open {AUD_DEV} err {e}")
+
+stop = False
+
 
 def bye(*_):
-    for h in held:
-        asound.snd_pcm_close(h)
-    sys.exit(0)
+    global stop
+    stop = True
 
 
 signal.signal(signal.SIGTERM, bye)
 signal.signal(signal.SIGINT, bye)
-while True:
-    signal.pause()
+while not stop:
+    time.sleep(0.2)
+
+aud_stop.set()
+if aud_fd >= 0:
+    try:
+        n = os.write(aud_fd, speech_off_packet())
+        aud_log(f"speech off write={n}")
+    except OSError as e:
+        aud_log(f"speech off write err {e}")
+    try:
+        os.close(aud_fd)
+    except OSError:
+        pass
+for h in held:
+    asound.snd_pcm_close(h)
+sys.exit(0)

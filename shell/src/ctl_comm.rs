@@ -12,6 +12,11 @@ fn now_ts() -> i64 {
     Local::now().timestamp()
 }
 
+static NEXT_CALL_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+fn new_call_id() -> u64 {
+    NEXT_CALL_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
 fn name_or_number(st: &State, number: &str) -> String {
     st.store.contact_name(number).unwrap_or_else(|| number.to_string())
 }
@@ -156,13 +161,14 @@ pub fn push_phone(ui: &AppWindow, st: &State) {
         .calls
         .iter()
         .map(|c| {
-            let name = name_or_number(st, &c.number);
+            let number = modem::normalize_number(&c.number);
+            let name = name_or_number(st, &number);
             (
                 day_label(c.ts, now.date()),
                 CallRow {
                     initial: crate::controller::initial(&name),
                     name: name.into(),
-                    number: c.number.clone().into(),
+                    number: number.into(),
                     // the day is the group header: the row shows the time
                     when: chrono::DateTime::from_timestamp(c.ts, 0)
                         .map(|d| d.with_timezone(&Local).format("%H:%M").to_string())
@@ -310,6 +316,12 @@ pub fn push(ui: &AppWindow, st: &State) {
 }
 
 fn show_call(ui: &AppWindow, st: &mut State) {
+    // A call (especially an incoming one after a cold boot or while the
+    // screen is off) must wake the display, like the power key does; the
+    // call overlay would otherwise update on a dark screen and look absent.
+    if st.call.is_some() {
+        crate::controller::wake_screen_with(ui, st);
+    }
     let ringing_now = st.call.as_ref().map(|c| c.incoming && c.answered_at.is_none()).unwrap_or(false);
     if ringing_now {
         crate::controller::start_ring(st);
@@ -317,9 +329,11 @@ fn show_call(ui: &AppWindow, st: &mut State) {
         crate::controller::stop_ring(st);
     }
     let p = ui.global::<Phone>();
-    // call audio from the moment we dial or answer (the ringback tone of an
-    // outgoing call comes from the network, through the same path)
-    if st.live && st.call.is_some() && !ringing_now && !st.voice_on {
+    // Open the call audio path only once the call is active (answered_at is
+    // set by the poll when AT+CLCC reports active, or after ATA succeeds):
+    // opening Hostless_Speech while ATD is still running disturbs the modem.
+    let call_active = st.call.as_ref().is_some_and(|c| c.answered_at.is_some());
+    if st.live && call_active && !st.voice_on {
         st.voice_on = true;
         let speaker = p.get_call_speaker();
         std::thread::spawn(move || crate::voice::start(speaker));
@@ -651,28 +665,94 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         if s.call.is_some() || number.trim().is_empty() {
             return;
         }
-        s.call = Some(CallState { number: number.to_string(), started_at: now_ts(), ..Default::default() });
-        if s.live && s.modem_ok {
-            let path = modem::dial(&number).unwrap_or_default();
-            if let Some(c) = s.call.as_mut() {
-                c.path = path;
-            }
-        } else if !s.live {
-            // Screenshot e test: chiamata simulata subito attiva
-            if let Some(c) = s.call.as_mut() {
-                c.answered_at = Some(now_ts() - 83);
-            }
+        let number_str = modem::normalize_number(&number);
+        if number_str.is_empty() {
+            return;
         }
+        if s.live && s.modem_ok {
+            // Show Calling… now; ATD runs off the UI thread so a slow modem
+            // cannot freeze the dialer.  The voice path still opens only when
+            // the modem reports the call active (and only after ATD succeeded).
+            let call_id = new_call_id();
+            s.call = Some(CallState {
+                id: call_id,
+                path: "call".into(),
+                number: number_str.clone(),
+                incoming: false,
+                started_at: now_ts(),
+                dial_pending: true,
+                ..Default::default()
+            });
+            ui.global::<Phone>().set_dial("".into());
+            show_call(&ui, &mut s);
+            let dial_number = number_str.clone();
+            std::thread::spawn(move || {
+                let ok = modem::dial(&dial_number).is_some();
+                let _ = slint::invoke_from_event_loop(move || {
+                    let (Some(ui), Some(st)) = (crate::controller::ui_handle(), crate::controller::shared()) else { return };
+                    let mut s = st.borrow_mut();
+                    let ours = s.call.as_ref().is_some_and(|c| c.id == call_id);
+                    if ok {
+                        if ours {
+                            if let Some(c) = s.call.as_mut() {
+                                c.dial_pending = false;
+                            }
+                            show_call(&ui, &mut s);
+                        } else {
+                            // Hung up while ATD was in flight: do not leave an
+                            // unmanaged call alive in the modem.
+                            std::thread::spawn(|| { modem::hangup("call"); });
+                        }
+                    } else if ours {
+                        // A failed dial is not a recent call.
+                        s.call = None;
+                        show_call(&ui, &mut s);
+                    }
+                });
+            });
+            return;
+        }
+        // Screenshot e test: chiamata simulata subito attiva
+        s.call = Some(CallState {
+            number: number_str,
+            incoming: false,
+            started_at: now_ts(),
+            answered_at: if s.live { None } else { Some(now_ts() - 83) },
+            ..Default::default()
+        });
         ui.global::<Phone>().set_dial("".into());
         show_call(&ui, &mut s);
     }));
     p.on_answer(with!(ui, st, |ui, s| {
         let live = s.live;
+        let mut start = None;
         if let Some(c) = s.call.as_mut() {
-            if live {
-                modem::accept(&c.path);
+            if !live {
+                c.answered_at = Some(now_ts());
+            } else if !c.answer_pending {
+                c.answer_pending = true;
+                start = Some((c.path.clone(), c.id));
             }
-            c.answered_at = Some(now_ts());
+        }
+        if let Some((path, id)) = start {
+            std::thread::spawn(move || {
+                let ok = modem::accept(&path);
+                let _ = slint::invoke_from_event_loop(move || {
+                    let (Some(ui), Some(st)) = (crate::controller::ui_handle(), crate::controller::shared()) else { return };
+                    let mut s = st.borrow_mut();
+                    if let Some(c) = s.call.as_mut() {
+                        if c.id == id {
+                            c.answer_pending = false;
+                            // A failed ATA (for example a transient CME 604)
+                            // must not open the voice path while still ringing.
+                            if ok && c.answered_at.is_none() {
+                                c.answered_at = Some(now_ts());
+                            }
+                        }
+                    }
+                    show_call(&ui, &mut s);
+                });
+            });
         }
         show_call(&ui, &mut s);
     }));
@@ -689,7 +769,8 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     p.on_hangup(with!(ui, st, |ui, s| {
         if let Some(c) = &s.call {
             if s.live && !c.path.is_empty() {
-                modem::hangup(&c.path);
+                let path = c.path.clone();
+                std::thread::spawn(move || { modem::hangup(&path); });
             }
         }
         end_call(&ui, &mut s);
@@ -1004,7 +1085,15 @@ pub fn timers(ui: &AppWindow, st: &Shared) -> Vec<slint::Timer> {
                     return;
                 }
                 (false, Some(c)) if c.incoming && c.state == "ringing-in" => {
-                    s.call = Some(CallState { path: c.path, number: c.number, incoming: true, answered_at: None, started_at: now_ts() });
+                    s.call = Some(CallState {
+                        id: new_call_id(),
+                        path: c.path,
+                        number: modem::normalize_number(&c.number),
+                        incoming: true,
+                        answered_at: None,
+                        started_at: now_ts(),
+                        ..Default::default()
+                    });
                 }
                 (true, Some(c)) => {
                     if let Some(cs) = s.call.as_mut() {
@@ -1017,6 +1106,12 @@ pub fn timers(ui: &AppWindow, st: &Shared) -> Vec<slint::Timer> {
                     }
                 }
                 (true, None) => {
+                    // A local ATD/ATA command may still be in flight; the
+                    // cached list is then legitimately empty.  Only end the
+                    // call once the modem has actually reported it gone.
+                    if s.call.as_ref().is_some_and(|c| c.dial_pending || c.answer_pending) {
+                        return;
+                    }
                     end_call(&ui, &mut s);
                     return;
                 }
