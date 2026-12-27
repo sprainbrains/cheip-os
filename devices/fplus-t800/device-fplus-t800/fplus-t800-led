@@ -16,12 +16,16 @@ find_led() {
 	LED=
 	for d in /sys/class/leds/*; do
 		[ -r "$d/multi_index" ] || continue
-		case " $(cat "$d/multi_index" 2>/dev/null) " in
-			*" red "*" green "*|*" green "*" red "*)
-				LED=$d
-				return 0
-				;;
-		esac
+		has_red=0
+		has_green=0
+		for c in $(cat "$d/multi_index" 2>/dev/null); do
+			[ "$c" = red ] && has_red=1
+			[ "$c" = green ] && has_green=1
+		done
+		if [ "$has_red" = 1 ] && [ "$has_green" = 1 ]; then
+			LED=$d
+			return 0
+		fi
 	done
 	return 1
 }
