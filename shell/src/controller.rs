@@ -3012,6 +3012,12 @@ fn screen_timeout_tick(ui: &AppWindow) {
 }
 
 pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Shared {
+    // Apply the saved language before building any translated models/labels:
+    // ctl_settings::wire runs late, so doing it there left the first home
+    // screen in English until a screen change rebuilt the strings.
+    if let Some(l) = store.data.prefs.get("lang") {
+        crate::i18n::set(l);
+    }
     let st: Shared = Rc::new(RefCell::new(State::new(store, now, live)));
     UI.with(|u| *u.borrow_mut() = Some(ui.as_weak()));
     STATE.with(|s| *s.borrow_mut() = Some(st.clone()));

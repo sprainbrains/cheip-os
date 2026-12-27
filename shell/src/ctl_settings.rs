@@ -1718,11 +1718,9 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             std::thread::spawn(apply_tether);
         }
     }
-    // the language chosen in Settings > System > Language
+    // the language chosen in Settings > System > Language was already
+    // applied by controller::wire before the initial models were built
     let kbd_lang = if let Ok(s) = st.try_borrow() {
-        if let Some(l) = s.store.data.prefs.get("lang") {
-            crate::i18n::set(l);
-        }
         s.store.data.prefs.get("kbd_lang").cloned().unwrap_or_else(|| if crate::i18n::current() == "ru" { "ru".into() } else { "en".into() })
     } else {
         "en".into()
