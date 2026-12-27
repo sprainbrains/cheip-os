@@ -609,6 +609,10 @@ static t800_ccci_rx_cb_t t800_ccci_find_rx(u16 channel, void **ctx)
 	return NULL;
 }
 
+static const u16 t800_netif_rx_ch[T800_CCMNI_MAX] = {
+	20, 24, 28, 69, 74, 79, 84, 89
+};
+
 void t800_ccci_inject_net_rx(struct t800_ccci *c, u8 netif,
 			     const u8 *payload, size_t len)
 {
@@ -616,9 +620,9 @@ void t800_ccci_inject_net_rx(struct t800_ccci *c, u8 netif,
 	void *ctx = NULL;
 	t800_ccci_rx_cb_t cb;
 
-	if (!c || netif >= 2 || !payload)
+	if (!c || netif >= T800_CCMNI_MAX || !payload)
 		return;
-	ch = (netif == 0) ? 20 : 24;
+	ch = t800_netif_rx_ch[netif];
 	cb = t800_ccci_find_rx(ch, &ctx);
 	if (cb)
 		cb(ctx, NULL, payload, len);
@@ -1621,6 +1625,10 @@ static void t800_dispatch_rx(struct t800_ccci *c, u8 *buf, u32 pkg_len)
 				len >= 24 ? t800_rd32(buf + 20) : 0);
 			t800_ccci_port_rx(&c->fs_port, buf, len);
 		}
+		break;
+	case T800_CH_PCM_RX:
+		if (c->ports_inited)
+			t800_ccci_port_rx(&c->aud_port, buf, pkg_len);
 		break;
 	case T800_CH_RPC_RX:
 		t800_rpc_rx(c, buf, pkg_len);

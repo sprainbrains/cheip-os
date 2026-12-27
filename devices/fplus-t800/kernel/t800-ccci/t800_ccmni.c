@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-only
 /*
- * T800 CCMNI LTE data netdev over CCCI (channels 22/20 for ccmni0,
- * 26/24 for ccmni1).  Frames are raw IP inside a 16-byte CCCI header.
+ * T800 CCMNI LTE data netdevs over CCCI/CLDMA.  Frames are raw IP inside a
+ * 16-byte CCCI header.  The modem picks the CCMNI index (ifid % 100) per
+ * PDN; support ccmni0..ccmni7 (channels per the vendor gen-6293 table).
  */
 #include <linux/etherdevice.h>
 #include <linux/if_ether.h>
@@ -13,7 +14,7 @@
 
 #include "t800_ccci.h"
 
-#define T800_CCMNI_COUNT	2
+#define T800_CCMNI_COUNT	T800_CCMNI_MAX
 #define T800_CCMNI_MTU		1500
 
 struct t800_ccmni_priv {
@@ -26,8 +27,12 @@ struct t800_ccmni_priv {
 
 static struct net_device *t800_ccmni_devs[T800_CCMNI_COUNT];
 
-static const u16 t800_ccmni_tx_ch[T800_CCMNI_COUNT] = { 22, 26 };
-static const u16 t800_ccmni_rx_ch[T800_CCMNI_COUNT] = { 20, 24 };
+static const u16 t800_ccmni_tx_ch[T800_CCMNI_COUNT] = {
+	22, 26, 30, 71, 76, 81, 86, 91
+};
+static const u16 t800_ccmni_rx_ch[T800_CCMNI_COUNT] = {
+	20, 24, 28, 69, 74, 79, 84, 89
+};
 
 static int t800_ccmni_rx_cb(void *ctx, const struct t800_ccci_header *h,
 			    const u8 *payload, size_t len)

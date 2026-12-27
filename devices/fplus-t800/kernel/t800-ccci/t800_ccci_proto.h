@@ -37,6 +37,8 @@
 #define T800_CH_CONTROL_TX		1
 #define T800_CH_SYSTEM_RX		2
 #define T800_CH_SYSTEM_TX		3
+#define T800_CH_PCM_RX			4
+#define T800_CH_PCM_TX			5
 #define T800_CH_UART1_RX		6
 #define T800_CH_UART1_TX		8
 #define T800_CH_UART2_RX		10
@@ -69,6 +71,9 @@
 #define T800_Q_FSD			4
 #define T800_Q_AT			5
 #define T800_Q_CCISM_EXP		6
+
+/* CCMNI netdevs: ccmni0..ccmni7 (vendor port table on gen 6293). */
+#define T800_CCMNI_MAX			8
 
 #define T800_CH_FEATURE_COUNT		64
 #define T800_MD_FEATURE_QUERY_PATTERN	0x49434343u

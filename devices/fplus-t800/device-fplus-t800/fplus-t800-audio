@@ -1,6 +1,8 @@
 #!/bin/sh
 # Fplus T800 audio: set the MT6358/MT6771 route once the card appears and
-# gate the speaker amplifier on playback (idle DAC leaks into the amp).
+# gate the speaker amplifier on playback or a voice call (idle DAC leaks into
+# the amp). The voice holder keeps Hostless_Speech (hw:0,3) prepared during
+# a call; its analog path is set up by the shell voice code before opening it.
 # Also keeps /etc/asound.conf pointing at Playback_1 (hw:0,0) / Capture_1
 # (hw:0,1) when cheip-helper rewrites it for the internal speaker.
 LOG=/var/log/fplus-t800-audio.log
@@ -30,6 +32,7 @@ apply_route() {
 	amixer -c 0 cset name="HPL Mux" "LoudSPK Playback" >/dev/null 2>&1 || true
 	amixer -c 0 cset name="HPR Mux" "LoudSPK Playback" >/dev/null 2>&1 || true
 	amixer -c 0 cset name="Speaker Switch" off >/dev/null 2>&1 || true
+	amixer -c 0 sset Speaker off >/dev/null 2>&1 || true
 	amixer -c 0 sset Headphone 10 >/dev/null 2>&1 || true
 	amixer -c 0 sset Lineout 10 >/dev/null 2>&1 || true
 	# Analog microphone on AIN0 (AIN1 is silent on this board)
@@ -59,12 +62,22 @@ apply_route
 ensure_asound
 
 PCM=/proc/asound/card0/pcm0p/sub0/status
+VOICE_P=/proc/asound/card0/pcm3p/sub0/status
+VOICE_C=/proc/asound/card0/pcm3c/sub0/status
 STATE=off
+active() {
+	[ -r "$PCM" ] && grep -q RUNNING "$PCM" 2>/dev/null && return 0
+	for f in "$VOICE_P" "$VOICE_C"; do
+		[ -r "$f" ] && grep -qE '^(state: )?(PREPARED|RUNNING)' "$f" 2>/dev/null && return 0
+	done
+	return 1
+}
 while true; do
 	ensure_asound
-	if [ -r "$PCM" ] && grep -q RUNNING "$PCM" 2>/dev/null; then
+	if active; then
 		if [ "$STATE" != on ]; then
 			amixer -c 0 cset name="Speaker Switch" on >/dev/null 2>&1 || true
+			amixer -c 0 sset Speaker on >/dev/null 2>&1 || true
 			[ -w /sys/devices/platform/sound/amp_enable ] && echo 1 > /sys/devices/platform/sound/amp_enable 2>/dev/null
 			STATE=on
 		fi
@@ -72,6 +85,7 @@ while true; do
 		if [ "$STATE" != off ]; then
 			[ -w /sys/devices/platform/sound/amp_enable ] && echo 0 > /sys/devices/platform/sound/amp_enable 2>/dev/null
 			amixer -c 0 cset name="Speaker Switch" off >/dev/null 2>&1 || true
+			amixer -c 0 sset Speaker off >/dev/null 2>&1 || true
 			STATE=off
 		fi
 	fi

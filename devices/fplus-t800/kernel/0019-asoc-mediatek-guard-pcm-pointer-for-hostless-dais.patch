@@ -1,0 +1,49 @@
+From: Cheip OS port <maintainer@localhost>
+Date: Sat, 26 Dec 2026
+Subject: [PATCH] ASoC: mediatek: do not dereference missing memif for hostless DAIs
+
+The MT6771/MT6358 machine driver exposes the Hostless_Speech front end as a
+PCM used to open the modem voice route.  Its DAI id is a hostless id outside
+the AFE memif table, so mtk_afe_pcm_pointer() read an out-of-bounds memif
+entry and crashed with a NULL dereference as soon as a client called
+writei/readi on hw:0,3.  Return zero for such DAIs; they have no DMA pointer
+of their own.
+
+---
+--- a/sound/soc/mediatek/common/mtk-afe-platform-driver.c
++++ b/sound/soc/mediatek/common/mtk-afe-platform-driver.c
+@@ -82,9 +82,10 @@
+ 				      struct snd_pcm_substream *substream)
+ {
+ 	struct snd_soc_pcm_runtime *rtd = snd_soc_substream_to_rtd(substream);
++	struct snd_soc_dai *cpu_dai = snd_soc_rtd_to_cpu(rtd, 0);
+ 	struct mtk_base_afe *afe = snd_soc_component_get_drvdata(component);
+-	struct mtk_base_afe_memif *memif = &afe->memif[snd_soc_rtd_to_cpu(rtd, 0)->id];
+-	const struct mtk_base_memif_data *memif_data = memif->data;
++	struct mtk_base_afe_memif *memif;
++	const struct mtk_base_memif_data *memif_data;
+ 	struct regmap *regmap = afe->regmap;
+ 	struct device *dev = afe->dev;
+ 	unsigned int hw_ptr_lower32 = 0, hw_ptr_upper32 = 0;
+@@ -92,6 +93,19 @@
+ 	unsigned long long hw_ptr = 0, hw_base = 0;
+ 	int ret;
+ 	unsigned long long pcm_ptr_bytes = 0;
++
++	/*
++	 * Hostless front ends (for example Hostless_Speech used by the MT6771
++	 * modem voice path) have a DAI id outside the memif table.  They have no
++	 * DMA pointer of their own; report zero instead of dereferencing an
++	 * uninitialised memif entry.
++	 */
++	if (!cpu_dai || cpu_dai->id < 0 || cpu_dai->id >= afe->memif_size)
++		return 0;
++	memif = &afe->memif[cpu_dai->id];
++	memif_data = memif->data;
++	if (!memif_data)
++		return 0;
+ 
+ 	ret = regmap_read(regmap, memif_data->reg_ofs_cur, &hw_ptr_lower32);
+ 	if (ret) {
+-- 
+2.54.0

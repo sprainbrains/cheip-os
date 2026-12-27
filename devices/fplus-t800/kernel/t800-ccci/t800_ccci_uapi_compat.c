@@ -48,6 +48,7 @@ enum t800_mdev_kind {
 	T800_MDEV_MONITOR,
 	T800_MDEV_CCB_CTRL,
 	T800_MDEV_CCB_USER,
+	T800_MDEV_AUD,
 };
 
 struct t800_mdev {
@@ -66,6 +67,7 @@ static struct t800_mdev t800_mdevs[] = {
 	{ .misc = { .name = "ccci_md1_sta" }, .kind = T800_MDEV_MDSTA, .index = 1 },
 	{ .misc = { .name = "ccci_mdx_sta" }, .kind = T800_MDEV_MDSTA, .index = -1 },
 	{ .misc = { .name = "ccci_monitor" }, .kind = T800_MDEV_MONITOR, .index = 0 },
+	{ .misc = { .name = "ccci_aud" }, .kind = T800_MDEV_AUD, .index = 0 },
 	{ .misc = { .name = "ccci_ccb_ctrl" }, .kind = T800_MDEV_CCB_CTRL, .index = 0 },
 	{ .misc = { .name = "ccci_ccb_dhl" }, .kind = T800_MDEV_CCB_USER, .index = 0 },
 	{ .misc = { .name = "ccci_ccb_md_monitor" }, .kind = T800_MDEV_CCB_USER, .index = 1 },
@@ -537,6 +539,7 @@ struct t800_file {
 	struct t800_mdev *md;
 	struct t800_sta_file *sta;
 	u32 smem_state;
+	bool aud_speech_on;
 };
 
 /* ------------------------------------------------------------------ */
@@ -757,6 +760,21 @@ static int t800_mdev_release(struct inode *inode, struct file *file)
 		return 0;
 	if (tf->md && tf->md->kind == T800_MDEV_MDSTA)
 		sta_release(tf->sta);
+	if (tf->md && tf->md->kind == T800_MDEV_AUD && tf->aud_speech_on) {
+		struct t800_ccci *c = t800_ccci_g;
+		u8 off[sizeof(struct t800_ccci_header)] = { };
+		struct t800_ccci_header *h = (void *)off;
+
+		/* The holder may be killed before it can send SPH_MSG_SPEECH_OFF
+		 * (0x2f21); close the modem speech session when the speech-on
+		 * file goes away.
+		 */
+		h->data[0] = cpu_to_le32(T800_CCCI_MAGIC_NUM);
+		h->data[1] = cpu_to_le32(0x2f210000u);
+		h->channel = cpu_to_le16(T800_CH_PCM_TX);
+		if (c)
+			t800_ccci_send_raw(c, T800_Q_CCMNI_TX, off, sizeof(off));
+	}
 	kfree(tf);
 	return 0;
 }
@@ -781,6 +799,9 @@ static ssize_t t800_mdev_read(struct file *file, char __user *buf,
 	if (md->kind == T800_MDEV_MONITOR)
 		return port_read(&t800_mon_port, buf, count,
 				 file->f_flags & O_NONBLOCK);
+	if (md->kind == T800_MDEV_AUD)
+		return port_read(&c->aud_port, buf, count,
+				 file->f_flags & O_NONBLOCK);
 	if (md->kind == T800_MDEV_MDSTA)
 		return sta_read(tf->sta, file, buf, count, ppos);
 	return -EINVAL;
@@ -801,6 +822,44 @@ static ssize_t t800_mdev_write(struct file *file, const char __user *buf,
 		return -ENODEV;
 	if (md->kind == T800_MDEV_MONITOR)
 		return -EACCES;
+	if (md->kind == T800_MDEV_AUD) {
+		size_t max_len = T800_CCCI_MTU + sizeof(*h);
+
+		if (!count || count < sizeof(*h) || count > max_len) {
+			dev_warn(c->dev, "ccci_aud write reject count=%zu\n",
+				 count);
+			return -EINVAL;
+		}
+		kbuf = kmalloc(count, GFP_KERNEL);
+		if (!kbuf)
+			return -ENOMEM;
+		if (copy_from_user(kbuf, buf, count)) {
+			kfree(kbuf);
+			return -EFAULT;
+		}
+		h = (struct t800_ccci_header *)kbuf;
+		if (count == sizeof(*h))
+			h->data[0] = cpu_to_le32(T800_CCCI_MAGIC_NUM);
+		else
+			h->data[1] = cpu_to_le32((u32)count);
+		h->channel = cpu_to_le16(T800_CH_PCM_TX);
+		ret = t800_ccci_send_raw(c, T800_Q_CCMNI_TX, kbuf, count);
+		if (!ret) {
+			u16 msg_id = count == sizeof(*h) ?
+				le16_to_cpu(*(__le16 *)(kbuf + 6)) :
+				le16_to_cpu(*(__le16 *)(kbuf + 14));
+
+			if (msg_id == 0x2f20)
+				tf->aud_speech_on = true;
+			else if (msg_id == 0x2f21)
+				tf->aud_speech_on = false;
+		}
+		dev_dbg_ratelimited(c->dev,
+				    "ccci_aud write count=%zu ret=%d\n",
+				    count, ret);
+		kfree(kbuf);
+		return ret ? ret : (ssize_t)count;
+	}
 	if (md->kind != T800_MDEV_FS)
 		return -EINVAL;
 	dev_dbg_ratelimited(c->dev, "ccci_fs write enter count=%zu\n", count);
@@ -889,9 +948,11 @@ static __poll_t t800_mdev_poll(struct file *file, poll_table *wait)
 
 	if (!c)
 		return 0;
-	if (md->kind == T800_MDEV_FS || md->kind == T800_MDEV_MONITOR) {
+	if (md->kind == T800_MDEV_FS || md->kind == T800_MDEV_MONITOR ||
+	    md->kind == T800_MDEV_AUD) {
 		struct t800_port *p = md->kind == T800_MDEV_FS ?
-			&c->fs_port : &t800_mon_port;
+			&c->fs_port : (md->kind == T800_MDEV_MONITOR ?
+			&t800_mon_port : &c->aud_port);
 		unsigned long flags;
 
 		poll_wait(file, &p->wq, wait);
@@ -971,6 +1032,9 @@ int t800_ccci_uapi_init(struct t800_ccci *c)
 	t800_ccci_g = c;
 	t800_ccci_port_init(c, &c->fs_port, "ccci_fs", T800_CH_FS_RX,
 			    T800_CH_FS_TX, T800_Q_FSD, T800_Q_FSD, true);
+	t800_ccci_port_init(c, &c->aud_port, "ccci_aud", T800_CH_PCM_RX,
+			    T800_CH_PCM_TX, T800_Q_CCMNI_TX, T800_Q_CCMNI_TX,
+			    true);
 	t800_ccci_port_init(c, &t800_mon_port, "ccci_monitor", 0, 0, 0, 0,
 			    true);
 	c->ports_inited = true;
@@ -979,7 +1043,7 @@ int t800_ccci_uapi_init(struct t800_ccci *c)
 
 		md->misc.minor = MISC_DYNAMIC_MINOR;
 		md->misc.fops = &t800_mdev_fops;
-		md->misc.mode = 0660;
+		md->misc.mode = (md->kind == T800_MDEV_AUD) ? 0666 : 0660;
 		ret = misc_register(&md->misc);
 		if (ret) {
 			dev_err(c->dev, "misc_register(%s) failed %d\n",
@@ -987,6 +1051,7 @@ int t800_ccci_uapi_init(struct t800_ccci *c)
 			while (--i >= 0)
 				misc_deregister(&t800_mdevs[i].misc);
 			t800_ccci_port_exit(&c->fs_port);
+			t800_ccci_port_exit(&c->aud_port);
 			c->ports_inited = false;
 			t800_ccci_g = NULL;
 			return ret;
@@ -1009,6 +1074,7 @@ void t800_ccci_uapi_exit(struct t800_ccci *c)
 	}
 	if (c) {
 		t800_ccci_port_exit(&c->fs_port);
+		t800_ccci_port_exit(&c->aud_port);
 		c->ports_inited = false;
 	}
 	t800_ccci_g = NULL;

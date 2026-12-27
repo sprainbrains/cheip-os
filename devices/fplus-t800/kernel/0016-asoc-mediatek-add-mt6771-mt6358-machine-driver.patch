@@ -44,7 +44,7 @@ diff --git a/sound/soc/mediatek/mt6771/mt6771-mt6358.c b/sound/soc/mediatek/mt67
 new file mode 100644
 --- /dev/null
 +++ b/sound/soc/mediatek/mt6771/mt6771-mt6358.c
-@@ -0,0 +1,260 @@
+@@ -0,0 +1,296 @@
 +// SPDX-License-Identifier: GPL-2.0
 +/*
 + * Fplus T1100 (MT6771) sound card: MTKF AFE <-> MT6358 codec.
@@ -113,6 +113,21 @@ new file mode 100644
 +SND_SOC_DAILINK_DEFS(primary_codec,
 +	DAILINK_COMP_ARRAY(COMP_CPU("ADDA")),
 +	DAILINK_COMP_ARRAY(COMP_CODEC("mt6358-sound", "mt6358-snd-codec-aif1")),
++	DAILINK_COMP_ARRAY(COMP_EMPTY()));
++
++SND_SOC_DAILINK_DEFS(hostless_speech,
++	DAILINK_COMP_ARRAY(COMP_CPU("Hostless Speech DAI")),
++	DAILINK_COMP_ARRAY(COMP_DUMMY()),
++	DAILINK_COMP_ARRAY(COMP_EMPTY()));
++
++SND_SOC_DAILINK_DEFS(pcm1,
++	DAILINK_COMP_ARRAY(COMP_CPU("PCM 1")),
++	DAILINK_COMP_ARRAY(COMP_DUMMY()),
++	DAILINK_COMP_ARRAY(COMP_EMPTY()));
++
++SND_SOC_DAILINK_DEFS(pcm2,
++	DAILINK_COMP_ARRAY(COMP_CPU("PCM 2")),
++	DAILINK_COMP_ARRAY(COMP_DUMMY()),
 +	DAILINK_COMP_ARRAY(COMP_EMPTY()));
 +
 +
@@ -186,6 +201,27 @@ new file mode 100644
 +		.ignore_suspend = 1,
 +		.ops = &mt6771_mt6358_be_ops,
 +		SND_SOC_DAILINK_REG(primary_codec),
++	},
++	{
++		.name = "Hostless_Speech",
++		.stream_name = "Hostless_Speech",
++		.trigger = { SND_SOC_DPCM_TRIGGER_PRE,
++			     SND_SOC_DPCM_TRIGGER_PRE },
++		.dynamic = 1,
++		.ignore_suspend = 1,
++		SND_SOC_DAILINK_REG(hostless_speech),
++	},
++	{
++		.name = "PCM 1",
++		.no_pcm = 1,
++		.ignore_suspend = 1,
++		SND_SOC_DAILINK_REG(pcm1),
++	},
++	{
++		.name = "PCM 2",
++		.no_pcm = 1,
++		.ignore_suspend = 1,
++		SND_SOC_DAILINK_REG(pcm2),
 +	},
 +};
 +

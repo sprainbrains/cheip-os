@@ -128,7 +128,7 @@ struct t800_ccci {
 	s32 seq_rx[T800_CCCI_NUM_CH];
 
 	/* CCMNI TX ring queues (MD may remap via RPC 0x400d). */
-	int ccmni_txq[2];
+	int ccmni_txq[T800_CCMNI_MAX];
 
 	/* CCIF ring buffers (normal and exception ring sets). */
 	struct t800_ringbuf *rings[T800_QUEUE_NUM];
@@ -151,6 +151,7 @@ struct t800_ccci {
 	/* Character ports. */
 	struct t800_port fs_port;
 	struct t800_port ctl_port;
+	struct t800_port aud_port;
 	bool ports_inited;
 };
 
