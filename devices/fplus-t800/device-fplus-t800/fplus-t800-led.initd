@@ -1,0 +1,24 @@
+#!/sbin/openrc-run
+description="Fplus T800 MT6370 front RGB charging indicator"
+
+depend() {
+	need localmount
+	after udev
+	before cheip-shell
+}
+
+start() {
+	ebegin "Starting Fplus T800 LED indicator"
+	start-stop-daemon --start --background --make-pidfile \
+		--pidfile /run/fplus-t800-led.pid \
+		--exec /usr/libexec/fplus-t800-led
+	eend $?
+}
+
+stop() {
+	ebegin "Stopping Fplus T800 LED indicator"
+	start-stop-daemon --stop --pidfile /run/fplus-t800-led.pid \
+		--retry TERM/3/KILL/5
+	rm -f /run/fplus-t800-led.pid
+	eend $?
+}

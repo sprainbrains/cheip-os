@@ -123,6 +123,47 @@ const MT6771_STOP: &[(&str, &str)] = &[
     ("PCM_2_PB_CH2 ADDA_UL_CH2", "off"),
 ];
 
+// The MT6358 analog microphone reaches the modem through the two ADDA UL
+// mixers of the PCM_2 playback path.  Lowering the PGA gain alone leaves
+// the microphone audible at 0 dB (and leaves the other mic/ADC channel
+// connected), so mute must disconnect both AFE uplink mixers as well.
+const MT6771_MIC_ON: &[(&str, &str)] = &[
+    ("PCM_2_PB_CH1 ADDA_UL_CH1", "on"),
+    ("PCM_2_PB_CH2 ADDA_UL_CH2", "on"),
+    ("PCM_1_PB_CH1 ADDA_UL_CH1", "on"),
+    ("PCM_1_PB_CH2 ADDA_UL_CH2", "on"),
+    ("ADDA_DL_CH1 ADDA_UL_CH1", "off"),
+    ("ADDA_DL_CH2 ADDA_UL_CH2", "off"),
+    ("Mic Type Mux", "ACC"),
+    ("ADC L Mux", "Left Preamplifier"),
+    ("ADC R Mux", "Right Preamplifier"),
+];
+const MT6771_MIC_OFF: &[(&str, &str)] = &[
+    ("PCM_2_PB_CH1 ADDA_UL_CH1", "off"),
+    ("PCM_2_PB_CH2 ADDA_UL_CH2", "off"),
+    ("PCM_1_PB_CH1 ADDA_UL_CH1", "off"),
+    ("PCM_1_PB_CH2 ADDA_UL_CH2", "off"),
+    ("ADDA_DL_CH1 ADDA_UL_CH1", "off"),
+    ("ADDA_DL_CH2 ADDA_UL_CH2", "off"),
+    ("ADDA_DL_CH1 ADDA_UL_CH2", "off"),
+    ("ADDA_DL_CH2 ADDA_UL_CH1", "off"),
+    ("UL1_CH1 ADDA_UL_CH1", "off"),
+    ("UL1_CH2 ADDA_UL_CH2", "off"),
+    ("UL2_CH1 ADDA_UL_CH1", "off"),
+    ("UL2_CH2 ADDA_UL_CH2", "off"),
+    ("UL2_CH1 I2S2_CH1", "off"),
+    ("UL2_CH2 I2S2_CH2", "off"),
+    ("UL3_CH1 ADDA_UL_CH1", "off"),
+    ("UL3_CH2 ADDA_UL_CH2", "off"),
+    ("UL4_CH1 ADDA_UL_CH1", "off"),
+    ("UL4_CH2 ADDA_UL_CH2", "off"),
+    ("UL_MONO_1_CH1 ADDA_UL_CH1", "off"),
+    ("UL_MONO_1_CH1 ADDA_UL_CH2", "off"),
+    ("Mic Type Mux", "Idle"),
+    ("ADC L Mux", "Idle"),
+    ("ADC R Mux", "Idle"),
+];
+
 /// True only when both SDM660 LPI_MI2S CS-Voice mixer controls are present.
 pub fn has_sdm660_voice_controls(scontrols: &str) -> bool {
     scontrols.contains("LPI_MI2S_RX_0 Voice Mixer CS-Voice")
@@ -252,6 +293,7 @@ pub fn mute(on: bool) {
     if is_sdm_voice(card) {
         cset(card, if on { SDM_MIC_OFF } else { SDM_MIC_ON });
     } else if is_mt6771_voice(card) {
+        cset(card, if on { MT6771_MIC_OFF } else { MT6771_MIC_ON });
         sset(card, &[("PGA", if on { "0" } else { "3" })]);
     } else {
         cset(card, if on { MIC_OFF } else { MIC_ON });

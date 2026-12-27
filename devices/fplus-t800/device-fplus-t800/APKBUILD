@@ -57,6 +57,9 @@ source="deviceinfo
 	fplus-t800-suspend
 	fplus-t800-suspend.initd
 	fplus-t800-suspend.local
+	fplus-t800-led
+	fplus-t800-led.initd
+	fplus-t800-led.local
 	cheip-sleep"
 
 build() {
@@ -146,6 +149,12 @@ package() {
 		"$pkgdir"/etc/init.d/fplus-t800-suspend
 	install -Dm755 "$srcdir"/fplus-t800-suspend.local \
 		"$pkgdir"/etc/local.d/10-fplus-t800-suspend.start
+	install -Dm755 "$srcdir"/fplus-t800-led \
+		"$pkgdir"/usr/libexec/fplus-t800-led
+	install -Dm755 "$srcdir"/fplus-t800-led.initd \
+		"$pkgdir"/etc/init.d/fplus-t800-led
+	install -Dm755 "$srcdir"/fplus-t800-led.local \
+		"$pkgdir"/etc/local.d/11-fplus-t800-led.start
 	install -Dm755 "$srcdir"/cheip-sleep \
 		"$pkgdir"/usr/libexec/cheip/cheip-sleep
 	mkdir -p "$pkgdir"/usr/lib/fplus-t800-modem/bin \
@@ -177,6 +186,8 @@ package() {
 		"$pkgdir"/etc/runlevels/default/fplus-t800-modem
 	ln -s /etc/init.d/fplus-t800-suspend \
 		"$pkgdir"/etc/runlevels/default/fplus-t800-suspend
+	ln -s /etc/init.d/fplus-t800-led \
+		"$pkgdir"/etc/runlevels/default/fplus-t800-led
 }
 
 sha512sums="
@@ -225,4 +236,7 @@ f9d7801b3c0831185e0b018b983f7bb8179c12a711eea6e4e8dec0813a9aefb9647cb8b08e6792d8
 7a8fb4e10adfbbfb13765565af8f666de5e34c8b0c719e23523bf4f0531e7ae214922f4b309c062ef2ad0542f819af34b17d5373f8e1604b930e26f6cac8bea1  fplus-t800-suspend.initd
 554e7205a072d6e7a62523931a58de18e307da984dda11e6808d093024c830073b7265238808080e119fe3c595f5e26ddb149071e9f99dfffacc80f399bff4d9  cheip-sleep
 d9a3a67f4adb61291b0907b96de2b0d2ca35d03b30d0519a22a70a70078e248e6829473f858dda47ee8d0c4f726d1035a4409df3e6601f226aac1b17cf24a7a3  fplus-t800-suspend.local
+ca14a3bb6691c92fc174e7196023d0b17ffd88a6388000ee56650411847d5a0eb09e7a7259e5f802be21ad5070027446b0f8cd5181572f830522d0d8c06ac19e  fplus-t800-led
+7e533320df09dc8054f021db343c6278b192cc6e0c238bbbbee3d60de5e5ce0c34a2bd1f9d98ad52644ce85b4b94a123c5cd772fdc025fa2a753cef195c993c0  fplus-t800-led.initd
+2ee2fe416d7fc678c670568fb137b852e630fddbd8135c0f320259c95ec42008d877508bb21a2a6a1161a15084c0f314e1d4c99c2009a0d8af76fb570e18f0a3  fplus-t800-led.local
 "

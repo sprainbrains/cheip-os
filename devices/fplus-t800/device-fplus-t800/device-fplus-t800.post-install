@@ -9,4 +9,5 @@ for svc in modemmanager ModemManager; do
 done
 rc-update add fplus-t800-modem default >/dev/null 2>&1 || true
 rc-update add fplus-t800-suspend default >/dev/null 2>&1 || true
+rc-update add fplus-t800-led default >/dev/null 2>&1 || true
 exit 0

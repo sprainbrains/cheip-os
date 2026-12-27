@@ -1,0 +1,8 @@
+#!/bin/sh
+# OpenRC's cached deptree on this image ignores services added after the
+# image was built, so also start the charge LED helper from local.d.
+if [ ! -f /run/fplus-t800-led.pid ] || \
+   ! kill -0 "$(cat /run/fplus-t800-led.pid 2>/dev/null)" 2>/dev/null; then
+	/etc/init.d/fplus-t800-led start >/dev/null 2>&1 || true
+fi
+exit 0

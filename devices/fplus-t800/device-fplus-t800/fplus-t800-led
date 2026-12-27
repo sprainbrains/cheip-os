@@ -1,0 +1,84 @@
+#!/bin/sh
+# Fplus T800 front RGB indicator (MT6370 indicator via leds-mt6370-rgb):
+# red while charging, green once the battery is full, off when unplugged.
+#
+# The charger driver keeps reporting "Charging" at 100 %, so full-charge
+# detection combines status with the battery capacity.  Polling sysfs and
+# driving the multicolor LED from userspace also makes the state correct
+# when the tablet was powered on while the cable was already connected.
+
+CHG=/sys/class/power_supply/mt6370-charger
+BAT=/sys/class/power_supply/mt6370-battery
+LED=
+CUR=
+
+find_led() {
+	LED=
+	for d in /sys/class/leds/*; do
+		[ -r "$d/multi_index" ] || continue
+		case " $(cat "$d/multi_index" 2>/dev/null) " in
+			*" red "*" green "*|*" green "*" red "*)
+				LED=$d
+				return 0
+				;;
+		esac
+	done
+	return 1
+}
+
+set_led() {
+	[ -n "$LED" ] || return 0
+	[ "$1" = "$CUR" ] && return 0
+	target=$1
+	out=
+	for c in $(cat "$LED/multi_index" 2>/dev/null); do
+		v=0
+		case "$c:$target" in
+			red:red|green:green|blue:blue) v=1 ;;
+		esac
+		out="${out:+$out }$v"
+	done
+	[ -n "$out" ] || return 0
+	if [ "$target" = off ]; then
+		printf '0\n' > "$LED/brightness" 2>/dev/null || return 0
+	else
+		printf '%s\n' "$out" > "$LED/multi_intensity" 2>/dev/null || return 0
+		printf '1\n' > "$LED/brightness" 2>/dev/null || return 0
+	fi
+	CUR=$target
+}
+
+read_value() {
+	_v=
+	[ -r "$1" ] && IFS= read -r _v < "$1" 2>/dev/null || true
+	printf '%s' "$_v"
+}
+
+find_led || set_led off
+loop=0
+while true; do
+	if [ -z "$LED" ] || [ ! -d "$LED" ]; then
+		find_led || {
+			LED=
+			CUR=
+			sleep 1
+			continue
+		}
+	fi
+
+	online=$(read_value "$CHG/online")
+	status=$(read_value "$BAT/status")
+	[ -n "$status" ] || status=$(read_value "$CHG/status")
+	capacity=$(read_value "$BAT/capacity")
+
+	target=off
+	if [ "$online" = 1 ]; then
+		if [ "$status" = Full ] || { [ -n "$capacity" ] && [ "$capacity" -ge 100 ] 2>/dev/null; }; then
+			target=green
+		else
+			target=red
+		fi
+	fi
+	set_led "$target"
+	sleep 1
+done
