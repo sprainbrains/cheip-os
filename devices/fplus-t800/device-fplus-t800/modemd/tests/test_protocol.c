@@ -48,6 +48,10 @@ int modemd_mms_decode_retrieve_pdu(const unsigned char *pdu, size_t pdu_len,
 { (void)pdu; (void)pdu_len; (void)att_out; (void)att_mime; (void)mime_len;
   if (text_out && text_len) text_out[0] = 0; if (att_len) *att_len = 0; return 0; }
 int modemd_call_status(struct modemd *m, char *body, size_t len) { (void)m; snprintf(body, len, "state=idle\nnumber=\nincoming=0"); return 0; }
+int modemd_call_init(struct modemd *m) { (void)m; return 0; }
+int modemd_saved_apn(char *out, size_t len) { if (out && len) out[0] = 0; return -1; }
+int modemd_internet_apn(struct modemd *m, char *out, size_t len) { (void)m; if (out && len) out[0] = 0; return -1; }
+int modemd_save_apn(const char *apn) { (void)apn; return 0; }
 int modemd_sms_send(struct modemd_at *at, const char *number, const char *text)
 { (void)at; snprintf(g_num, sizeof(g_num), "%s", number); snprintf(g_text, sizeof(g_text), "%s", text); return 0; }
 int modemd_sms_arm(struct modemd_at *at) { (void)at; return 0; }

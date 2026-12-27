@@ -9,8 +9,11 @@
 #define MODEMD_AT_DEV_DEFAULT "/dev/ttyC0"
 #define MODEMD_LINE_MAX 4096
 
+struct modemd;
+
 struct modemd_at {
 	int fd;
+	struct modemd *owner;
 	unsigned char buf[8192];
 	size_t len;
 };
@@ -46,11 +49,17 @@ struct modemd {
 	char data_state[32];
 	char data_apn[64];
 	char data_iface[32];
+	int data_ifid;
 	char net_mode[16];
 	enum modemd_call_state call_state;
 	int call_incoming;
 	long long call_started_ms;
 	char call_number[64];
+	int eaic_pending;
+	int eaic_f0;
+	int eaic_f4;
+	char urc_line[512];
+	size_t urc_len;
 	struct modemd_sms *sms;
 	size_t sms_count;
 };
@@ -119,12 +128,17 @@ int modemd_sms_decode_deliver(const char *pdu_hex, struct modemd_sms *out);
 int modemd_sms_parse_list_response(const char *resp, struct modemd_sms **out,
 				   size_t *n);
 
+int modemd_call_init(struct modemd *m);
 int modemd_call_dial(struct modemd *m, const char *number);
 int modemd_call_answer(struct modemd *m);
 int modemd_call_hangup(struct modemd *m);
 int modemd_call_dtmf(struct modemd *m, char digit);
 int modemd_call_handle_event(struct modemd *m, const char *event);
 int modemd_call_status(struct modemd *m, char *body, size_t body_len);
+
+int modemd_saved_apn(char *out, size_t len);
+int modemd_internet_apn(struct modemd *m, char *out, size_t len);
+int modemd_save_apn(const char *apn);
 
 int modemd_data_up(struct modemd *m, const char *apn, const char *user, const char *pass);
 /* Bring up the dedicated MMS PDP (CID2 -> ccmni1) and route the MMS proxy

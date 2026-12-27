@@ -84,11 +84,22 @@ void modemd_at_close(struct modemd_at *at)
 	}
 }
 
-static void drain_input(int fd)
+static void drain_input(struct modemd_at *at)
 {
-	char tmp[256];
-	while (read(fd, tmp, sizeof(tmp)) > 0)
-		;
+	char tmp[512];
+	ssize_t n;
+
+	while ((n = read(at->fd, tmp, sizeof(tmp) - 1)) > 0) {
+		tmp[n] = 0;
+		/*
+		 * Incoming calls arrive as +EAIC URCs (with AT+EAIC=2); the
+		 * modem needs an AT+EAIC=0,... approval before exposing the
+		 * call in +CLCCS/+CLCC.  Never discard unsolicited bytes:
+		 * feed them to the call state machine.
+		 */
+		if (at->owner)
+			modemd_call_handle_event(at->owner, tmp);
+	}
 }
 
 static int has_final(const char *s, int *is_err)
@@ -116,20 +127,14 @@ static int has_final(const char *s, int *is_err)
 	return 0;
 }
 
-static int modemd_at_cmd_unlocked(struct modemd_at *at, const char *cmd,
-				  char *resp, size_t len, int timeout_ms)
+static int at_exchange_unlocked(struct modemd_at *at, const char *cmd,
+				char *resp, size_t len, int timeout_ms)
 {
 	char tx[512];
 	size_t clen, off = 0;
 	long long end;
 	int is_err = 0;
 
-	if (!at || at->fd < 0)
-		return -1;
-	if (!resp || !len)
-		return -1;
-	resp[0] = 0;
-	drain_input(at->fd);
 	clen = strnlen(cmd, sizeof(tx) - 3);
 	memcpy(tx, cmd, clen);
 	tx[clen++] = '\r';
@@ -165,6 +170,49 @@ static int modemd_at_cmd_unlocked(struct modemd_at *at, const char *cmd,
 	return -3; /* timeout */
 }
 
+static void handle_pending_eaic_unlocked(struct modemd_at *at)
+{
+	struct modemd *m = at ? at->owner : NULL;
+	int tries = 0;
+
+	while (m && m->eaic_pending && tries < 4) {
+		char cmd[64], resp[512];
+		int f0 = m->eaic_f0, f4 = m->eaic_f4, rc;
+
+		tries++;
+		m->eaic_pending = 0;
+		snprintf(cmd, sizeof(cmd), "AT+EAIC=0,%d,%d", f0, f4);
+		resp[0] = 0;
+		rc = at_exchange_unlocked(at, cmd, resp, sizeof(resp), 3000);
+		modemd_call_handle_event(m, resp);
+		if (rc < 0 && tries < 2) {
+			m->eaic_pending = 1;
+			m->eaic_f0 = f0;
+			m->eaic_f4 = f4;
+		}
+	}
+}
+
+static int modemd_at_cmd_unlocked(struct modemd_at *at, const char *cmd,
+				  char *resp, size_t len, int timeout_ms)
+{
+	int rc;
+
+	if (!at || at->fd < 0)
+		return -1;
+	if (!resp || !len)
+		return -1;
+	resp[0] = 0;
+	drain_input(at);
+	handle_pending_eaic_unlocked(at);
+	rc = at_exchange_unlocked(at, cmd, resp, len, timeout_ms);
+	if (at->owner) {
+		modemd_call_handle_event(at->owner, resp);
+		handle_pending_eaic_unlocked(at);
+	}
+	return rc;
+}
+
 int modemd_at_cmd(struct modemd_at *at, const char *cmd, char *resp,
 		  size_t len, int timeout_ms)
 {
@@ -193,7 +241,7 @@ static int modemd_at_cmd_prompt_unlocked(struct modemd_at *at,
 	if (!resp || !len)
 		return -1;
 	resp[0] = 0;
-	drain_input(at->fd);
+	drain_input(at);
 	clen = strnlen(cmd, sizeof(tx) - 3);
 	memcpy(tx, cmd, clen);
 	tx[clen++] = '\r';
@@ -583,7 +631,7 @@ int modemd_network_apply_mode(struct modemd *m, const char *mode)
 
 int modemd_network_set_mode(struct modemd *m, const char *mode)
 {
-	char resp[512], old[16];
+	char resp[512], old[16], apn[64] = { };
 	FILE *f;
 	int tries;
 
@@ -593,6 +641,15 @@ int modemd_network_set_mode(struct modemd *m, const char *mode)
 	if (modemd_network_apply_mode(m, mode) < 0)
 		return -1;
 	modemd_data_down(m);
+	modemd_at_cmd(&m->at, "AT+EGTYPE=1", resp, sizeof(resp), 3000);
+	modemd_at_cmd(&m->at, "AT+EIFCONFIG=3", resp, sizeof(resp), 3000);
+	modemd_at_cmd(&m->at, "AT+EIAREG=1", resp, sizeof(resp), 3000);
+	if (modemd_saved_apn(apn, sizeof(apn)) == 0 && apn[0]) {
+		char cmd[128];
+
+		snprintf(cmd, sizeof(cmd), "AT+EIAAPN=\"%s\",0", apn);
+		modemd_at_cmd(&m->at, cmd, resp, sizeof(resp), 5000);
+	}
 	/*
 	 * AT+ERAT only stores the preference; on this MD1 firmware the radio
 	 * keeps using the old RAT until the radio is restarted.  Cycle CFUN
@@ -616,13 +673,22 @@ int modemd_network_set_mode(struct modemd *m, const char *mode)
 		snprintf(m->net_mode, sizeof(m->net_mode), "%s", old);
 		return -1;
 	}
-	/* CFUN=0/1 restores the modem's default URC setup on MD1.  Put
-	 * incoming SMS back into SIM store/poll mode and re-enable clip/colp
-	 * immediately, otherwise the next incoming SMS is sent as a direct
-	 * +CMT URC and lost between AT commands. */
+	/* CFUN=0/1 restores the modem's default URC setup on MD1.  Restore
+	 * the LTE attach setup and all call/SMS URCs immediately, otherwise
+	 * the next incoming SMS is sent as a direct +CMT URC and lost
+	 * between AT commands and calls lose their indication setup. */
+	modemd_at_cmd(&m->at, "AT+EGTYPE=1", resp, sizeof(resp), 3000);
+	modemd_at_cmd(&m->at, "AT+EIFCONFIG=3", resp, sizeof(resp), 3000);
+	modemd_at_cmd(&m->at, "AT+EIAREG=1", resp, sizeof(resp), 3000);
+	modemd_at_cmd(&m->at, "AT+EDALLOW=1", resp, sizeof(resp), 3000);
+	if (modemd_internet_apn(m, apn, sizeof(apn)) == 0 && apn[0]) {
+		char cmd[128];
+
+		snprintf(cmd, sizeof(cmd), "AT+EIAAPN=\"%s\",0", apn);
+		modemd_at_cmd(&m->at, cmd, resp, sizeof(resp), 5000);
+	}
 	modemd_sms_arm(&m->at);
-	modemd_at_cmd(&m->at, "AT+CLIP=1", resp, sizeof(resp), 3000);
-	modemd_at_cmd(&m->at, "AT+COLP=1", resp, sizeof(resp), 3000);
+	modemd_call_init(m);
 	mkdir("/var/lib/fplus-t800-modem", 0755);
 	f = fopen("/var/lib/fplus-t800-modem/netmode", "w");
 	if (f) {

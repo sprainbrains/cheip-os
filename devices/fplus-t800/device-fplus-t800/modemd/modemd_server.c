@@ -123,6 +123,7 @@ void modemd_init(struct modemd *m)
 	memset(m, 0, sizeof(*m));
 	m->listen_fd = -1;
 	m->at.fd = -1;
+	m->at.owner = m;
 	m->signal = -1;
 	read_md_state(m->md_state, sizeof(m->md_state));
 	snprintf(m->sim_state, sizeof(m->sim_state), "unknown");
@@ -143,6 +144,8 @@ void modemd_init(struct modemd *m)
 			char resp[1024];
 			FILE *nf;
 			char saved[16] = { };
+			char pre_apn[64] = { };
+			int have_pre_apn = 0;
 
 			m->at.fd = fd;
 			m->at_ok = 1;
@@ -156,6 +159,25 @@ void modemd_init(struct modemd *m)
 			/* Data allow must be set before CFUN=1 on stock MD1. */
 			modemd_at_cmd(&m->at, "AT+EDALLOW=1", resp, sizeof(resp),
 				      3000);
+			/* LTE attach setup: always-attach plus the stock MTK
+			 * IMS/interface configuration.  EIAAPN supplies the
+			 * initial attach APN when it is already known. */
+			modemd_at_cmd(&m->at, "AT+EGTYPE=1", resp,
+				      sizeof(resp), 3000);
+			modemd_at_cmd(&m->at, "AT+EIFCONFIG=3", resp,
+				      sizeof(resp), 3000);
+			modemd_at_cmd(&m->at, "AT+EIAREG=1", resp,
+				      sizeof(resp), 3000);
+			if (modemd_saved_apn(pre_apn, sizeof(pre_apn)) == 0 &&
+			    pre_apn[0]) {
+				char cmd[128];
+
+				have_pre_apn = 1;
+				snprintf(cmd, sizeof(cmd),
+					 "AT+EIAAPN=\"%s\",0", pre_apn);
+				modemd_at_cmd(&m->at, cmd, resp, sizeof(resp),
+					      5000);
+			}
 			/* Apply the saved RAT preference before bringing the
 			 * radio up so the initial registration uses it. */
 			nf = fopen("/var/lib/fplus-t800-modem/netmode", "r");
@@ -184,11 +206,46 @@ void modemd_init(struct modemd *m)
 						      resp, sizeof(resp), 3000);
 				}
 			}
+			/* With the SIM up we can resolve the initial attach
+			 * APN from prefs/provider DB.  Apply it before the
+			 * radio starts its LTE attach, and cycle only once on
+			 * first boot when no saved APN existed. */
+			{
+				char apn_after[64] = { };
+
+				if (modemd_internet_apn(m, apn_after,
+							sizeof(apn_after)) == 0 &&
+				    apn_after[0]) {
+					char cmd[160];
+
+					snprintf(cmd, sizeof(cmd),
+						 "AT+EIAAPN=\"%s\",0", apn_after);
+					modemd_at_cmd(&m->at, cmd, resp,
+						      sizeof(resp), 5000);
+					modemd_save_apn(apn_after);
+					if (!have_pre_apn) {
+						int tries2;
+
+						modemd_at_cmd(&m->at, "AT+CFUN=0",
+							      resp, sizeof(resp), 15000);
+						usleep(300000);
+						for (tries2 = 0; tries2 < 3; tries2++) {
+							modemd_at_cmd(&m->at, "AT+EDALLOW=1",
+								      resp, sizeof(resp), 3000);
+							if (modemd_at_cmd(&m->at, "AT+CFUN=1",
+									  resp, sizeof(resp), 30000) == 0)
+								break;
+							usleep(1000000);
+						}
+					}
+				}
+			}
+			modemd_at_cmd(&m->at, "AT+EGTYPE=1", resp, sizeof(resp), 3000);
+			modemd_at_cmd(&m->at, "AT+EIFCONFIG=3", resp, sizeof(resp), 3000);
+			modemd_at_cmd(&m->at, "AT+EIAREG=1", resp, sizeof(resp), 3000);
+			modemd_at_cmd(&m->at, "AT+EDALLOW=1", resp, sizeof(resp), 3000);
 			modemd_sms_arm(&m->at);
-			modemd_at_cmd(&m->at, "AT+CLIP=1", resp, sizeof(resp),
-				      3000);
-			modemd_at_cmd(&m->at, "AT+COLP=1", resp, sizeof(resp),
-				      3000);
+			modemd_call_init(m);
 		}
 	}
 }

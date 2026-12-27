@@ -6,6 +6,7 @@
 #include <arpa/inet.h>
 #include <netdb.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 
 #include "modemd.h"
 
@@ -265,6 +266,227 @@ static int provider_mms_defaults(const char *imsi, char *apn, size_t apn_len,
 	return found;
 }
 
+static int read_imsi_at(struct modemd *m, char *imsi, size_t imsi_len)
+{
+	char resp[512];
+	const char *p;
+
+	if (!m || !m->at_ok || !imsi || !imsi_len)
+		return -1;
+	imsi[0] = 0;
+	if (modemd_at_cmd(&m->at, "AT+CIMI", resp, sizeof(resp), 3000) != 0)
+		return -1;
+	p = resp;
+	while (*p) {
+		if (*p >= '0' && *p <= '9') {
+			const char *q = p;
+
+			while (*q >= '0' && *q <= '9')
+				q++;
+			if ((size_t)(q - p) >= 5 &&
+			    (size_t)(q - p) < imsi_len &&
+			    (*q == '\r' || *q == '\n' || !*q)) {
+				size_t n = (size_t)(q - p);
+
+				memcpy(imsi, p, n);
+				imsi[n] = 0;
+				return 0;
+			}
+			p = q;
+		} else {
+			p++;
+		}
+	}
+	return -1;
+}
+
+int modemd_saved_apn(char *out, size_t len)
+{
+	char *json;
+
+	if (!out || !len)
+		return -1;
+	out[0] = 0;
+	json = read_whole_file("/home/cheip/.local/share/cheip/data.json", NULL);
+	if (json) {
+		json_pref(json, "apn_internet", out, len);
+		free(json);
+		if (out[0])
+			return 0;
+	}
+	{
+		FILE *f = fopen("/var/lib/fplus-t800-modem/apn", "r");
+
+		if (f) {
+			if (fgets(out, (int)len, f)) {
+				char *nl = strpbrk(out, "\r\n");
+				char *e;
+
+				if (nl)
+					*nl = 0;
+				while (*out == ' ' || *out == '\t')
+					memmove(out, out + 1, strlen(out));
+				e = out + strlen(out);
+				while (e > out && (e[-1] == ' ' || e[-1] == '\t'))
+					*--e = 0;
+			}
+			fclose(f);
+		}
+	}
+	return out[0] ? 0 : -1;
+}
+
+int modemd_save_apn(const char *apn)
+{
+	FILE *f;
+
+	if (!apn || !*apn)
+		return -1;
+	mkdir("/var/lib/fplus-t800-modem", 0755);
+	f = fopen("/var/lib/fplus-t800-modem/apn", "w");
+	if (!f)
+		return -1;
+	fprintf(f, "%s\n", apn);
+	fclose(f);
+	return 0;
+}
+
+static int provider_internet_defaults(const char *imsi, char *apn,
+				      size_t apn_len)
+{
+	char *xml, mcc[4], mnc[4];
+	char tagpat[64], mncpat[32];
+	size_t xml_len = 0, off = 0;
+	int ret = -1;
+
+	if (!apn || !apn_len || !imsi || strlen(imsi) < 5)
+		return -1;
+	apn[0] = 0;
+	memcpy(mcc, imsi, 3);
+	mcc[3] = 0;
+	mnc[0] = imsi[3];
+	mnc[1] = imsi[4];
+	mnc[2] = 0;
+	xml = read_whole_file("/usr/share/mobile-broadband-provider-info/serviceproviders.xml",
+			      &xml_len);
+	if (!xml)
+		return -1;
+	snprintf(tagpat, sizeof(tagpat), "mcc=\"%s\"", mcc);
+	snprintf(mncpat, sizeof(mncpat), "mnc=\"%s\"", mnc);
+	while (off < xml_len && ret != 0) {
+		const char *nt = strstr(xml + off, "<network-id");
+		const char *gt, *prov_end, *apn_block, *aend;
+		char tag[256], block[1024], first[96] = "";
+		size_t tl, bl;
+
+		if (!nt)
+			break;
+		gt = strchr(nt, '>');
+		if (!gt)
+			break;
+		tl = (size_t)(gt - nt + 1);
+		if (tl >= sizeof(tag))
+			tl = sizeof(tag) - 1;
+		memcpy(tag, nt, tl);
+		tag[tl] = 0;
+		off = (size_t)(gt - xml + 1);
+		if (!strstr(tag, tagpat) || !strstr(tag, mncpat))
+			continue;
+		prov_end = strstr(gt, "</provider>");
+		if (!prov_end)
+			prov_end = xml + xml_len;
+		apn_block = strstr(gt, "<apn ");
+		while (apn_block && apn_block < prov_end) {
+			char val[96] = "";
+
+			aend = strstr(apn_block, "</apn>");
+			if (!aend || aend > prov_end)
+				break;
+			bl = (size_t)(aend + 6 - apn_block);
+			if (bl >= sizeof(block))
+				bl = sizeof(block) - 1;
+			memcpy(block, apn_block, bl);
+			block[bl] = 0;
+			attr_value(apn_block, "value", val, sizeof(val));
+			if (val[0]) {
+				if (!first[0])
+					snprintf(first, sizeof(first), "%s", val);
+				if (strstr(block, "usage type=\"internet\"")) {
+					snprintf(apn, apn_len, "%s", val);
+					ret = 0;
+					break;
+				}
+			}
+			apn_block = strstr(aend + 6, "<apn ");
+		}
+		if (ret != 0 && first[0]) {
+			snprintf(apn, apn_len, "%s", first);
+			ret = 0;
+		}
+	}
+	free(xml);
+	return ret;
+}
+
+int modemd_internet_apn(struct modemd *m, char *out, size_t len)
+{
+	char imsi[32] = { };
+
+	if (!out || !len)
+		return -1;
+	out[0] = 0;
+	if (modemd_saved_apn(out, len) == 0)
+		return 0;
+	if (read_imsi_at(m, imsi, sizeof(imsi)) == 0 &&
+	    provider_internet_defaults(imsi, out, len) == 0)
+		return 0;
+	return -1;
+}
+
+static int parse_eif_up(const char *resp, int *ifid, char *ip, size_t ip_len)
+{
+	const char *p = resp;
+
+	if (!resp)
+		return -1;
+	while ((p = strstr(p, "+EIF:")) != NULL) {
+		char line[256], *fields[8];
+		size_t n = 0;
+		const char *q = p + 5;
+		int nf = 0;
+		char *s, *t;
+
+		while (*q && *q != '\r' && *q != '\n' && n + 1 < sizeof(line))
+			line[n++] = *q++;
+		line[n] = 0;
+		p = q;
+		s = line;
+		fields[nf++] = s;
+		for (t = s; *t && nf < 8; t++) {
+			if (*t == ',') {
+				*t = 0;
+				fields[nf++] = t + 1;
+			}
+		}
+		if (nf < 4 || !strstr(fields[1], "ifup"))
+			continue;
+		s = fields[3];
+		while (*s == ' ')
+			s++;
+		t = s + strlen(s);
+		while (t > s && (t[-1] == ' ' || t[-1] == '"'))
+			*--t = 0;
+		if (!*s)
+			continue;
+		if (ifid)
+			*ifid = atoi(fields[0]);
+		if (ip && ip_len)
+			snprintf(ip, ip_len, "%s", s);
+		return 0;
+	}
+	return -1;
+}
+
 int modemd_mms_get_config(struct modemd *m, char *apn, size_t apn_len,
 			  char *user, size_t user_len, char *pass, size_t pass_len,
 			  char *mmsc, size_t mmsc_len, char *proxy,
@@ -329,6 +551,7 @@ int modemd_data_up(struct modemd *m, const char *apn, const char *user,
 		return -1;
 	snprintf(m->data_apn, sizeof(m->data_apn), "%s", apn);
 	snprintf(m->data_iface, sizeof(m->data_iface), "ccmni0");
+	m->data_ifid = 100;
 	m->data_state[0] = 0;
 	snprintf(m->data_state, sizeof(m->data_state), "connecting");
 	if (!m->at_ok || m->at.fd < 0) {
@@ -338,7 +561,13 @@ int modemd_data_up(struct modemd *m, const char *apn, const char *user,
 	/*
 	 * Stock MD1 data path: data allow must be enabled before bearer
 	 * activation; legacy CGDCONT + CGACT works without EAPNACT.
+	 * EIAAPN/EIFCONFIG/EIAREG are required for LTE networks.
 	 */
+	modemd_save_apn(apn);
+	snprintf(cmd, sizeof(cmd), "AT+EIAAPN=\"%s\",0", apn);
+	modemd_at_cmd(&m->at, cmd, resp, sizeof(resp), 5000);
+	modemd_at_cmd(&m->at, "AT+EIFCONFIG=3", resp, sizeof(resp), 3000);
+	modemd_at_cmd(&m->at, "AT+EIAREG=1", resp, sizeof(resp), 3000);
 	modemd_at_cmd(&m->at, "AT+EDALLOW=1", resp, sizeof(resp), 3000);
 	snprintf(cmd, sizeof(cmd), "AT+CGDCONT=1,\"IP\",\"%s\"", apn);
 	modemd_at_cmd(&m->at, cmd, resp, sizeof(resp), 5000);
@@ -348,41 +577,72 @@ int modemd_data_up(struct modemd *m, const char *apn, const char *user,
 			 user, pass ? pass : "");
 		modemd_at_cmd(&m->at, cmd, resp, sizeof(resp), 5000);
 	}
-	/*
-	 * On stock MD1 firmware AT+CGACT can return ERROR while the
-	 * bearer is still activated asynchronously.  Poll CGPADDR for a
-	 * non-zero IPv4 address instead of trusting the CGACT reply.
-	 */
-	for (i = 0; i < 20 && !ok; i++) {
-		if (i == 0 || i == 6) {
-			if (i == 6)
-				modemd_at_cmd(&m->at, "AT+EDALLOW=1", resp,
-					      sizeof(resp), 3000);
-			modemd_at_cmd(&m->at, "AT+CGACT=1,1", resp,
-				      sizeof(resp), 15000);
+	{
+		int ifid = -1;
+		char gact_resp[2048], eif_ip[96] = "";
+		int got_ifid = 0;
+
+		/*
+		 * On stock MD1 firmware AT+CGACT can return ERROR while the
+		 * bearer is still activated asynchronously.  Poll CGPADDR for a
+		 * non-zero IPv4 address instead of trusting the CGACT reply.
+		 * The +EIF URC tells which ccmni index the modem assigned.
+		 */
+		for (i = 0; i < 20 && !ok; i++) {
+			if (i == 0 || i == 6) {
+				if (i == 6)
+					modemd_at_cmd(&m->at, "AT+EDALLOW=1",
+						      resp, sizeof(resp), 3000);
+				gact_resp[0] = 0;
+				modemd_at_cmd(&m->at, "AT+CGACT=1,1",
+					      gact_resp, sizeof(gact_resp), 15000);
+				if (parse_eif_up(gact_resp, &ifid, eif_ip,
+						 sizeof(eif_ip)) == 0) {
+					if (eif_ip[0]) {
+						snprintf(ip, sizeof(ip), "%s", eif_ip);
+						ok = 1;
+						got_ifid = 1;
+						break;
+					}
+				}
+			}
+			if (modemd_at_cmd(&m->at, "AT+CGPADDR=1", resp,
+					  sizeof(resp), 5000) == 0 &&
+			    extract_ip(resp, ip, sizeof(ip)) == 0) {
+				ok = 1;
+				break;
+			}
+			if (modemd_at_cmd(&m->at, "AT+CGPADDR=0", resp,
+					  sizeof(resp), 5000) == 0 &&
+			    extract_ip(resp, ip, sizeof(ip)) == 0) {
+				ok = 1;
+				break;
+			}
+			usleep(500000);
 		}
-		if (modemd_at_cmd(&m->at, "AT+CGPADDR=1", resp,
-				  sizeof(resp), 5000) == 0 &&
-		    extract_ip(resp, ip, sizeof(ip)) == 0) {
-			ok = 1;
-			break;
+		if (!ok) {
+			snprintf(m->data_state, sizeof(m->data_state), "down");
+			return -1;
 		}
-		if (modemd_at_cmd(&m->at, "AT+CGPADDR=0", resp,
-				  sizeof(resp), 5000) == 0 &&
-		    extract_ip(resp, ip, sizeof(ip)) == 0) {
-			ok = 1;
-			break;
+		if (!got_ifid || ifid < 0)
+			ifid = 100;
+		{
+			int idx = ifid % 100;
+
+			if (idx < 0 || idx >= 8)
+				idx = 0;
+			snprintf(m->data_iface, sizeof(m->data_iface),
+				 "ccmni%d", idx);
 		}
-		usleep(500000);
-	}
-	if (!ok) {
-		snprintf(m->data_state, sizeof(m->data_state), "down");
-		return -1;
+		m->data_ifid = ifid;
+		snprintf(cmd, sizeof(cmd), "AT+EIF=%d,\"ifst\",\"up\",1",
+			 ifid);
+		modemd_at_cmd(&m->at, cmd, resp, sizeof(resp), 5000);
 	}
 	modemd_data_plan(apn, body, sizeof(body));
 	snprintf(cmd, sizeof(cmd),
-		 "ip link set ccmni0 up; ip addr flush dev ccmni0; ip addr add %s/32 dev ccmni0; ip route replace default dev ccmni0",
-		 ip);
+		 "ip link set %s up; ip addr flush dev %s; ip addr add %s/32 dev %s; ip route replace default dev %s",
+		 m->data_iface, m->data_iface, ip, m->data_iface, m->data_iface);
 	if (run_shell(cmd) < 0) {
 		snprintf(m->data_state, sizeof(m->data_state), "down");
 		return -1;
@@ -530,7 +790,15 @@ int modemd_data_down(struct modemd *m)
 	 * the next activation reports the old address but no packets flow.
 	 * Keeping the bearer lets the next data up reuse it cleanly.
 	 */
-	run_shell("ip link set ccmni0 down 2>/dev/null; ip route del default dev ccmni0 2>/dev/null");
+	{
+		char cmd[256];
+		const char *iface = m->data_iface[0] ? m->data_iface : "ccmni0";
+
+		snprintf(cmd, sizeof(cmd),
+			 "ip link set %s down 2>/dev/null; ip route del default dev %s 2>/dev/null",
+			 iface, iface);
+		run_shell(cmd);
+	}
 	snprintf(m->data_state, sizeof(m->data_state), "down");
 	return 0;
 }

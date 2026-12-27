@@ -5,6 +5,10 @@
 
 int modemd_data_down(struct modemd *m) { (void)m; return 0; }
 int modemd_sms_arm(struct modemd_at *at) { (void)at; return 0; }
+int modemd_call_handle_event(struct modemd *m, const char *event) { (void)m; (void)event; return 0; }
+int modemd_call_init(struct modemd *m) { (void)m; return 0; }
+int modemd_saved_apn(char *out, size_t len) { if (out && len) out[0] = 0; return -1; }
+int modemd_internet_apn(struct modemd *m, char *out, size_t len) { (void)m; if (out && len) out[0] = 0; return -1; }
 
 int main(void)
 {
