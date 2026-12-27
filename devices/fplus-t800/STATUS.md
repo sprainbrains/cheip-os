@@ -1,6 +1,6 @@
 # Fplus T800 (`fplus-t800`) port status
 
-Kernel: mainline **7.3.6-wifi1** with the T800 patches (18 patches in
+Kernel: mainline **7.3.6-wifi1** with the T800 patches (19 patches in
 `kernel/`), consolidated DTS `mt6771-fplus-t800.dts`.
 
 | Component | Model | Status | Notes |
@@ -21,7 +21,7 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (18 patches in
 | Suspend | deep `mem` / s2idle | Not enabled | Deep suspend needs the `t800-deep-suspend` module (in t800-linux); not wired into this image yet. |
 | Headphone jack | MT6358 ACCDET | Not enabled | Jack detection (`t800-accdet`) and automatic speaker/headphone route are not built into this image. |
 | Camera | IMX214/OV8858 + CSI-RX | Not working | CSI2 capture not functional on mainline. |
-| Modem / LTE | MT6771 modem (CCCI) | Partial (mainline 7.3.6) | `t800_ccci`/`t800_ccmni` kernel modules + standalone `fplus-t800-modemd` (stock `ccci_fsd`/`ccci_mdinit` runtime). `md1:4`, SIM, PS data over CCMNI/CLDMA on 2G, AT/CLCC call signalling, SMS PDU encoder/send path fixed (raw AT accepts full PDU; network send returns CMS 226 on the current SIM). CS/voice registration is denied/unstable (`+CREG` 0,3/0,2), USSD returns `+CUSD: 4`, LTE/3G attach does not complete (cell scan sees LTE, `AT+ERAT=3,0` stays searching), and voice audio is not implemented (needs MT6771 CS-Voice/ADSP path, see `docs/t800-voice-audio-plan.md`). MMS is not implemented yet (`docs/t800-mms-plan.md`). Cheip shell shows operator/2G-3G-LTE/bars, Network mode chooser and APN/MMS settings; mode changes apply immediately via `AT+ERAT` + CFUN cycle (no reboot). |
+| Modem / LTE | MT6771 modem (CCCI) | Works (mainline 7.3.6) | `t800_ccci`/`t800_ccmni` kernel modules (ccmni0..ccmni7) + standalone `fplus-t800-modemd` (stock `ccci_fsd`/`ccci_mdinit` runtime). `md1:4`, SIM, LTE attach and mobile data over the modem-assigned CCMNI interface work after cold boot: `AT+EGTYPE=1`, `AT+EIFCONFIG=3`, `AT+EIAREG=1`, `AT+EDALLOW=1` and `AT+EIAAPN` before the radio cycle; the APN is taken from prefs or derived from the IMSI/provider table on first boot. `+EIF` selects the matching `ccmniN`, then `AT+EIF=<ifid>,"ifst","up",1`; verified ping/DNS/HTTP on LTE. Incoming/outgoing calls and two-way voice audio work (`+EAIC` approval, `+CLCCS`/`+CLCC` polling, `ATA` retries, number normalization, `Hostless_Speech` voice route) and SMS/MMS transport lives in modemd. Cheip shell shows operator/2G-3G-LTE/bars, Network mode chooser and APN/MMS settings; mode changes apply immediately via `AT+ERAT` + CFUN cycle (no reboot). |
 | GPS | MT6631 GNSS + bionic `mnld` | Not working | Needs the Android bionic userspace from t800-linux/gps. |
 | Video decode | MTK VDEC | Not working | No mainline VDEC driver; software decode only. |
 | HDMI | IT66121 + DPI0 | Partial | Present in DTS; tested to 720p60 on t800-linux (12-bit DPI limits 1080p). |
@@ -68,7 +68,7 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (18 patches in
 
 ## Build-verified parts
 
-- Kernel 7.3.6 + all 18 device patches builds with `Image` + modules + DTB;
+- Kernel 7.3.6 + all 19 device patches builds with `Image` + modules + DTB;
   the DTS is compiled and wrapped as a MediaTek DTBO image for LK.
 - `device-fplus-t800` package is checked by `tools/device_check.py` and
   built by pmbootstrap.
@@ -83,6 +83,6 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (18 patches in
   0 does not mute the analog amp.
 - Without the optional firmware package, touch and wireless do not work
   (the kernel and image still boot).
-- Suspend, jack detection, camera, modem voice/LTE and hardware video decode
-  are open items (see `docs/t800-voice-audio-plan.md` and
-  `docs/t800-mms-plan.md` in `t800-linux`).
+- Suspend, jack detection, camera and hardware video decode are open
+  items (see `docs/t800-voice-audio-plan.md` and `docs/t800-mms-plan.md` in
+  `t800-linux`).

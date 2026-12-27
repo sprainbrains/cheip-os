@@ -47,8 +47,9 @@ The web installer steps are in [`install.json`](install.json).
 
 ## What's here
 
-- [`kernel/`](kernel): the 18 T800 kernel patches (panfrost OPP/IRQ fix,
-  Silead gslX680 bring-up, MT6771/MT6358 audio, cpufreq, thermal zones,
+- [`kernel/`](kernel): the 19 T800 kernel patches (panfrost OPP/IRQ fix,
+  Silead gslX680 bring-up, MT6771/MT6358 audio including the Hostless_Speech
+  modem voice path and its PCM-pointer guard, cpufreq, thermal zones,
   MT6370 gauge/charger, xHCI IPPC, `phy-mtk-tphy` force-device-mode for
   peripheral-only USB, L2CAP compat), the consolidated
   `mt6771-fplus-t800.dts` (valid `/chosen` bootargs, stock EMI/DRAM nodes,
