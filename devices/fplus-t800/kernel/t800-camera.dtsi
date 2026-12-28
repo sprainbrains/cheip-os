@@ -1,0 +1,188 @@
+/* T800 camera nodes, appended by the linux-fplus-t800 package.
+ * Kept after the existing root-level i2c-gpio buses so the camera
+ * adapters keep the established numbering (i2c-14 main, i2c-15 sub). */
+
+/ {
+	cam_xvclk: clock-cam-xvclk {
+		phandle = <0x308>;
+		clock-frequency = <0x16e3600>;
+		#clock-cells = <0x00>;
+		compatible = "fixed-clock";
+	};
+	cam_avdd28: regulator-cam-avdd28 {
+		phandle = <0x309>;
+		regulator-always-on;
+		regulator-name = "cam-avdd28";
+		compatible = "regulator-fixed";
+	};
+	cam_vdd18: regulator-cam-vdd18 {
+		phandle = <0x30b>;
+		regulator-always-on;
+		regulator-name = "cam-vdd18";
+		compatible = "regulator-fixed";
+	};
+	cam_vdd12: regulator-cam-vdd12 {
+		phandle = <0x30a>;
+		regulator-always-on;
+		regulator-name = "cam-vdd12";
+		compatible = "regulator-fixed";
+	};
+	cam_gpio: cam-gpio {
+		phandle = <0x313>;
+		status = "okay";
+		af-ldo-gpios = <0x25 0xa9 0x00>;
+		main-pwdn-gpios = <0x25 0x6b 0x00>;
+		pinctrl-0 = <0x30d>;
+		pinctrl-names = "default";
+		compatible = "t800,cam-gpio";
+	};
+	cam_mclk: cam-mclk {
+		phandle = <0x314>;
+		status = "okay";
+		clock-names = "cam_camtg", "camtg_sel", "seninf_sel", "cam_seninf", "camtg2_sel", "camtg3_sel", "camtg4_sel";
+		clocks = <0x2a 0x03 0x13 0x04 0x13 0x1b 0x2a 0x04 0x13 0x1d 0x13 0x27 0x13 0x28>;
+		pinctrl-0 = <0x30e 0x30f>;
+		pinctrl-names = "default";
+		compatible = "t800,cam-mclk";
+	};
+	i2c-gpio-cam2 {
+		status = "okay";
+		pinctrl-0 = <0x307>;
+		pinctrl-names = "default";
+		#size-cells = <0x00>;
+		#address-cells = <0x01>;
+		i2c-gpio,delay-us = <0x05>;
+		sda-gpios = <0x25 0x68 0x06>;
+		scl-gpios = <0x25 0x67 0x06>;
+		compatible = "i2c-gpio";
+
+		camera@10 {
+			status = "okay";
+			vdddo-supply = <0x30b>;
+			vddd-supply = <0x30a>;
+			vdda-supply = <0x309>;
+			enable-gpios = <0x25 0x6d 0x00>;
+			clocks = <0x308>;
+			reg = <0x10>;
+			compatible = "sony,imx214";
+
+			port {
+
+				imx214_ep: endpoint {
+					phandle = <0x311>;
+					link-frequencies = <0x00 0x23c34600>;
+					data-lanes = <0x01 0x02 0x03 0x04>;
+					clock-lanes = <0x00>;
+				};
+			};
+		};
+	};
+	i2c-gpio-cam4 {
+		status = "okay";
+		pinctrl-0 = <0x30c>;
+		pinctrl-names = "default";
+		#size-cells = <0x00>;
+		#address-cells = <0x01>;
+		i2c-gpio,delay-us = <0x05>;
+		sda-gpios = <0x25 0x6a 0x06>;
+		scl-gpios = <0x25 0x69 0x06>;
+		compatible = "i2c-gpio";
+
+		camera@36 {
+			status = "okay";
+			dvdd-supply = <0x30a>;
+			dovdd-supply = <0x30b>;
+			avdd-supply = <0x309>;
+			reset-gpios = <0x25 0x70 0x01>;
+			powerdown-gpios = <0x25 0x6e 0x01>;
+			clock-names = "xvclk";
+			clocks = <0x308>;
+			reg = <0x36>;
+			compatible = "ovti,ov8858";
+
+			port {
+
+				ov8858_ep: endpoint {
+					phandle = <0x312>;
+					data-lanes = <0x01 0x02>;
+					clock-lanes = <0x00>;
+				};
+			};
+		};
+	};
+};
+
+/ {
+	soc {
+		mipi_csi_rx: csi-rx@11c80000 {
+			phandle = <0x310>;
+			#phy-cells = <0x00>;
+			phy-type = <0x0a>;
+			num-lanes = <0x04>;
+			reg = <0x00 0x11c80000 0x00 0x2000>;
+			compatible = "mediatek,mt6771-csi-rx";
+			power-domains = <0x42 0x08>;
+		};
+		cam_rx: cam-rx {
+			phandle = <0x315>;
+			status = "okay";
+			phy-names = "csi0";
+			phys = <0x310>;
+			reg-names = "seninf", "ana";
+			reg = <0x00 0x1a040000 0x00 0x8000 0x00 0x11c80000 0x00 0x6000>;
+			compatible = "t800,camrx-test";
+			power-domains = <0x42 0x08>;
+		};
+		cam_capture: cam-capture {
+			phandle = <0x316>;
+			status = "okay";
+			interrupts = <0x00 0xfe 0x08>;
+			reg-names = "camsys", "cam_a", "larb6", "larb3", "m4u", "scpsys", "smi_common", "cam_uni";
+			reg = <0x00 0x1a000000 0x00 0x1000 0x00 0x1a004000 0x00 0x2000 0x00 0x1a001000 0x00 0x1000 0x00 0x1a002000 0x00 0x1000 0x00 0x10205000 0x00 0x1000 0x00 0x10001000 0x00 0x1000 0x00 0x14019000 0x00 0x1000 0x00 0x1a003000 0x00 0x1000>;
+			compatible = "t800,cam-capture";
+			power-domains = <0x42 0x08>;
+		};
+
+		pinctrl@10005000 {
+			cam_i2c2_gpio: cam-i2c2-gpio {
+				phandle = <0x307>;
+
+				pins_cmd_dat {
+					drive-strength = <0x02>;
+					bias-pull-up;
+					pinmux = <0x6700 0x6800>;
+				};
+			};
+			cam_i2c4_gpio: cam-i2c4-gpio {
+				phandle = <0x30c>;
+
+				pins_cmd_dat {
+					drive-strength = <0x02>;
+					bias-pull-up;
+					pinmux = <0x6900 0x6a00>;
+				};
+			};
+			cam_gpio_mode: cam-gpio-mode {
+				phandle = <0x30d>;
+
+				pins_cmd_dat {
+					pinmux = <0x6b00 0x6d00 0x6e00 0x7000>;
+				};
+			};
+			cam0_mclk_on: cam0-mclk-on {
+				phandle = <0x30e>;
+
+				pins_cmd_dat {
+					pinmux = <0x6301>;
+				};
+			};
+			cam1_mclk_on: cam1-mclk-on {
+				phandle = <0x30f>;
+
+				pins_cmd_dat {
+					pinmux = <0x6401>;
+				};
+			};
+		};
+	};
+};

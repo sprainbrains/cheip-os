@@ -13,7 +13,7 @@ rm -rf "$K" "$D"
 cp -r "$DEV/pmaports/linux-fplus-t800" "$K"
 cp -r "$DEV/device-fplus-t800" "$D"
 cp "$DEV"/kernel/*.patch "$DEV"/kernel/mt6771-fplus-t800.dts \
-	"$DEV"/kernel/t800-modem.dtsi \
+	"$DEV"/kernel/t800-modem.dtsi "$DEV"/kernel/t800-camera.dtsi \
 	"$DEV"/kernel/config-fplus-t800.aarch64 "$DEV"/kernel/dtbwrap.py "$K/"
 # Out-of-tree CCCI/CCMNI module sources: flatten next to the kernel
 # APKBUILD so abuild's source list and checksums stay simple.
@@ -25,6 +25,14 @@ done
 # Out-of-tree deep-suspend module source.
 cp "$DEV/kernel/t800-deep-suspend/t800-deep-suspend.c" "$K/"
 cp "$DEV/kernel/t800-deep-suspend/Makefile" "$K/t800-deep-suspend-Makefile"
+# Out-of-tree camera capture / camrx modules.  Flatten with distinct
+# Kbuild names so abuild's top-level source list stays flat.
+for f in cam_main.c t800_cam_v4l2.c t800_cam_priv.h t800_cam.h; do
+	cp "$DEV/kernel/t800-cam/$f" "$K/$f"
+done
+cp "$DEV/kernel/t800-cam/Kbuild" "$K/t800-cam-Kbuild"
+cp "$DEV/kernel/t800-camrx/t800_camrx.c" "$K/t800_camrx.c"
+cp "$DEV/kernel/t800-camrx/Kbuild" "$K/t800-camrx-Kbuild"
 # Standalone modemd sources are shipped in modemd/; flatten for abuild.
 for f in "$D"/modemd/*.c "$D"/modemd/*.h; do
 	cp "$f" "$D/$(basename "$f")"

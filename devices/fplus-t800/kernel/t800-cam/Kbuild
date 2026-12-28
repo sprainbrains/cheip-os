@@ -1,0 +1,2 @@
+obj-m += t800_cam.o
+t800_cam-objs := cam_main.o t800_cam_v4l2.o

@@ -1,7 +1,7 @@
 # Fplus T800 (`fplus-t800`) port status
 
-Kernel: mainline **7.3.6-wifi1** with the T800 patches (23 patches in
-`kernel/`), consolidated DTS `mt6771-fplus-t800.dts`.
+Kernel: mainline **7.3.6-wifi1** with the T800 patches (25 patches in
+`kernel/`), consolidated DTS `mt6771-fplus-t800.dts` + `t800-camera.dtsi`.
 
 | Component | Model | Status | Notes |
 |---|---|---|---|
@@ -20,7 +20,7 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (23 patches in
 | Storage | Internal eMMC `userdata` (`p50`); microSD MSDC1 | Works | Rootfs is ext4 on internal `userdata`; `boot_a` (`p29`) holds `boot.img`. Stock GPT is unchanged. microSD works as removable storage. |
 | Suspend | deep `mem` / s2idle | Works | `t800-deep-suspend.ko` (SPM/SSPM/MCDI handshake + PSCI CPU_SUSPEND, loaded at boot via `fplus-t800-deep-suspend-load`) selects deep `mem`; falls back to `s2idle` without it. `fplus-t800-suspend` unbinds BTIF/magnetometer before sleep and restores them, re-initializes `mtu3` via `mtu3_reinit` and re-attaches the USB gadget after wake; `cheip-sleep` handles RTC alarms, screen-off state and auto-sleep guards (`no-sleep`, `sleep-plugged`, `sleep-with-ssh`). Verified 10/15/50 s deep sleeps, repeated cycles, `cheip-sleep`, USB/SSH, modem/LTE, shell, backlight and OVL IRQ state after resume. |
 | Headphone jack | MT6358 ACCDET | Not enabled | Jack detection (`t800-accdet`) and automatic speaker/headphone route are not built into this image. |
-| Camera | IMX214/OV8858 + CSI-RX | Not working | CSI2 capture not functional on mainline. |
+| Camera | IMX214/OV8858 + CSI-RX | Works (main IMX214) | Baked camera DTB (`t800-camera.dtsi`), built-in `cam_mclk`/`t800_cam_pwr`/`t800_cam_gpio`, and autoloaded `t800_camrx`, `t800_cam`, `imx214`, `ov8858`, `ccs-pll`, `phy-mtk-mipi-csi-0-5` modules from `linux-fplus-t800`. IMX214 1920x1080 RAW10 -> V4L2 -> shell preview/photo works on cold boot without scripts; AWB/AE in shell (`i2c-14`). SMI LARB MMU bypass fixes zero frames; deep suspend resume re-inits sensors/SENINF and CAMSYS/LARB, verified capture after wake. OV8858 is bound and streaming but not yet exposed as a capture format. |
 | Modem / LTE | MT6771 modem (CCCI) | Works (mainline 7.3.6) | `t800_ccci`/`t800_ccmni` kernel modules (ccmni0..ccmni7) + standalone `fplus-t800-modemd` (stock `ccci_fsd`/`ccci_mdinit` runtime). `md1:4`, SIM, LTE attach and mobile data over the modem-assigned CCMNI interface work after cold boot: `AT+EGTYPE=1`, `AT+EIFCONFIG=3`, `AT+EIAREG=1`, `AT+EDALLOW=1` and `AT+EIAAPN` before the radio cycle; the APN is taken from prefs or derived from the IMSI/provider table on first boot. `+EIF` selects the matching `ccmniN`, then `AT+EIF=<ifid>,"ifst","up",1`; verified ping/DNS/HTTP on LTE. Incoming/outgoing calls and two-way voice audio work (`+EAIC` approval, `+CLCCS`/`+CLCC` polling, `ATA` retries, number normalization, `Hostless_Speech` voice route) and SMS/MMS transport lives in modemd. Cheip shell shows operator/2G-3G-LTE/bars, Network mode chooser and APN/MMS settings; mode changes apply immediately via `AT+ERAT` + CFUN cycle (no reboot). |
 | GPS | MT6631 GNSS + bionic `mnld` | Not working | Needs the Android bionic userspace from t800-linux/gps. |
 | Video decode | MTK VDEC | Not working | No mainline VDEC driver; software decode only. |
@@ -77,7 +77,13 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (23 patches in
   deep-sleep timing tests also passed; five consecutive userspace UDC
   detach/`mtu3_reinit`/re-attach cycles were verified. The 45 s resume
   watchdog and hardware WDT guard the recovery path.
-- Kernel 7.3.6 + all 23 device patches builds with `Image` + modules + DTB;
+- Camera: cold boot on the T800 brings up `i2c-14`/`i2c-15` camera buses,
+  both sensors, SENINF/ANA/CSI and `/dev/video0` automatically; V4L2/shell
+  preview and still capture return non-zero frames with the stock
+  `CHEIP_CAMERA_*` environment. Deep sleep (`mem`) with the camera stack
+  loaded resumes USB/SSH and capture (sensor stream + SENINF/ANA/CSI +
+  CAMSYS/LARB are re-initialized in resume callbacks).
+- Kernel 7.3.6 + all 25 device patches builds with `Image` + modules + DTB;
   the DTS is compiled and wrapped as a MediaTek DTBO image for LK.
 - `device-fplus-t800` package is checked by `tools/device_check.py` and
   built by pmbootstrap.
@@ -92,7 +98,7 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (23 patches in
   0 does not mute the analog amp.
 - Without the optional firmware package, touch and wireless do not work
   (the kernel and image still boot).
-- Jack detection, camera and hardware video decode are open items (see
+- Jack detection and hardware video decode are open items (see
   `docs/t800-voice-audio-plan.md` and `docs/t800-mms-plan.md` in
   `t800-linux`). Deep suspend resumes with the USB gadget detached and
   re-attached around a kernel `mtu3_reinit`; the host-side link is

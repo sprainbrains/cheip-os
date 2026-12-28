@@ -47,7 +47,7 @@ The web installer steps are in [`install.json`](install.json).
 
 ## What's here
 
-- [`kernel/`](kernel): the 19 T800 kernel patches (panfrost OPP/IRQ fix,
+- [`kernel/`](kernel): the 25 T800 kernel patches (panfrost OPP/IRQ fix,
   Silead gslX680 bring-up, MT6771/MT6358 audio including the Hostless_Speech
   modem voice path and its PCM-pointer guard, cpufreq, thermal zones,
   MT6370 gauge/charger, xHCI IPPC, `phy-mtk-tphy` force-device-mode for
@@ -72,7 +72,14 @@ The web installer steps are in [`install.json`](install.json).
   fingerprint`), and the `fplus-t800-sdcard` service/udev rule that mounts
   the microSD card at `/media/sdcard`. The kernel config also builds the
   MT6370 LED flash driver and the DTS provides the MT6370 flashlight node
-  for the torch.
+  for the torch.  Camera bring-up is built in: patches 0024/0025 add the
+  MT6771 CSI-RX PHY compatible plus built-in `cam_mclk`, `t800_cam_pwr` and
+  `t800_cam_gpio`; `t800-camera.dtsi` appends the sensor/CSI/CAM nodes
+  (keeping `i2c-14`/`i2c-15` bus numbering), and the kernel config builds
+  `imx214`, `ov8858`, `ccs-pll` and `phy-mtk-mipi-csi-0-5` as modules;
+  `linux-fplus-t800` also builds/installs `t800_cam`/`t800_camrx`, so the
+  IMX214 V4L2 capture node appears automatically on boot with no runtime
+  overlays or Python scripts.
 - [`build.sh`](build.sh): builds the kernel and device package with
   `pmbootstrap`.
 - [`STATUS.md`](STATUS.md): per-component status and known limits.

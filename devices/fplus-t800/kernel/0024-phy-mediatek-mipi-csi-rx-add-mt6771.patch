@@ -1,0 +1,36 @@
+From: Leonid <leonidy.1985@yandex.ru>
+Date: Tue, 1 Dec 2026
+Subject: [PATCH] phy: mediatek: mipi-csi-0-5: add MT6771 CSI-RX compatible
+
+The T800 (MT6771V/C) MIPI CSI-RX block at 0x11c80000 (CSIXA) and
+0x11c81000 (CSIXB) uses the same v0.5 register layout as MT8365: with
+the ANA00/ANA18/ANA1C/ANA20/ANA24/ANA40/WRAP80/ANAA8 fields read
+before power-up (A 00=00800002 24=0 40=0 80=00000002 a8=7) the driver's
+D-PHY power-on sequence produces the expected result on real hardware
+(A 00=00801a4e 24=40000000 40=00000090, B 00=0080124e) and power-off
+clears the BG bits again.
+
+Add the "mediatek,mt6771-csi-rx" compatible so the mainline PHY drives
+the Helio P60 CSI receiver.  Verified on T800 with a runtime DT overlay
+plus a phy_get()/phy_power_on() consumer.
+---
+ drivers/phy/mediatek/phy-mtk-mipi-csi-0-5.c | 6 ++++++
+ 1 file changed, 6 insertions(+)
+
+diff --git a/drivers/phy/mediatek/phy-mtk-mipi-csi-0-5.c b/drivers/phy/mediatek/phy-mtk-mipi-csi-0-5.c
+index 058e1d926..94f1b8b35 100644
+--- a/drivers/phy/mediatek/phy-mtk-mipi-csi-0-5.c
++++ b/drivers/phy/mediatek/phy-mtk-mipi-csi-0-5.c
+@@ -276,6 +276,12 @@ static int mtk_mipi_cdphy_probe(struct platform_device *pdev)
+ 
+ static const struct of_device_id mtk_mipi_cdphy_of_match[] = {
+ 	{ .compatible = "mediatek,mt8365-csi-rx" },
++	/*
++	 * MT6771 (Helio P60) has the same MIPI CSI-RX v0.5 register layout:
++	 * the ANA00/ANA24/ANA40/ANA80 fields of CSIXA at 0x11c80000 and of
++	 * CSIXB at 0x11c81000 reset and power up identically on real hardware.
++	 */
++	{ .compatible = "mediatek,mt6771-csi-rx" },
+ 	{ /* sentinel */},
+ };
+ MODULE_DEVICE_TABLE(of, mtk_mipi_cdphy_of_match);
