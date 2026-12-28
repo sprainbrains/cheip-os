@@ -123,14 +123,18 @@ echo "$state" > /sys/power/state
 status=$?
 note "woke from $state (status $status)"
 if [ -x "$SUSPEND" ]; then
-	"$SUSPEND" resume >>"$LOG" 2>&1 || true
+	timeout 30 "$SUSPEND" resume >>"$LOG" 2>&1 || true
 fi
 slept=$(($(cat "$RTC/since_epoch") - before))
 echo 0 > "$RTC/wakealarm" 2>/dev/null
 
-# Put the panel back to its screen-off state after a timer wake; the shell
-# turns the screen on itself after a power-button wake.
-if [ "$secs" -gt 0 ] && [ "$slept" -ge $((secs - 2)) ]; then
+# Put the panel back to its screen-off state whenever the shell still
+# considers the screen off.  A modem/RTC wake (or a kernel resume) may turn
+# the panel back on while the shell stays in its screen-off state; without
+# this the tablet stays awake with a lit screen until the battery dies.
+# A power-button wake clears /run/cheip-screen-off first, so it is not
+# undone here.
+if [ -e /run/cheip-screen-off ]; then
 	for kv in $bl_saved; do
 		f=${kv%=*}; v=${kv##*=}
 		[ "$(cat "$f" 2>/dev/null)" = "$v" ] || echo "$v" > "$f" 2>/dev/null

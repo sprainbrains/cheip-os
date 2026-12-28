@@ -92,7 +92,7 @@ prepare_usb() {
 }
 
 usb_udc_state() {
-	cat "/sys/class/udc/$udc/state" 2>/dev/null
+	timeout 2 cat "/sys/class/udc/$udc/state" 2>/dev/null
 }
 
 usb_net_connected() {
@@ -100,7 +100,7 @@ usb_net_connected() {
 	for n in "$saved_ifname" "$(cat "$USB_G/functions/ncm.cheip/ifname" 2>/dev/null)"; do
 		[ -n "$n" ] || continue
 		[ -e "/sys/class/net/$n/carrier" ] || continue
-		[ "$(cat "/sys/class/net/$n/carrier" 2>/dev/null)" = 1 ] && return 0
+		[ "$(timeout 2 cat "/sys/class/net/$n/carrier" 2>/dev/null)" = 1 ] && return 0
 	done
 	return 1
 }
@@ -136,17 +136,23 @@ resume_usb() {
 		case "$old_state" in
 			configured|addressed) was_configured=1 ;;
 		esac
+		# Unplugged while asleep: no host to reconnect to; leaving the
+		# gadget bound is fine and must not trigger a reboot.
+		if [ "$was_configured" = 1 ] && \
+		   [ "$(cat /sys/class/power_supply/mt6370-charger/online 2>/dev/null)" != 1 ]; then
+			log "USB cable absent after resume; skipping USB reinit"
+			rm -f "$USB_STATE"
+			return 0
+		fi
 		if [ "$was_configured" = 1 ]; then
-			# Safety net: if resume diagnostics/state handling ever gets
-			# stuck, reboot this awake system after 45 s to restore USB.
+			# Only warn if the resume handler hangs; never force a reboot
+			# from here (cheip-sleep wraps this script in a timeout).
 			usb_wd_stop
 			rm -f /run/fplus-t800-usb-resume-ok
 			( sleep 45
-			  [ -e /run/fplus-t800-usb-resume-ok ] || {
-				echo "$(date '+%F %T') USB resume watchdog reboot" >> "$LOG"
-				sync
-				/sbin/reboot -f
-			  } ) >/dev/null 2>&1 &
+			  [ -e /run/fplus-t800-usb-resume-ok ] || \
+				echo "$(date '+%F %T') USB resume watchdog timeout (kept awake)" >> "$LOG"
+			) >/dev/null 2>&1 &
 			echo $! > "$USB_WD_PID"
 		fi
 		# The gadget/UDC state left by mtu3 resume can look connected while
@@ -208,13 +214,8 @@ resume_usb() {
 			attempt=$((attempt + 1))
 		done
 		if [ "$was_configured" = 1 ] && ! usb_net_connected; then
-			log "USB did not reconnect (state=$(usb_udc_state)); rebooting to restore USB"
+			log "USB did not reconnect (state=$(usb_udc_state)); leaving gadget up"
 			usb_dump_dmesg
-			sync
-			# Keep the hardware watchdog armed across reboot -f so a
-			# stuck kernel still resets itself after 31 s.
-			/sbin/reboot -f 2>/dev/null || true
-			echo b > /proc/sysrq-trigger 2>/dev/null || true
 			rm -f "$USB_STATE"
 			return 0
 		fi
