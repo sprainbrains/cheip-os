@@ -19,6 +19,7 @@ source="deviceinfo
 	shell.env
 	asound.conf
 	99-silead-calibration.rules
+	99-fplus-t800-camera.rules
 	99-t1100-wifi.conf
 	fplus-t800-usb
 	fplus-t800-usb.initd
@@ -99,6 +100,8 @@ package() {
 	install -Dm644 "$srcdir"/asound.conf "$pkgdir"/usr/share/fplus-t800/asound.conf
 	install -Dm644 "$srcdir"/99-silead-calibration.rules \
 		"$pkgdir"/usr/lib/udev/rules.d/99-silead-calibration.rules
+	install -Dm644 "$srcdir"/99-fplus-t800-camera.rules \
+		"$pkgdir"/usr/lib/udev/rules.d/99-fplus-t800-camera.rules
 	install -Dm644 "$srcdir"/99-t1100-wifi.conf \
 		"$pkgdir"/etc/modprobe.d/99-t1100-wifi.conf
 	install -Dm755 "$srcdir"/fplus-t800-connectivity \
@@ -194,9 +197,10 @@ sha512sums="
 4a23e9eede83d006de117fb9fc2b47508a12f4384396f2b6b6d0460e4be021fa90700eaa835986e5cb4300899663dc1f3151fbc6e6bc6451c1630ddd2d829dd1  deviceinfo
 d89b08ef9888faae6cb96a378421669e6119023307a3b5a109e18b7f9e2c70e1f8b240ba8f9b9d22d319fa28e416565d06074d34382f482c9b037b7ab3f4861c  kernel-cmdline.conf
 cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0ff8318d2877eec2f63b931bd47417a81a538327af927da3e  modules-initfs
-8077439e9191b7302bfe2d57e72dbcbaaa659782eb6069cdbff4c0516eaa902f010301451eef3ccd1e61b216faff4f02e96f70ca086936d36719db53343cd313  shell.env
+d6b68a8cd5f08c349d0b4e30317c7e6f63dfcaaff5d211dd4a94fe9d70728c44c94ce676b8ce6f4844ad2e86f95ba9a73d2bf0f3791d3807b9fee536b67fced1  shell.env
 02098294e216faf128222d605d2c2aadb2689485789159e9eb37e4afe52cdcd65430eb18a9615301ba623201707a56f0bd0147e6828c8809155b9158a7573828  asound.conf
 f13436b4994c266d4323f388f421c4293312c40e707dc0ea2a4a7040064e6f8c4f39a4eb76c3e67206186de2d74b5c6a27102bcf3a440ddb40ebae8fd3c24b19  99-silead-calibration.rules
+ee83d85908c6bd9626c1f1b0075f09bd2548861976467d85b4d312ecb6d7f475ec06130b6e9db88a25440272673fa638be2a7fb41758d3f9f996c1c64d32ea82  99-fplus-t800-camera.rules
 61102e272d4ade359a5f2e8b964e42e2959c78fa3b4fa391e4f2320e5d3a91ad6c15182a612ef793e5d68520ac79a6d196802b5051d152396aa2a13c7edda8b7  99-t1100-wifi.conf
 bcb5dddeeb838912abf1364e3a17eeb253e5969f5b67080cea2acd231cb0103619769247db8721202f32f436d692412b973cff42807871fb38c1beb0245fc04b  fplus-t800-usb
 707b67456c986506e221dcc7b294c4891643dd64f12548cff20cf2ab39f528f24951b5d8a83ab1e07eb07a54d4f29961e4e8c3b3804391a2fffbecf6bedc2768  fplus-t800-usb.initd
