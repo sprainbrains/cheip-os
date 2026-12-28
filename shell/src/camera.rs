@@ -113,25 +113,81 @@ pub fn list() -> Vec<CamInfo> {
     // Where the pictures of every camera come out turned (#265: the device
     // tree's degrees are counter-clockwise, and some ports already make up for
     // it in their own), the device's shell.env adds the degrees missing
-    if let Some(t) = std::env::var("CHEIP_CAMERA_TURN").ok().and_then(|v| v.trim().parse::<u32>().ok()) {
+    let turn = std::env::var("CHEIP_CAMERA_TURN").ok().and_then(|v| v.trim().parse::<u32>().ok());
+    if let Some(t) = turn {
         for c in &mut out {
             c.rotation = turned(c.rotation, t);
         }
     }
-    let rank = |c: &CamInfo| (c.front, c.lens_label() != "1×", c.id.clone());
-    out.sort_by_key(rank);
     if let Some(dev) = std::env::var("CHEIP_CAMERA_DEV").ok().filter(|d| !d.is_empty() && Path::new(d).exists()) {
+        let rotate = std::env::var("CHEIP_CAMERA_ROTATE").ok().and_then(|v| v.trim().parse::<u32>().ok());
         if let Some(c) = out.iter_mut().find(|c| !c.front) {
             c.dev = Some(dev);
             // the module's ISP may already turn the frames: then the device
             // tree rotation (calibrated for libcamera) is off, and the device
             // gives the right one, degrees clockwise
-            if let Some(r) = std::env::var("CHEIP_CAMERA_ROTATE").ok().and_then(|v| v.trim().parse::<u32>().ok()) {
+            if let Some(r) = rotate {
                 c.rotation = r % 360 / 90 * 90;
             }
+        } else {
+            // No camera subdevice carries the device-tree orientation (the
+            // T800 runtime overlay only adds the bare sensor nodes).  The
+            // explicitly named capture node is still a usable rear camera;
+            // its size comes from VIDIOC_G_FMT and the board shell.env gives
+            // the rotation.
+            let max = v4l2_pix_fmt(Path::new(&dev)).map(|(w, h, _)| (w, h)).unwrap_or((0, 0));
+            let mut rotation = rotate.map(|r| r % 360 / 90 * 90).unwrap_or(0);
+            if let Some(t) = turn {
+                rotation = turned(rotation, t);
+            }
+            let model = std::env::var("CHEIP_CAMERA_MODEL").unwrap_or_else(|_| "v4l2".into());
+            out.push(CamInfo { id: dev.clone(), front: false, rotation, model, max, dev: Some(dev) });
         }
     }
+    out.sort_by_key(|c: &CamInfo| (c.front, c.lens_label() != "1×", c.id.clone()));
     out
+}
+
+/// Current pixel format of a V4L2 capture node: width, height and fourcc.
+#[cfg(feature = "native")]
+fn v4l2_pix_fmt(dev: &Path) -> Option<(u32, u32, u32)> {
+    use std::os::fd::AsRawFd;
+    // _IOWR('V', 4, struct v4l2_format), sizeof = 208 on 64-bit
+    const VIDIOC_G_FMT: u32 = (3 << 30) | (208 << 16) | (0x56 << 8) | 4;
+    let f = std::fs::File::open(dev).ok()?;
+    let mut buf = [0u8; 208];
+    buf[..4].copy_from_slice(&1u32.to_ne_bytes()); // V4L2_BUF_TYPE_VIDEO_CAPTURE
+    // SAFETY: buf is large enough for struct v4l2_format (208 bytes)
+    if unsafe { libc::ioctl(f.as_raw_fd(), VIDIOC_G_FMT as _, buf.as_mut_ptr()) } != 0 {
+        return None;
+    }
+    let w = u32::from_ne_bytes(buf[8..12].try_into().ok()?);
+    let h = u32::from_ne_bytes(buf[12..16].try_into().ok()?);
+    let pf = u32::from_ne_bytes(buf[16..20].try_into().ok()?);
+    Some((w, h, pf))
+}
+
+#[cfg(not(feature = "native"))]
+fn v4l2_pix_fmt(_dev: &Path) -> Option<(u32, u32, u32)> {
+    None
+}
+
+/// GStreamer bayer2rgb format name for a V4L2 Bayer fourcc.
+fn bayer_format(fourcc: u32) -> Option<&'static str> {
+    let fcc = |a: u8, b: u8, c: u8, d: u8| -> u32 {
+        (a as u32) | ((b as u32) << 8) | ((c as u32) << 16) | ((d as u32) << 24)
+    };
+    if fourcc == fcc(b'R', b'G', b'1', b'0') {
+        Some("rggb10le")
+    } else if fourcc == fcc(b'B', b'A', b'1', b'0') {
+        Some("grbg10le")
+    } else if fourcc == fcc(b'G', b'B', b'1', b'0') {
+        Some("gbrg10le")
+    } else if fourcc == fcc(b'B', b'G', b'1', b'0') {
+        Some("bggr10le")
+    } else {
+        None
+    }
 }
 
 /// Degrees clockwise, plus a quarter, half or three quarter turn
@@ -363,9 +419,14 @@ mod real {
 
     fn source(cam: &CamInfo) -> Result<gst::Element, String> {
         if let Some(dev) = &cam.dev {
-            // the ISP's own format, scaled and converted on all the cores
-            // (one core does ~8 fps at 1440x1080 on a Krait)
-            let desc = format!("v4l2src device={dev} ! videoscale n-threads=4 ! videoconvert n-threads=4");
+            // A bare V4L2 node: raw Bayer sensors need demosaicing first;
+            // finished formats go straight to scaling/conversion.
+            let desc = match super::v4l2_pix_fmt(Path::new(dev)).and_then(|(_, _, pf)| super::bayer_format(pf)) {
+                Some(fmt) => format!(
+                    "v4l2src device={dev} ! video/x-bayer,format={fmt} ! bayer2rgb ! videoscale n-threads=4 ! videoconvert n-threads=4"
+                ),
+                None => format!("v4l2src device={dev} ! videoscale n-threads=4 ! videoconvert n-threads=4"),
+            };
             return gst::parse::bin_from_description(&desc, true).map(|b| b.upcast()).map_err(|e| format!("camera {dev}: {e}"));
         }
         let src = make("libcamerasrc")?;
