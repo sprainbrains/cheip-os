@@ -60,6 +60,21 @@ while [ "$stop" = 0 ]; do
 	sleep 2 &
 	wait $!
 	[ "$stop" = 0 ] || break
+	# The kernel marks a fatal modem exception as md1:5.  Restart the whole
+	# modem stack (daemons, CCCI module and MD) instead of leaving the phone
+	# without mobile network until a reboot.
+	if [ -r /sys/kernel/ccci/boot ] && grep -q 'md1:5' /sys/kernel/ccci/boot; then
+		now=$(date +%s 2>/dev/null || echo 0)
+		last=$(cat /run/fplus-t800-modem-restart-time 2>/dev/null || echo 0)
+		if [ "$now" -gt 0 ] && [ $((now - last)) -ge 20 ]; then
+			echo "$now" > /run/fplus-t800-modem-restart-time 2>/dev/null || true
+			echo "$(date): MD exception (md1:5), restarting modem stack" >> "$LOG"
+			stop=1
+			start-stop-daemon --start --background \
+				--exec /usr/libexec/fplus-t800-modem-restart >/dev/null 2>&1 || true
+			while :; do sleep 1; done
+		fi
+	fi
 	if [ -n "$fsd_pid" ] && ! kill -0 "$fsd_pid" 2>/dev/null; then
 		wait "$fsd_pid" 2>/dev/null
 		echo "$(date): ccci_fsd exited, restarting" >> "$LOG"

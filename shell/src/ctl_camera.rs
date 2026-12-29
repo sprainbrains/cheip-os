@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use crate::camera::{self, CamInfo, Preview, Rec, Still};
+use crate::camera::{self, CamInfo, Preview, Rec, Still, Tuning};
 use crate::controller::ui_handle;
 use crate::{AppWindow, Cam, Shell};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
@@ -31,6 +31,7 @@ struct St {
     retry_at: Option<Instant>,
     rec_path: Option<PathBuf>,
     rec_audio: bool,
+    tuning_open: bool,
 }
 
 thread_local! {
@@ -128,7 +129,7 @@ fn start_preview(ui: &AppWindow, s: &mut St) {
         }
         Err(e) => {
             eprintln!("camera: {e}");
-            ui.global::<Cam>().set_message(format!("Camera not ready: {e}").into());
+            ui.global::<Cam>().set_message(crate::i18n::trf("Camera not ready: %1", &[&e]).into());
             s.retry_at = Some(Instant::now() + Duration::from_secs(3));
         }
     }
@@ -237,8 +238,70 @@ fn take_photo(ui: &AppWindow, s: &mut St) {
     });
 }
 
+fn pref_i_def(key: &str, def: i32) -> i32 {
+    crate::controller::shared()
+        .and_then(|st| st.try_borrow().ok().and_then(|s| s.store.data.prefs.get(key).and_then(|v| v.parse().ok())))
+        .unwrap_or(def)
+}
+
 fn pref_i(key: &str) -> i32 {
-    crate::controller::shared().and_then(|st| st.try_borrow().ok().and_then(|s| s.store.data.prefs.get(key).and_then(|v| v.parse().ok()))).unwrap_or(0)
+    pref_i_def(key, 0)
+}
+
+const ISO_STEPS: [u32; 6] = [0, 100, 200, 400, 800, 1600];
+
+fn saved_tuning() -> Tuning {
+    let d = Tuning::default();
+    Tuning {
+        temperature: pref_i_def("cam_tune_temp", d.temperature.round() as i32) as f32,
+        tint: pref_i_def("cam_tune_tint", d.tint.round() as i32) as f32,
+        saturation: pref_i_def("cam_tune_sat", d.saturation.round() as i32) as f32,
+        gamma: pref_i_def("cam_tune_gamma", (d.gamma * 100.0).round() as i32) as f32 / 100.0,
+        iso: pref_i_def("cam_tune_iso", 0) as u32,
+    }
+}
+
+fn save_tuning(t: &Tuning) {
+    set_pref_i("cam_tune_temp", t.temperature.round() as i32);
+    set_pref_i("cam_tune_tint", t.tint.round() as i32);
+    set_pref_i("cam_tune_sat", t.saturation.round() as i32);
+    set_pref_i("cam_tune_gamma", (t.gamma * 100.0).round() as i32);
+    set_pref_i("cam_tune_iso", t.iso as i32);
+}
+
+fn push_tuning(c: &Cam, t: Tuning) {
+    c.set_tune_temp((t.temperature / 100.0).clamp(0.0, 1.0));
+    c.set_tune_tint((t.tint / 100.0).clamp(0.0, 1.0));
+    c.set_tune_sat((t.saturation / 200.0).clamp(0.0, 1.0));
+    c.set_tune_gamma(((t.gamma - 0.8) / 2.4).clamp(0.0, 1.0));
+    let iso_idx = ISO_STEPS.iter().position(|&v| v == t.iso).unwrap_or(0);
+    c.set_tune_iso(iso_idx as f32 / (ISO_STEPS.len() - 1) as f32);
+    let temp = t.temperature.round() as i32 - 50;
+    c.set_tune_temp_label(if temp == 0 { crate::i18n::tr("Neutral") } else { format!("{temp:+}") }.into());
+    let tint = t.tint.round() as i32 - 50;
+    c.set_tune_tint_label(if tint == 0 { crate::i18n::tr("Neutral") } else { format!("{tint:+}") }.into());
+    c.set_tune_sat_label(format!("{}%", t.saturation.round() as i32).into());
+    c.set_tune_gamma_label(format!("{:.2}", t.gamma).into());
+    c.set_tune_iso_label(if t.iso == 0 { crate::i18n::tr("Auto") } else { t.iso.to_string() }.into());
+}
+
+fn apply_tune_slider(c: &Cam, key: &str, v: f32) {
+    let v = v.clamp(0.0, 1.0);
+    let mut t = camera::tuning();
+    match key {
+        "temp" => t.temperature = (v * 100.0).round().clamp(0.0, 100.0),
+        "tint" => t.tint = (v * 100.0).round().clamp(0.0, 100.0),
+        "sat" => t.saturation = (v * 200.0).round().clamp(0.0, 200.0),
+        "gamma" => t.gamma = ((0.8 + v * 2.4) * 20.0).round() / 20.0,
+        "iso" => {
+            let idx = (v * (ISO_STEPS.len() - 1) as f32).round() as usize;
+            t.iso = ISO_STEPS[idx.min(ISO_STEPS.len() - 1)];
+        }
+        _ => return,
+    }
+    camera::set_tuning(t);
+    push_tuning(c, t);
+    c.set_tune_status(crate::i18n::tr("Changed — tap Save as default to keep it").into());
 }
 
 fn set_pref_i(key: &str, v: i32) {
@@ -289,7 +352,27 @@ fn tick() {
     let Some(ui) = ui_handle() else { return };
     let sh = ui.global::<Shell>();
     let c = ui.global::<Cam>();
-    let want = c.get_available() && sh.get_app_open() && sh.get_app_id() == "camera" && !sh.get_screen_off();
+    let app = sh.get_app_id().to_string();
+    let is_tune = app == "camcfg";
+    let tune_switch = ST.with(|st| {
+        let mut s = st.borrow_mut();
+        if is_tune && !s.tuning_open {
+            s.tuning_open = true;
+            true
+        } else if !is_tune && s.tuning_open {
+            s.tuning_open = false;
+            true
+        } else {
+            false
+        }
+    });
+    if tune_switch {
+        let saved = saved_tuning();
+        camera::set_tuning(saved);
+        push_tuning(&c, saved);
+        c.set_tune_status("".into());
+    }
+    let want = c.get_available() && sh.get_app_open() && (app == "camera" || is_tune) && !sh.get_screen_off();
     ST.with(|st| {
         let mut s = st.borrow_mut();
         if !want {
@@ -378,6 +461,35 @@ pub fn wire(ui: &AppWindow, live: bool) {
     }
     let c = ui.global::<Cam>();
     c.set_available(!cams.is_empty());
+    let saved = saved_tuning();
+    camera::set_tuning(saved);
+    push_tuning(&c, saved);
+    c.set_tune_status("".into());
+    c.on_tune_change(|key, v| {
+        if let Some(ui) = ui_handle() {
+            let c = ui.global::<Cam>();
+            apply_tune_slider(&c, key.as_str(), v);
+        }
+    });
+    c.on_tune_save(|| {
+        let t = camera::tuning();
+        save_tuning(&t);
+        if let Some(ui) = ui_handle() {
+            let c = ui.global::<Cam>();
+            push_tuning(&c, t);
+            c.set_tune_status(crate::i18n::tr("Saved as default for the Camera app").into());
+        }
+    });
+    c.on_tune_reset(|| {
+        let t = Tuning::default();
+        camera::set_tuning(t);
+        save_tuning(&t);
+        if let Some(ui) = ui_handle() {
+            let c = ui.global::<Cam>();
+            push_tuning(&c, t);
+            c.set_tune_status(crate::i18n::tr("Defaults restored").into());
+        }
+    });
     ST.with(|st| {
         let mut s = st.borrow_mut();
         s.cams = cams;

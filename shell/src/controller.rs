@@ -139,11 +139,12 @@ pub fn when(ts: i64, now: NaiveDateTime) -> String {
 }
 
 /// App di sistema: (id, nome, nel dock)
-pub const SYSTEM_APPS: [(&str, &str, bool); 22] = [
+pub const SYSTEM_APPS: [(&str, &str, bool); 23] = [
     ("phone", "Phone", true),
     ("messages", "Messages", true),
     ("browser", "Browser", true),
     ("camera", "Camera", true),
+    ("camcfg", "Camera tuning", false),
     ("files", "Files", false),
     ("calendar", "Calendar", false),
     ("notes", "Notes", false),
@@ -253,6 +254,7 @@ pub fn glyph(ui: &AppWindow, id: &str) -> SharedString {
         "messages" => i.get_app_messages(),
         "browser" => i.get_app_browser(),
         "camera" => i.get_app_camera(),
+        "camcfg" => i.get_tune_f(),
         "files" => i.get_app_files(),
         "calendar" => i.get_app_calendar(),
         "notes" => i.get_app_notes(),
@@ -367,6 +369,8 @@ impl State {
     /// Aggiunge una notifica all'elenco, senza suoni né banner
     pub fn notify(&mut self, app_id: &str, title: &str, text: &str) -> NotifItem {
         let now = Local::now();
+        let title = crate::i18n::tr(title);
+        let text = crate::i18n::tr(text);
         let item = NotifItem {
             id: self.next_notif,
             app: title.into(),
@@ -394,7 +398,9 @@ thread_local! {
 /// one card per `key`, updated in place; `p` from 0 to 1, or None when done
 /// (the card stays with its final text). Callable from any thread
 pub fn work_notif(key: &str, app_id: &str, title: &str, text: &str, p: Option<f32>) {
-    let (key, app_id, title, text) = (key.to_string(), app_id.to_string(), title.to_string(), text.to_string());
+    let title = crate::i18n::tr(title);
+    let text = crate::i18n::tr(text);
+    let (key, app_id, title, text) = (key.to_string(), app_id.to_string(), title, text);
     let _ = slint::invoke_from_event_loop(move || {
         let Some(ui) = ui_handle() else { return };
         let Some(st) = shared() else { return };
@@ -899,12 +905,14 @@ pub fn on_key(k: crate::keys::Key) {
                 if secured && target != "camera" {
                     return;
                 }
-                g.invoke_unlock();
-                if target == "torcia" {
-                    ui.global::<Sys>().invoke_toggle("torcia".into());
+                let w = ui.window().size().to_logical(ui.window().scale_factor());
+                if secured {
+                    // camera from the lock screen: do not unlock the phone
+                    g.set_lock_camera(true);
+                    g.invoke_open_app(target.into(), w.width / 2.0 - 28.0, w.height / 2.0 - 28.0, 56.0);
                     return;
                 }
-                let w = ui.window().size().to_logical(ui.window().scale_factor());
+                g.invoke_unlock();
                 g.invoke_open_app(target.into(), w.width / 2.0 - 28.0, w.height / 2.0 - 28.0, 56.0);
                 return;
             }
@@ -1291,7 +1299,7 @@ fn read_hw(last_ticks: &mut Option<u64>, secs: f32, waydroid_tick: bool, prev: &
     // Slow probes (waydroid is a Python program, mmcli can wait on D-Bus) live
     // in their own thread: battery and the rest never wait for them
     let (android, modem) = SLOW.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let android = android.unwrap_or((false, "Checking".into()));
+    let android = android.unwrap_or((false, crate::i18n::tr("Checking")));
     let mem_android = if android.0 { sys::android_memory().min(used) } else { 0 };
     Hw {
         battery: smooth_battery(sys::battery()),
@@ -1474,12 +1482,30 @@ pub fn start_hw_thread() {
     }
     // the modem on its own, often: the SIM PIN screen must come up right
     // after the start, not half a minute later
-    let _ = std::thread::Builder::new().name("modem".into()).spawn(|| loop {
-        if let Ok(modem) = std::panic::catch_unwind(crate::modem::status) {
-            let _ = std::panic::catch_unwind(|| crate::modem::keep_up(&modem));
-            SLOW.lock().unwrap_or_else(|e| e.into_inner()).1 = Some(modem);
+    let _ = std::thread::Builder::new().name("modem".into()).spawn(|| {
+        let mut was_present = true;
+        loop {
+            if let Ok(modem) = std::panic::catch_unwind(crate::modem::status) {
+                // After a modem exception/restart the new modem has no data
+                // bearer yet: bring it up again when mobile data is enabled.
+                if modem.present && !was_present && modem.data != "up" && modem.data != "connecting" {
+                    let data_on = shared()
+                        .and_then(|st| st.try_borrow().ok().and_then(|s| s.store.data.prefs.get("t_dati").cloned()))
+                        .map(|v| v == "1")
+                        .unwrap_or(false);
+                    if data_on && !crate::modem::AIRPLANE.load(std::sync::atomic::Ordering::Relaxed) {
+                        std::thread::spawn(|| {
+                            std::thread::sleep(std::time::Duration::from_secs(2));
+                            crate::modem::ensure_data_connection();
+                        });
+                    }
+                }
+                was_present = modem.present;
+                let _ = std::panic::catch_unwind(|| crate::modem::keep_up(&modem));
+                SLOW.lock().unwrap_or_else(|e| e.into_inner()).1 = Some(modem);
+            }
+            std::thread::sleep(std::time::Duration::from_secs(6));
         }
-        std::thread::sleep(std::time::Duration::from_secs(6));
     });
     // Calls are polled off the UI thread: AT+CLCC / the single-threaded
     // modemd must never stall the Slint event loop.
@@ -1579,8 +1605,12 @@ fn check_usb_host(ui: &AppWindow) {
     let Some(st) = shared() else { return };
     let Ok(mut s) = st.try_borrow_mut() else { return };
     let on = s.store.data.prefs.get("usb_files").map(|v| v == "1").unwrap_or(false);
-    let text = if on { "File transfer on: open Cheip OS on the computer" } else { "Charging. Tap to turn on File transfer" };
-    s.notify("usb", "Connected to a computer", text);
+    let text = if on {
+        crate::i18n::tr("File transfer on: open Cheip OS on the computer")
+    } else {
+        crate::i18n::tr("Charging. Tap to turn on File transfer")
+    };
+    s.notify("usb", "Connected to a computer", &text);
     push_notifs(ui, &s);
 }
 
@@ -1667,11 +1697,11 @@ fn plug_changed(ui: &AppWindow, ch: bool) {
 fn dur_text(h: f64) -> String {
     let m = (h * 60.0).round() as i64;
     if m < 60 {
-        format!("{m} min")
+        crate::i18n::trf("%1 min", &[&m.to_string()])
     } else if m < 600 {
-        format!("{} h {} min", m / 60, m % 60)
+        crate::i18n::trf("%1 h %2 min", &[&(m / 60).to_string(), &(m % 60).to_string()])
     } else {
-        format!("{} h", m / 60)
+        crate::i18n::trf("%1 h", &[&(m / 60).to_string()])
     }
 }
 
@@ -1709,7 +1739,7 @@ pub fn set_saver(ui: &AppWindow, on: bool) {
     // the System page says it at once, with this phone's numbers
     if on {
         let (n, total, _) = crate::system::saver_plan();
-        g.set_cores(format!("{n} of {total} on, Battery Saver").into());
+        g.set_cores(crate::i18n::trf("%1 of %2 on, Battery Saver", &[&n.to_string(), &total.to_string()]).into());
     }
     crate::ctl_settings::refresh(ui);
 }
@@ -1718,16 +1748,21 @@ fn clock_texts(ui: &AppWindow, c: &crate::system::ClockInfo) {
     let s = ui.global::<Sys>();
     let saver = s.get_eco_on();
     let mhz = |m: i32| if m >= 1000 { format!("{:.2} GHz", m as f32 / 1000.0) } else { format!("{m} MHz") };
+    let trf = crate::i18n::trf;
     s.set_cores(if saver {
-        format!("{} of {} on, Battery Saver", c.cores_online, c.cores_total)
+        trf("%1 of %2 on, Battery Saver", &[&c.cores_online.to_string(), &c.cores_total.to_string()])
     } else {
-        format!("{} of {} on", c.cores_online, c.cores_total)
+        trf("%1 of %2 on", &[&c.cores_online.to_string(), &c.cores_total.to_string()])
     }.into());
-    s.set_cpu_clock(if c.cpu_max_mhz > 0 { format!("{} now, top {}", mhz(c.cpu_mhz), mhz(c.cpu_max_mhz)) } else { "Not reported".into() }.into());
+    s.set_cpu_clock(if c.cpu_max_mhz > 0 {
+        trf("%1 now, top %2", &[&mhz(c.cpu_mhz), &mhz(c.cpu_max_mhz)])
+    } else {
+        crate::i18n::tr("Not reported")
+    }.into());
     s.set_gpu_clock(match (c.gpu_mhz, c.gpu_max_mhz) {
-        (Some(cur), Some(max)) => format!("{} now, top {}", mhz(cur), mhz(max)),
-        (Some(cur), None) => format!("{} now", mhz(cur)),
-        _ => "Not reported by the driver".into(),
+        (Some(cur), Some(max)) => trf("%1 now, top %2", &[&mhz(cur), &mhz(max)]),
+        (Some(cur), None) => trf("%1 now", &[&mhz(cur)]),
+        _ => crate::i18n::tr("Not reported by the driver"),
     }.into());
     s.set_swap_used(c.swap_used_mb);
     s.set_swap_total(c.swap_total_mb);
@@ -1754,28 +1789,30 @@ fn push_power(ui: &AppWindow, hw: &Hw) {
     let p = &hw.power;
     let level = hw.battery.map(|b| b.0).unwrap_or(-1);
     let ch = hw.battery.map(|b| b.1).unwrap_or(false);
+    let tr = crate::i18n::tr;
+    let trf = crate::i18n::trf;
     let time = match (p.mah, p.ma) {
         (Some(mah), Some(ma)) if ch && ma < -30.0 => {
             let left = (p.capacity_mah - mah).max(0.0);
-            if level >= 100 { "Charged".to_string() } else { format!("Full in about {}", dur_text(left / -ma * 1.1)) }
+            if level >= 100 { tr("Charged") } else { trf("Full in about %1", &[&dur_text(left / -ma * 1.1)]) }
         }
-        (Some(mah), Some(ma)) if !ch && ma > 10.0 => format!("About {} left", dur_text(mah / ma)),
-        _ if ch && level >= 100 => "Charged".to_string(),
-        _ if level >= 0 => "Estimating, it takes a few minutes".to_string(),
+        (Some(mah), Some(ma)) if !ch && ma > 10.0 => trf("About %1 left", &[&dur_text(mah / ma)]),
+        _ if ch && level >= 100 => tr("Charged"),
+        _ if level >= 0 => tr("Estimating, it takes a few minutes"),
         _ => String::new(),
     };
     s.set_bat_time(time.into());
     s.set_bat_current(match p.ma {
-        Some(ma) if ma < -5.0 => format!("Charging at {:.0} mA", -ma),
-        Some(ma) => format!("Using {:.0} mA", ma.max(0.0)),
+        Some(ma) if ma < -5.0 => trf("Charging at %1 mA", &[&format!("{:.0}", -ma)]),
+        Some(ma) => trf("Using %1 mA", &[&format!("{:.0}", ma.max(0.0))]),
         None => String::new(),
     }.into());
     s.set_bat_health(match p.health {
         Some(h) => format!("{h}%"),
-        None => "Not reported by this battery".to_string(),
+        None => tr("Not reported by this battery"),
     }.into());
     s.set_bat_cycles(match p.cycles {
-        Some(c) if p.cycles_counted => format!("{c:.1} since Cheip OS was installed"),
+        Some(c) if p.cycles_counted => trf("%1 since Cheip OS was installed", &[&format!("{c:.1}")]),
         Some(c) => format!("{c:.0}"),
         None => String::new(),
     }.into());
@@ -1796,7 +1833,7 @@ fn push_power(ui: &AppWindow, hw: &Hw) {
         if !ch && auto > 0 && level <= auto && !saver && !AUTO_SAVER.with(|a| a.get()) {
             AUTO_SAVER.with(|a| a.set(true));
             set_saver(ui, true);
-            toast(ui, &format!("Battery Saver on: battery at {level}%"));
+            toast(ui, &crate::i18n::trf("Battery Saver on: battery at %1%", &[&level.to_string()]));
         } else if ch && AUTO_SAVER.with(|a| a.replace(false)) && saver {
             set_saver(ui, false);
             toast(ui, "Charging: Battery Saver off");
@@ -1841,7 +1878,7 @@ fn push_hw(ui: &AppWindow) {
             if let Some(st) = shared() {
                 if let Ok(mut st) = st.try_borrow_mut() {
                     let snd = if s.get_snd_lowbat() { crate::feedback::Sound::LowBattery } else { crate::feedback::Sound::Notification };
-                    post(ui, &mut st, "settings", "Battery low", &format!("{level}% left. Connect the charger."), snd);
+                    post(ui, &mut st, "settings", "Battery low", &crate::i18n::trf("%1% left. Connect the charger.", &[&level.to_string()]), snd);
                 }
             }
         }
@@ -2364,7 +2401,7 @@ pub fn push_recents(ui: &AppWindow, st: &State) {
             name: r.name.clone().into(),
             glyph: glyph(ui, &r.id),
             mem: crate::ctl_mem::app_mem(&r.id, r.android, st.live),
-            state: (if i == 0 { "last opened" } else if r.android { "Android, paused" } else { "paused" }).into(),
+            state: crate::i18n::tr(if i == 0 { "last opened" } else if r.android { "Android, paused" } else { "paused" }).into(),
             android: r.android,
             shot: SHOTS.with(|m| m.borrow().get(&r.id).cloned()).unwrap_or_default(),
             has_shot: SHOTS.with(|m| m.borrow().contains_key(&r.id)),
@@ -2512,8 +2549,18 @@ fn calendar_reminders(ui: &AppWindow) {
         if now >= at && now < start + chrono::Duration::minutes(1) {
             e.reminded = true;
             let left = (start - now).num_minutes().max(0);
-            let when = if left == 0 { "Now".to_string() } else if left < 60 { format!("In {left} min") } else if left % 60 == 0 { format!("In {} h", left / 60) } else { format!("In {} h {} min", left / 60, left % 60) };
-            due.push((e.title.clone(), format!("{when}, at {}", e.time)));
+            let tr = crate::i18n::tr;
+            let trf = crate::i18n::trf;
+            let when = if left == 0 {
+                tr("Now")
+            } else if left < 60 {
+                trf("In %1 min", &[&left.to_string()])
+            } else if left % 60 == 0 {
+                trf("In %1 h", &[&(left / 60).to_string()])
+            } else {
+                trf("In %1 h %2 min", &[&(left / 60).to_string(), &(left % 60).to_string()])
+            };
+            due.push((e.title.clone(), trf("%1, at %2", &[&when, &e.time])));
         } else if now >= start + chrono::Duration::minutes(1) && now < start + chrono::Duration::hours(24) {
             // the phone was off at reminder time: never ring late
             e.reminded = true;
@@ -2709,7 +2756,7 @@ fn check_update(ui: &AppWindow, live: bool) {
                                 1 => { post(&ui, &mut st, "store", &format!("{} {}", ups[0].0, ups[0].1), "Update ready. Open the Store to install it", crate::feedback::Sound::Notification); }
                                 n => {
                                     let names: Vec<&str> = ups.iter().map(|u| u.0.as_str()).take(4).collect();
-                                    post(&ui, &mut st, "store", &format!("{n} app updates"), &names.join(", "), crate::feedback::Sound::Notification);
+                                    post(&ui, &mut st, "store", &crate::i18n::trf("%1 app updates", &[&n.to_string()]), &names.join(", "), crate::feedback::Sound::Notification);
                                 }
                             }
                         }
@@ -2723,13 +2770,13 @@ fn check_update(ui: &AppWindow, live: bool) {
                     if !s.get_update_available() {
                         if let Some(st) = shared() {
                             let mut st = st.borrow_mut();
-                            st.notify("settings", "System update", &format!("Cheip OS {} is ready to install", m.version));
+                            st.notify("settings", "System update", &crate::i18n::trf("Cheip OS %1 is ready to install", &[&m.version]));
                             push_notifs(&ui, &st);
                         }
                     }
                     s.set_update_available(true);
                     s.set_update_version(m.version.clone().into());
-                    let note = if m.notes.is_empty() { "Ready to install".to_string() } else { m.notes.clone() };
+                    let note = if m.notes.is_empty() { crate::i18n::tr("Ready to install") } else { m.notes.clone() };
                     s.set_update_state(note.into());
                 }
                 Ok(_) => {
@@ -3551,6 +3598,12 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
     // Shell
     let shell = ui.global::<Shell>();
     shell.on_open_app(with!(ui, st, |ui, s, id, x, y, size| {
+        // While the Camera is open over the lock screen, no other app may be
+        // opened (e.g. Files from the camera's video review): the phone stays
+        // locked until the user unlocks it.
+        if ui.global::<Shell>().get_lock_camera() && id.as_str() != "camera" {
+            return;
+        }
         // a website from the home: the browser on that page
         if let Some(url) = crate::ctl_browser::shortcut_url(id.as_str()) {
             drop(s);
@@ -3631,10 +3684,13 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         }
         #[cfg(not(feature = "native"))]
         g.set_wl_app(false);
+        let locked_cam = g.get_lock_camera();
         g.set_app_id(id);
         g.set_controls_open(false);
         g.set_searching(false);
-        g.set_screen(ScreenId::Home);
+        if !locked_cam {
+            g.set_screen(ScreenId::Home);
+        }
         g.set_app_open(true);
         push_recents(&ui, &s);
         // the open-app line on the home, after the opening animation
@@ -3653,6 +3709,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             capture_app(&ui);
         }
         crate::ctl_files::leave_video(&ui, &mut s);
+        ui.global::<Shell>().set_lock_camera(false);
         ui.global::<Shell>().set_app_open(false);
         #[cfg(feature = "native")]
         crate::ctl_wl::hide(&ui);
@@ -4003,7 +4060,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         set.set_info_id(id.clone());
         set.set_info_name(name.into());
         set.set_info_android(android);
-        set.set_info_kind((if android { "Android app" } else if id.as_str().starts_with("linux.") { "Linux app" } else { "System app" }).into());
+        set.set_info_kind(crate::i18n::tr(if android { "Android app" } else if id.as_str().starts_with("linux.") { "Linux app" } else { "System app" }).into());
         set.set_info_glyph(glyph(&ui, &id));
         drop(s);
         let w = ui.window().size().to_logical(ui.window().scale_factor());
@@ -4074,6 +4131,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         }
     });
     shell.on_unlock(with!(ui, st, |ui, _s| {
+        ui.global::<Shell>().set_lock_camera(false);
         ui.global::<Shell>().set_screen(ScreenId::Home);
         if ui.global::<Sys>().get_snd_lock() && ui.global::<Sys>().get_ringer() == 0 {
             play_system(crate::feedback::Sound::Unlock, 0.4);
@@ -4228,7 +4286,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         push_notes(&ui, &s);
     }));
     notes.on_save(with!(ui, st, |ui, s, id, title, body| {
-        let title = if title.trim().is_empty() { SharedString::from("Untitled") } else { title };
+        let title = if title.trim().is_empty() { SharedString::from(crate::i18n::tr("Untitled")) } else { title };
         s.store.upsert_note(id, &title, &body, Local::now().timestamp());
         s.store.save();
         push_notes(&ui, &s);

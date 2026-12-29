@@ -1,0 +1,10 @@
+#!/bin/sh
+# Restart the Fplus T800 modem runtime after a fatal MD exception (md1:5).
+# Run detached by fplus-t800-modem-supervisor so it survives the service stop.
+. "$(dirname "$0")/t800-modem.env"
+LOG=${T800_MODEM_LOG:-/var/log/fplus-t800-modem.log}
+echo "=== $(date) modem stack restart ===" >> "$LOG"
+sleep 1
+/etc/init.d/fplus-t800-modem stop >> "$LOG" 2>&1
+sleep 2
+/etc/init.d/fplus-t800-modem start >> "$LOG" 2>&1

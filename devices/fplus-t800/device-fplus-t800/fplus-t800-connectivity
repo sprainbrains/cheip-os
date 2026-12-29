@@ -82,7 +82,6 @@ if [ -e /sys/class/net/wlan0 ]; then
 	ip link set wlan0 up 2>&1 || true
 	iw dev wlan0 set power_save off 2>&1 || true
 	echo "wlan0 ready"
-	nmcli -t -f DEVICE,STATE,CONNECTION device status 2>&1 || true
 else
 	echo "wlan0 did not appear after timeout"
 	dmesg | tail -n 40

@@ -79,7 +79,12 @@ The web installer steps are in [`install.json`](install.json).
   `imx214`, `ov8858`, `ccs-pll` and `phy-mtk-mipi-csi-0-5` as modules;
   `linux-fplus-t800` also builds/installs `t800_cam`/`t800_camrx`, so the
   rear IMX214 and front OV8858 V4L2 capture nodes appear automatically on
-  boot with no runtime overlays or Python scripts.
+  boot with no runtime overlays or Python scripts. The shell preview uses
+  the full Bayer frame with a fast 2x2 demosaic (no 720x540 crop) and the
+  Camera tuning app (`camcfg`) stores colour/gamma/ISO defaults in prefs.
+  The `fplus-t800-modem-supervisor` / `fplus-t800-modem-restart` runtime restarts
+  the modem stack automatically when CCCI reports a fatal MD exception
+  (`md1:5`), so mobile network recovers without a reboot.
 - [`build.sh`](build.sh): builds the kernel and device package with
   `pmbootstrap`.
 - [`STATUS.md`](STATUS.md): per-component status and known limits.

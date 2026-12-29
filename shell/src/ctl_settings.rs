@@ -152,7 +152,7 @@ fn bt_tap(ui: &AppWindow, mac: &str) {
         let name = d.name.clone();
         bt_job(ui, move || {
             sys::bt_forget(&mac);
-            Some(format!("{name} forgotten"))
+            Some(trf("%1 forgotten", &[&name]))
         });
         return;
     }
@@ -163,11 +163,11 @@ fn bt_tap(ui: &AppWindow, mac: &str) {
     bt_job(ui, move || {
         if d.connected {
             sys::bt_disconnect(&mac);
-            Some(format!("{name} disconnected"))
+            Some(trf("%1 disconnected", &[&name]))
         } else {
             let r = if d.paired { sys::bt_connect(&mac) } else { sys::bt_pair(&mac) };
             Some(match r {
-                Ok(()) => format!("Connected to {name}"),
+                Ok(()) => trf("Connected to %1", &[&name]),
                 Err(e) => e,
             })
         }
@@ -898,7 +898,7 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             let v = catalog()
                 .into_iter()
                 .map(|(id, name, android, _)| {
-                    let kind = if android { "Android app".to_string() } else if id.starts_with("linux.") { "Linux app".to_string() } else { trf("System app  ·  version %1", &[&crate::appinfo::local(&id).version.to_string()]) };
+                    let kind = if android { tr("Android app") } else if id.starts_with("linux.") { tr("Linux app") } else { trf("System app  ·  version %1", &[&crate::appinfo::local(&id).version.to_string()]) };
                     nav(&format!("app:{id}"), &name, &kind, glyph(ui, &id))
                 })
                 .collect();
@@ -1123,7 +1123,7 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             let top = sysg.get_cpu_clock().to_string();
             let top = top.rsplit("top ").next().unwrap_or("").to_string();
             let size = ui.window().size();
-            let arch = if cfg!(target_arch = "aarch64") { "64-bit (aarch64)" } else if cfg!(target_arch = "arm") { "32-bit (armv7)" } else { std::env::consts::ARCH };
+            let arch = if cfg!(target_arch = "aarch64") { tr("64-bit (aarch64)") } else if cfg!(target_arch = "arm") { tr("32-bit (armv7)") } else { std::env::consts::ARCH.to_string() };
             (crate::system::dev_text("About phone"), vec![
                 h("This device"),
                 val("act:devname", "Device name", &device_name(st)),
@@ -1134,7 +1134,7 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                 val("", "Screen", &format!("{} x {}", size.width.min(size.height), size.width.max(size.height))),
                 h("Software"),
                 val("", "Cheip OS version", &sysg.get_version()),
-                val("", "System", arch),
+                val("", "System", &arch),
                 val("", "Kernel", &sysg.get_kernel()),
                 val("act:build", "Build number", &format!("cheip-{}-mainline", crate::controller::VERSION)),
             ].into_iter().chain(credit_rows()).collect())
@@ -1198,7 +1198,7 @@ fn compute_usage() -> Usage {
     let android: u64 = apps.iter().map(|a| a.1).sum();
     let detail = match apps.first() {
         Some((p, b)) => trf("%1, the largest is %2 (%3)", &[&plural_apps(apps.len()), &names.get(p).cloned().unwrap_or_else(|| p.clone()), &files::human_size(*b)]),
-        None => "No Android apps installed".into(),
+        None => tr("No Android apps installed"),
     };
     items.push(UsageItem("android", "Android apps", android, detail));
 
@@ -1214,7 +1214,7 @@ fn compute_usage() -> Usage {
             .map(|o| files::parse_apk_sizes(&String::from_utf8_lossy(&o.stdout)))
             .unwrap_or(0)
     };
-    let detail = if pkgs.is_empty() { "No Linux apps installed".to_string() } else { pkgs.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ") };
+    let detail = if pkgs.is_empty() { tr("No Linux apps installed") } else { pkgs.iter().map(|(_, n)| n.as_str()).collect::<Vec<_>>().join(", ") };
     items.push(UsageItem("linux", "Linux apps", linux, detail));
 
     let hu = files::home_usage(&home);
@@ -1449,7 +1449,7 @@ pub fn go(ui: &AppWindow, page: &str) {
 }
 
 fn perm_row(key: &str, label: &str, hint: &str, on: bool) -> crate::OptRow {
-    crate::OptRow { key: key.into(), label: label.into(), hint: hint.into(), kind: 0, on, choices: slint::ModelRc::default(), sel: 0 }
+    crate::OptRow { key: key.into(), label: tr(label).into(), hint: tr(hint).into(), kind: 0, on, choices: slint::ModelRc::default(), sel: 0 }
 }
 
 /// What an Android app can be given, as Android names it to people
@@ -1472,7 +1472,7 @@ fn app_perms(ui: &AppWindow, id: &str, android: bool) {
     let set = ui.global::<Settings>();
     if !android {
         let rows: Vec<crate::OptRow> = crate::perms::of(id).into_iter().map(|(k, name, hint)| perm_row(k, &name, &hint, crate::perms::allowed(id, k))).collect();
-        set.set_info_perm_note(if rows.is_empty() { "" } else { "A change counts the next time the app starts" }.into());
+        set.set_info_perm_note(if rows.is_empty() { String::new() } else { tr("A change counts the next time the app starts") }.into());
         set.set_info_perms(slint::ModelRc::new(slint::VecModel::from(rows)));
         return;
     }
@@ -1501,7 +1501,7 @@ fn app_perms(ui: &AppWindow, id: &str, android: bool) {
                 };
                 let has = |w: &str, k: &str| text.lines().any(|l| l.trim() == format!("{w} {k}"));
                 let rows: Vec<crate::OptRow> = ANDROID_PERMS.iter().filter(|(k, _)| has("req", k)).map(|(k, name)| perm_row(k, name, "", has("on", k))).collect();
-                set.set_info_perm_note(if rows.is_empty() { "This app asks for nothing" } else { "Network cannot be switched for one Android app" }.into());
+                set.set_info_perm_note(if rows.is_empty() { tr("This app asks for nothing") } else { tr("Network cannot be switched for one Android app") }.into());
                 set.set_info_perms(slint::ModelRc::new(slint::VecModel::from(rows)));
             });
         });
@@ -1841,7 +1841,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 });
             }
             refresh(&ui);
-            toast(&ui, &format!("This device is now {name}"));
+            toast(&ui, &trf("This device is now %1", &[&name]));
         }
     });
     ui.global::<Settings>().on_choice_picked({
@@ -1998,7 +1998,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             set.set_info_id(id.into());
             set.set_info_name(name.into());
             set.set_info_android(android);
-            set.set_info_kind((if android { "Android app" } else if id.starts_with("linux.") { "Linux app" } else { "System app" }).into());
+            set.set_info_kind(tr(if android { "Android app" } else if id.starts_with("linux.") { "Linux app" } else { "System app" }).into());
             set.set_info_glyph(glyph(&ui, id));
             app_perms(&ui, id, android);
             push_page(&ui, &s, "appinfo");
@@ -2040,7 +2040,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 s.store.save();
                 toast(&ui, "Developer options are on, in Settings > System");
             } else if n >= 3 {
-                toast(&ui, &format!("{} more taps to enable developer options", 7 - n));
+                toast(&ui, &trf("%1 more taps to enable developer options", &[&(7 - n).to_string()]));
             }
         } else if key == "act:wifirestart" {
             if s.live && !busy_now() {
@@ -2428,14 +2428,14 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         }
         let g = ui.global::<Settings>();
         g.set_wifi_busy(true);
-        g.set_wifi_msg(format!("Connecting to {ssid}…").into());
+        g.set_wifi_msg(trf("Connecting to %1…", &[&ssid]).into());
         let weak = ui.as_weak();
         std::thread::spawn(move || {
             let res = sys::wifi_connect(&ssid, &pass);
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(ui) = weak.upgrade() else { return };
                 let msg = match res {
-                    Ok(()) => format!("Connected to {ssid}"),
+                    Ok(()) => trf("Connected to %1", &[&ssid]),
                     Err(e) => e,
                 };
                 scan(&ui, Some(msg));

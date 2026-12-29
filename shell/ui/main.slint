@@ -1,7 +1,7 @@
 import { Theme } from "theme.slint";
 import { Setup, Calc, Style, Clock, Sys, Shell, Cal, Notes, Cam, Remote, Phone, Msg, Web, Files, Settings, ScreenId, AppEntry, NotifItem, ToggleItem, RecentItem, DayCell, EventItem, NoteItem, CallRow, ContactRow, NumberRow, ThreadRow, Bubble, WebBlock, TabRow, LogSection, FileRow, WifiRow, CatRow, AlarmRow, CityRow, LapRow, SRow, Swatch, StoreG, DetoxG, WebG, Audio, Radio, Weather, AppOpts, Pick, SimG, MailG } from "data.slint";
 import { LockScreen, HomeScreen, ControlsPanel, SwitcherScreen } from "screens.slint";
-import { CalendarApp, NotesApp, CameraApp, WlView } from "apps.slint";
+import { CalendarApp, NotesApp, CameraApp, CamTuneApp, WlView } from "apps.slint";
 import { PhoneApp, CallOverlay } from "phone.slint";
 import { MessagesApp } from "messages.slint";
 import { BrowserApp } from "browser.slint";
@@ -128,11 +128,15 @@ export component AppWindow inherits Window {
     default-font-family: "Google Sans Flex";
 
     property <bool> unlocked: Shell.screen != ScreenId.lock;
+    // Camera open from the lock screen: navigation works, the shade and the rest of
+    // the phone do not (the screen stays locked).
+    property <bool> lock-cam: Shell.lock-camera && Shell.app-open;
+    property <bool> app-nav: root.unlocked || root.lock-cam;
     // Screen off: nothing under the black layer is drawn or animated, so the
     // clock and battery updates cost almost nothing (0.6.0 kept redrawing
     // the whole interface behind it: battery drain while locked)
     property <bool> awake: !Shell.screen-off;
-    property <bool> system-app: Shell.app-id == "calendar" || Shell.app-id == "notes" || Shell.app-id == "camera" || Shell.app-id == "settings" || Shell.app-id == "phone" || Shell.app-id == "messages" || Shell.app-id == "browser" || Shell.app-id == "files" || Shell.app-id == "clock" || Shell.app-id == "calculator" || Shell.app-id == "store" || Shell.app-id == "detox" || Shell.app-id == "2048" || Shell.app-id == "tower" || Shell.app-id == "weather" || Shell.app-id == "music" || Shell.app-id == "radio" || Shell.app-id == "mail" || Shell.app-id == "novagram" || Shell.app-id == "maps" || Shell.app-id == "code" || Shell.app-id == "remote";
+    property <bool> system-app: Shell.app-id == "calendar" || Shell.app-id == "notes" || Shell.app-id == "camera" || Shell.app-id == "settings" || Shell.app-id == "phone" || Shell.app-id == "messages" || Shell.app-id == "browser" || Shell.app-id == "files" || Shell.app-id == "clock" || Shell.app-id == "calculator" || Shell.app-id == "store" || Shell.app-id == "detox" || Shell.app-id == "2048" || Shell.app-id == "tower" || Shell.app-id == "weather" || Shell.app-id == "music" || Shell.app-id == "radio" || Shell.app-id == "mail" || Shell.app-id == "novagram" || Shell.app-id == "maps" || Shell.app-id == "code" || Shell.app-id == "remote" || Shell.app-id == "camcfg";
 
     // Avanzamento del gesto di chiusura (0 = app intera, 1 = scheda piccola)
     property <float> drag-p: min(1, max(0, Shell.close-drag / 420px));
@@ -160,13 +164,13 @@ export component AppWindow inherits Window {
     property <bool> web-desk: Sys.dev == "tablet";
     // the browser's page in full screen (a video): no bars, no status bar
     property <bool> web-full: Shell.app-open && Shell.wl-app && Shell.app-id == "browser" && WebG.full;
-    property <length> side-w: root.land && root.height < 600px && Sys.nav-buttons && root.unlocked && !root.kb-open ? 48px : 0px;
+    property <length> side-w: root.land && root.height < 600px && Sys.nav-buttons && root.app-nav && !root.kb-open ? 48px : 0px;
     property <length> nav-h: Sys.nav-buttons && root.side-w == 0px ? 40px : 0px;
     // navigation on the phone's own keys (Settings > System navigation): no
     // gesture bar and no edge swipes, the whole screen for the apps
     property <bool> hw-nav: Sys.nav-keys && Sys.has-nav-keys;
     // Space at the bottom taken by the keyboard or the navigation buttons
-    property <length> bottom-h: root.kb-open ? root.kb-h + (root.unlocked ? root.nav-h : 0px) : (root.unlocked ? root.nav-h : 0px);
+    property <length> bottom-h: root.kb-open ? root.kb-h + (root.app-nav ? root.nav-h : 0px) : (root.app-nav ? root.nav-h : 0px);
 
     // Auto-rotate: the whole interface turns into its new orientation
     // (the screen itself is turned by the backend, this is the animation)
@@ -174,6 +178,7 @@ export component AppWindow inherits Window {
     public function hw-back() { rotwrap.go-back(); }
     public function hw-recents() {
         Shell.controls-open = false;
+        if (Shell.lock-camera) { return; }
         if (Shell.screen == ScreenId.switcher) { Shell.screen = ScreenId.home; }
         else { rotwrap.into-switcher(); }
     }
@@ -377,6 +382,7 @@ export component AppWindow inherits Window {
             if Shell.app-id == "calendar": CalendarApp { }
             if Shell.app-id == "notes": NotesApp { }
             if Shell.app-id == "camera": CameraApp { }
+            if Shell.app-id == "camcfg": CamTuneApp { }
             if Shell.app-id == "settings": SettingsApp { }
             if Shell.app-id == "clock": ClockApp { }
             if Shell.app-id == "calculator" && !Shell.wl-app: CalculatorApp { }
@@ -493,7 +499,7 @@ export component AppWindow inherits Window {
             if (Shell.app-id == "store" && StoreG.query != "") { StoreG.search(""); return; }
             if (Shell.wl-app && Shell.app-id != "browser") { Shell.wl-back(); return; }
             Shell.close-app();
-            Shell.screen = ScreenId.home;
+            if (Shell.screen != ScreenId.lock) { Shell.screen = ScreenId.home; }
             return;
         }
         if (Shell.screen == ScreenId.switcher) { Shell.screen = ScreenId.home; return; }
@@ -502,13 +508,13 @@ export component AppWindow inherits Window {
     }
 
     // Gesture mode: swipe in from the left or right edge = back
-    if root.unlocked && !root.kb-open && !Sys.nav-buttons && !root.hw-nav: TouchArea {
+    if root.app-nav && !root.kb-open && !Sys.nav-buttons && !root.hw-nav: TouchArea {
         x: 0; width: 18px; y: 60px; height: root.height - 120px;
         pointer-event(ev) => {
             if (ev.kind == PointerEventKind.up && self.mouse-x - self.pressed-x > 70px) { rotwrap.go-back(); }
         }
     }
-    if root.unlocked && !root.kb-open && !Sys.nav-buttons && !root.hw-nav: TouchArea {
+    if root.app-nav && !root.kb-open && !Sys.nav-buttons && !root.hw-nav: TouchArea {
         x: root.width - 18px; width: 18px; y: 60px; height: root.height - 120px;
         pointer-event(ev) => {
             if (ev.kind == PointerEventKind.up && self.pressed-x - self.mouse-x > 70px) { rotwrap.go-back(); }
@@ -517,7 +523,7 @@ export component AppWindow inherits Window {
 
     // Gesture navigation (chosen in Settings): short swipe up = home, long = recents.
     // Lite: the app does not follow the finger, the gesture is judged on release
-    if root.unlocked && !Sys.nav-buttons && !root.hw-nav: gbar := Rectangle {
+    if root.app-nav && !Sys.nav-buttons && !root.hw-nav: gbar := Rectangle {
         // a turned phone is only 360 px tall: a slightly taller strip than
         // upright and a shorter swipe for the recent apps (170 px was half
         // the screen). Not more: at 84 px it took every scroll that began in
@@ -570,7 +576,7 @@ export component AppWindow inherits Window {
                         Shell.tap-through(self.mouse-x, gbar.y + self.mouse-y);
                     } else if (ev.kind == PointerEventKind.cancel || back) {
                         // nothing: the window glides back to full screen
-                    } else if (d > parent.recents-d && parent.vy < 1.2) {
+                    } else if (d > parent.recents-d && parent.vy < 1.2 && !Shell.lock-camera) {
                         Shell.controls-open = false;
                         rotwrap.into-switcher();
                     } else if (d > (root.width > root.height ? 26px : 40px) || fling) {
@@ -581,7 +587,7 @@ export component AppWindow inherits Window {
                         Shell.close-app();
                         Shell.searching = false;
                         Shell.edit-mode = false;
-                        Shell.screen = ScreenId.home;
+                        if (Shell.screen != ScreenId.lock) { Shell.screen = ScreenId.home; }
                     }
                     Shell.close-drag = 0px;
                     parent.d = 0px;
@@ -593,7 +599,7 @@ export component AppWindow inherits Window {
 
     // Three-button navigation: back, home, recents
     // landscape phone: recents on top, home, back at the bottom
-    if root.unlocked && !root.kb-open && Sys.nav-buttons && root.side-w > 0px && !(DetoxG.active && !Shell.app-open): Rectangle {
+    if root.app-nav && !root.kb-open && Sys.nav-buttons && root.side-w > 0px && !(DetoxG.active && !Shell.app-open): Rectangle {
         x: root.width - root.side-w; width: root.side-w; y: 0; height: root.height;
         background: Shell.app-open || AppOpts.open ? Theme.surface : transparent;
         VerticalLayout {
@@ -603,8 +609,10 @@ export component AppWindow inherits Window {
                 tint: Shell.app-open || Shell.controls-open ? Theme.on-surface : Style.wp-ink;
                 tap => {
                     Shell.controls-open = false;
-                    if (Shell.screen == ScreenId.switcher) { Shell.screen = ScreenId.home; }
-                    else { rotwrap.into-switcher(); }
+                    if (!Shell.lock-camera) {
+                        if (Shell.screen == ScreenId.switcher) { Shell.screen = ScreenId.home; }
+                        else { rotwrap.into-switcher(); }
+                    }
                 }
             }
             NavKey {
@@ -617,7 +625,7 @@ export component AppWindow inherits Window {
                     Shell.close-app();
                     Shell.searching = false;
                     Shell.edit-mode = false;
-                    Shell.screen = ScreenId.home;
+                    if (Shell.screen != ScreenId.lock) { Shell.screen = ScreenId.home; }
                 }
             }
             NavKey {
@@ -627,7 +635,7 @@ export component AppWindow inherits Window {
             }
         }
     }
-    if root.unlocked && Sys.nav-buttons && root.side-w == 0px && !(DetoxG.active && !Shell.app-open): Rectangle {
+    if root.app-nav && Sys.nav-buttons && root.side-w == 0px && !(DetoxG.active && !Shell.app-open): Rectangle {
         y: root.height - root.nav-h; height: root.nav-h;
         background: Shell.app-open || AppOpts.open ? Theme.surface : transparent;
         // a wide screen keeps the keys together in the middle, not spread out
@@ -652,7 +660,7 @@ export component AppWindow inherits Window {
                     Shell.close-app();
                     Shell.searching = false;
                     Shell.edit-mode = false;
-                    Shell.screen = ScreenId.home;
+                    if (Shell.screen != ScreenId.lock) { Shell.screen = ScreenId.home; }
                 }
             }
             NavKey {
@@ -661,8 +669,10 @@ export component AppWindow inherits Window {
                 tint: Shell.app-open || Shell.controls-open ? Theme.on-surface : Style.wp-ink;
                 tap => {
                     Shell.controls-open = false;
-                    if (Shell.screen == ScreenId.switcher) { Shell.screen = ScreenId.home; }
-                    else { rotwrap.into-switcher(); }
+                    if (!Shell.lock-camera) {
+                        if (Shell.screen == ScreenId.switcher) { Shell.screen = ScreenId.home; }
+                        else { rotwrap.into-switcher(); }
+                    }
                 }
             }
         }
@@ -787,7 +797,7 @@ export component AppWindow inherits Window {
         width: root.width; height: root.height;
         y: Shell.screen == ScreenId.lock ? 0px : -root.height;
         animate y { duration: Theme.slow; easing: Theme.ease; }
-        visible: root.awake && self.y > -root.height + 0.5px;
+        visible: root.awake && self.y > -root.height + 0.5px && !(Shell.lock-camera && Shell.app-open);
     }
 
     // the Cheip OS picker, over any app (the browser asks for it)

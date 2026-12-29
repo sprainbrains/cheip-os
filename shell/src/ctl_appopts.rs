@@ -123,6 +123,7 @@ fn options(ui: &AppWindow, id: &str) -> Vec<OptRow> {
         "camera" => vec![
             switch("cam_level", "Level", "A line over the picture that turns with the phone and lights up when it is straight", ui.global::<crate::Cam>().get_level()),
             switch("cam_grid", "Grid", "Lines at the thirds of the picture", ui.global::<crate::Cam>().get_grid()),
+            action("cam_tune", "Colour, gamma and ISO", "Open Camera tuning to adjust and save the camera defaults"),
         ],
         "novagram" => vec![
             switch("notif", "Notifications", "For new messages in chats that are not muted", notif_on("novagram")),
@@ -360,6 +361,11 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
                 #[cfg(feature = "native")]
                 crate::ctl_store::check_now(&ui);
                 controller::toast(&ui, "Checking for updates");
+            }
+            "cam_tune" => {
+                ui.global::<AppOpts>().set_open(false);
+                let w = ui.window().size().to_logical(ui.window().scale_factor());
+                ui.global::<crate::Shell>().invoke_open_app("camcfg".into(), w.width / 2.0 - 28.0, w.height / 2.0 - 28.0, 56.0);
             }
             _ => {}
         }

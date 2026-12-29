@@ -32,6 +32,55 @@ pub fn zoom() -> u32 {
     ZOOM_PCT.load(Ordering::Relaxed)
 }
 
+/// Camera colour/gamma/ISO tuning, edited in the Camera tuning app. The
+/// defaults match the old fixed pipeline (neutral colour, gamma 2.2, auto ISO).
+/// Saved values are stored in the shell preferences and loaded at start-up.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tuning {
+    /// 0..100, 50 neutral (higher = warmer, lower = cooler)
+    pub temperature: f32,
+    /// 0..100, 50 neutral (higher = magenta, lower = green)
+    pub tint: f32,
+    /// 0..200, 100 neutral
+    pub saturation: f32,
+    /// display gamma, 0.5..3.5 (2.2 is the old fixed value)
+    pub gamma: f32,
+    /// 0 = auto, otherwise ISO 100..1600 (sensor gain = ISO / 100)
+    pub iso: u32,
+}
+
+impl Default for Tuning {
+    fn default() -> Self {
+        Self { temperature: 50.0, tint: 50.0, saturation: 100.0, gamma: 2.2, iso: 0 }
+    }
+}
+
+static TUNING: std::sync::Mutex<Tuning> = std::sync::Mutex::new(Tuning {
+    temperature: 50.0,
+    tint: 50.0,
+    saturation: 100.0,
+    gamma: 2.2,
+    iso: 0,
+});
+
+/// Current tuning (the live values while the tuning app is open, or the
+/// saved defaults otherwise)
+pub fn tuning() -> Tuning {
+    *TUNING.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+pub fn set_tuning(t: Tuning) {
+    let mut g = TUNING.lock().unwrap_or_else(|e| e.into_inner());
+    g.temperature = t.temperature.clamp(0.0, 100.0);
+    g.tint = t.tint.clamp(0.0, 100.0);
+    g.saturation = t.saturation.clamp(0.0, 200.0);
+    g.gamma = t.gamma.clamp(0.5, 3.5);
+    g.iso = match t.iso {
+        0 => 0,
+        v => v.clamp(100, 1600),
+    };
+}
+
 /// Center-crop RGBA buffer by `zoom_pct` percent (>= 100) for crisp digital zoom
 pub fn apply_zoom_rgba(w: u32, h: u32, rgba: Vec<u8>, zoom_pct: u32) -> (u32, u32, Vec<u8>) {
     if zoom_pct <= 100 || w < 8 || h < 8 {
@@ -436,7 +485,7 @@ pub use real::{Preview, Rec, Still};
 
 #[cfg(feature = "native")]
 mod real {
-    use super::{flip_method, turn, CamInfo};
+    use super::{flip_method, tuning, turn, CamInfo, Tuning};
     use crate::media;
     use gstreamer as gst;
     use gstreamer::prelude::*;
@@ -446,26 +495,9 @@ mod real {
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
 
-    /// Black level of the IMX214 RAW10 output for the 8-bit RGBA frames
-    /// `bayer2rgb` produces (10-bit code 64 -> 16 in 8 bits).
-    const BAYER_BLACK: f32 = 16.0;
-
-    fn bayer_lut() -> &'static [u8; 256] {
-        use std::sync::OnceLock;
-        static LUT: OnceLock<[u8; 256]> = OnceLock::new();
-        LUT.get_or_init(|| {
-            let mut t = [0u8; 256];
-            for (i, v) in t.iter_mut().enumerate() {
-                let x = ((i as f32 - BAYER_BLACK) / (255.0 - BAYER_BLACK)).max(0.0);
-                *v = ((x.powf(1.0 / 2.2) * 255.0) + 0.5).min(255.0) as u8;
-            }
-            t
-        })
-    }
-
     /// Software white balance for the front OV8858 (sensor white balance
-    /// registers do not apply in the 1632x1224 mode): packed little-endian
-    /// 8.8 fixed point R/B gains, 1.0 = 0x0100.
+    /// registers do not apply in the 1632x1224 mode): packed 8.8 fixed point
+    /// R/B gains, 1.0 = 0x0100.
     static FRONT_WB: AtomicU64 = AtomicU64::new((256u64 << 16) | 256);
 
     fn pack_wb(r: f64, b: f64) -> u64 {
@@ -474,43 +506,61 @@ mod real {
         (rq << 16) | bq
     }
 
-    /// Apply the current software white balance gains for the front OV8858
-    /// to a linear RGBA frame (before the AE statistics and the gamma LUT,
-    /// so the grey-world loop sees the balanced frame and converges).
-    fn apply_front_wb(data: &mut [u8]) {
+    fn front_wb() -> (f32, f32) {
         let wb = FRONT_WB.load(Ordering::Relaxed);
-        let rg = ((wb >> 16) & 0xffff) as f32 / 256.0;
-        let bg = (wb & 0xffff) as f32 / 256.0;
-        for px in data.chunks_exact_mut(4) {
-            px[0] = (px[0] as f32 * rg).min(255.0) as u8;
-            px[2] = (px[2] as f32 * bg).min(255.0) as u8;
+        (((wb >> 16) & 0xffff) as f32 / 256.0, (wb & 0xffff) as f32 / 256.0)
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum BayerPattern {
+        Rggb,
+        Grbg,
+        Gbrg,
+        Bggr,
+    }
+
+    impl BayerPattern {
+        fn from_fourcc(fourcc: u32) -> Option<Self> {
+            let fcc = |a: u8, b: u8, c: u8, d: u8| -> u32 {
+                (a as u32) | ((b as u32) << 8) | ((c as u32) << 16) | ((d as u32) << 24)
+            };
+            if fourcc == fcc(b'R', b'G', b'1', b'0') {
+                Some(Self::Rggb)
+            } else if fourcc == fcc(b'B', b'A', b'1', b'0') {
+                Some(Self::Grbg)
+            } else if fourcc == fcc(b'G', b'B', b'1', b'0') {
+                Some(Self::Gbrg)
+            } else if fourcc == fcc(b'B', b'G', b'1', b'0') {
+                Some(Self::Bggr)
+            } else {
+                None
+            }
+        }
+
+        fn gst_name(self) -> &'static str {
+            match self {
+                Self::Rggb => "rggb10le",
+                Self::Grbg => "grbg10le",
+                Self::Gbrg => "gbrg10le",
+                Self::Bggr => "bggr10le",
+            }
+        }
+
+        /// Channel at a pixel: 0 = red, 1 = green, 2 = blue
+        fn color(self, x: usize, y: usize) -> u8 {
+            let p = (x & 1) | ((y & 1) << 1);
+            match (self, p) {
+                (Self::Rggb, 0) | (Self::Grbg, 1) | (Self::Gbrg, 2) | (Self::Bggr, 3) => 0,
+                (Self::Rggb, 3) | (Self::Grbg, 2) | (Self::Gbrg, 1) | (Self::Bggr, 0) => 2,
+                _ => 1,
+            }
         }
     }
 
-    /// Remove the sensor black pedestal and encode the linear raw frame for
-    /// the display (the GStreamer pipeline has no ISP gamma table).
-    fn apply_bayer_lut(data: &mut [u8]) {
-        let lut = bayer_lut();
-        for px in data.chunks_exact_mut(4) {
-            px[0] = lut[px[0] as usize];
-            px[1] = lut[px[1] as usize];
-            px[2] = lut[px[2] as usize];
-        }
-    }
-
-    fn env_size(name: &str) -> Option<(u32, u32)> {
-        let v = std::env::var(name).ok()?;
-        let s = v.trim();
-        let i = s.find(|c: char| c == 'x' || c == 'X')?;
-        let w: u32 = s[..i].trim().parse().ok()?;
-        let h: u32 = s[i + 1..].trim().parse().ok()?;
-        (w >= 16 && h >= 16 && w % 2 == 0 && h % 2 == 0).then_some((w, h))
-    }
-
-    fn raw_bayer(cam: &CamInfo) -> Option<&'static str> {
+    fn bayer_pattern(cam: &CamInfo) -> Option<BayerPattern> {
         let dev = cam.dev.as_deref()?;
         let (_, _, pf) = super::v4l2_pix_fmt(Path::new(dev))?;
-        super::bayer_format(pf)
+        BayerPattern::from_fourcc(pf)
     }
 
     fn make(name: &str) -> Result<gst::Element, String> {
@@ -540,6 +590,285 @@ mod real {
         Ok(src)
     }
 
+    /// Raw Bayer frames straight from the T800 V4L2 capture node: the shell
+    /// demosaics and grades them itself, so the preview shows the full sensor
+    /// field of view (no 720x540 crop) and colour/gamma/ISO are live controls.
+    fn bayer_caps(pat: BayerPattern, w: u32, h: u32) -> gst::Caps {
+        gst::Caps::builder("video/x-bayer")
+            .field("format", pat.gst_name())
+            .field("width", w as i32)
+            .field("height", h as i32)
+            .build()
+    }
+
+    fn raw_source(cam: &CamInfo, pat: BayerPattern, w: u32, h: u32) -> Result<gst::Element, String> {
+        let dev = cam.dev.as_deref().ok_or_else(|| "missing capture device".to_string())?;
+        let caps = format!("video/x-bayer,format={},width={w},height={h}", pat.gst_name());
+        // The trailing queue gives the binary a real element after the caps
+        // filter (gst_parse needs an element, not bare caps, at the end).
+        let desc = format!("v4l2src device={dev} ! {caps} ! queue");
+        gst::parse::bin_from_description(&desc, true).map(|b| b.upcast()).map_err(|e| format!("camera {dev}: {e}"))
+    }
+
+    fn sample_bayer(sample: &gst::Sample) -> Option<(u32, u32, Vec<u8>)> {
+        let caps = sample.caps()?;
+        let s = caps.structure(0)?;
+        let w = s.get::<i32>("width").ok()? as u32;
+        let h = s.get::<i32>("height").ok()? as u32;
+        let buf = sample.buffer()?;
+        let map = buf.map_readable().ok()?;
+        let len = w as usize * h as usize * 2;
+        if w < 2 || h < 2 || map.len() < len {
+            return None;
+        }
+        Some((w, h, map[..len].to_vec()))
+    }
+
+    fn raw_appsink<F>(pat: BayerPattern, w: u32, h: u32, on_bayer: F) -> gst_app::AppSink
+    where
+        F: Fn(u32, u32, Vec<u8>) + Send + Sync + 'static,
+    {
+        let sink = gst_app::AppSink::builder()
+            .caps(&bayer_caps(pat, w, h))
+            .max_buffers(1)
+            .drop(true)
+            .sync(false)
+            .build();
+        sink.set_callbacks(
+            gst_app::AppSinkCallbacks::builder()
+                .new_sample(move |s| {
+                    let sample = s.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                    if let Some((fw, fh, data)) = sample_bayer(&sample) {
+                        on_bayer(fw, fh, data);
+                    }
+                    Ok(gst::FlowSuccess::Ok)
+                })
+                .build(),
+        );
+        sink
+    }
+
+    /// One raw10 sample, converted to a normalized linear value through a
+    /// 1024-entry table. The IMX214 has a black pedestal of 64, the OV8858
+    /// of 16 (its BLC target is 0x10).
+    fn lin_lut(black: f32) -> [f32; 1024] {
+        let inv = 1.0_f32 / (1023.0 - black);
+        let mut t = [0f32; 1024];
+        for (i, v) in t.iter_mut().enumerate() {
+            *v = ((i as f32 - black) * inv).clamp(0.0, 1.0);
+        }
+        t
+    }
+
+    #[inline(always)]
+    fn raw_idx(raw: &[u8], idx: usize) -> usize {
+        // SAFETY: callers ensure idx + 1 is within the raw buffer (checked once
+        // per frame); unaligned read is explicit and aarch64 is little-endian.
+        let v = unsafe { (raw.as_ptr().add(idx * 2) as *const u16).read_unaligned() };
+        u16::from_le(v).min(1023) as usize
+    }
+
+    /// Per-frame colour grade: tuning gains are resolved once and gamma is a
+    /// 1024-entry lookup table, so the per-pixel preview path has no powf.
+    struct Grade {
+        tr: f32,
+        tg: f32,
+        tb: f32,
+        sat: f32,
+        needs_sat: bool,
+        lut: [u8; 1024],
+    }
+
+    impl Grade {
+        fn new(t: &Tuning) -> Self {
+            let warm = ((t.temperature - 50.0) / 50.0).clamp(-1.0, 1.0);
+            let tint = ((t.tint - 50.0) / 50.0).clamp(-1.0, 1.0);
+            let tr = (1.0_f32 + warm * 0.35).clamp(0.5, 2.0);
+            let tg = (1.0_f32 - tint * 0.35).clamp(0.5, 2.0);
+            let tb = (1.0_f32 - warm * 0.35).clamp(0.5, 2.0);
+            let inv = 1.0 / t.gamma.clamp(0.5, 3.5);
+            let mut lut = [0u8; 1024];
+            for (i, v) in lut.iter_mut().enumerate() {
+                *v = (((i as f32) / 1023.0).powf(inv) * 255.0 + 0.5) as u8;
+            }
+            let sat = (t.saturation / 100.0).clamp(0.0, 2.0);
+            Self { tr, tg, tb, sat, needs_sat: (sat - 1.0).abs() > 0.001, lut }
+        }
+
+        #[inline(always)]
+        fn pixel(&self, r: f32, g: f32, b: f32) -> [u8; 3] {
+            let mut r = r * self.tr;
+            let mut g = g * self.tg;
+            let mut b = b * self.tb;
+            if self.needs_sat {
+                let lum = 0.299 * r + 0.587 * g + 0.114 * b;
+                let k = self.sat - 1.0;
+                r += (r - lum) * k;
+                g += (g - lum) * k;
+                b += (b - lum) * k;
+            }
+            let enc = |v: f32| -> u8 { self.lut[(v.clamp(0.0, 1.0) * 1023.0) as usize] };
+            [enc(r), enc(g), enc(b)]
+        }
+    }
+
+    /// Fast preview demosaic at half resolution: every 2x2 sensor cell
+    /// (one R, two G, one B) becomes one RGB pixel. This keeps the whole
+    /// sensor field of view at ~30-45 fps without a costly full-size
+    /// bayer2rgb pass.
+    fn process_bayer_half(
+        raw: &[u8],
+        w: u32,
+        h: u32,
+        pat: BayerPattern,
+        front: bool,
+        t: &Tuning,
+        stats: Option<&AeStats>,
+    ) -> Option<(u32, u32, Vec<u8>)> {
+        let ws = w as usize;
+        let hs = h as usize;
+        if ws < 2 || hs < 2 || raw.len() < ws * hs * 2 {
+            return None;
+        }
+        let (ow, oh) = (w / 2, h / 2);
+        let mut out = vec![0u8; ow as usize * oh as usize * 4];
+        let black = if front { 16.0 } else { 64.0 };
+        let lin = lin_lut(black);
+        let (wbr, wbb) = if front {
+            front_wb()
+        } else {
+            (1.0, 1.0)
+        };
+        let grade = Grade::new(t);
+        let (mut sr, mut sg, mut sb, mut sn) = (0u64, 0u64, 0u64, 0u64);
+        for oy in 0..oh as usize {
+            let y = oy * 2;
+            let row = y * ws;
+            let next = row + ws;
+            let o_row = oy * ow as usize * 4;
+            for ox in 0..ow as usize {
+                let x = ox * 2;
+                let i = row + x;
+                let v00 = lin[raw_idx(raw, i)];
+                let v01 = lin[raw_idx(raw, i + 1)];
+                let v10 = lin[raw_idx(raw, next + x)];
+                let v11 = lin[raw_idx(raw, next + x + 1)];
+                let (r, g1, g2, b) = match pat {
+                    BayerPattern::Rggb => (v00, v01, v10, v11),
+                    BayerPattern::Grbg => (v01, v00, v11, v10),
+                    BayerPattern::Gbrg => (v10, v00, v11, v01),
+                    BayerPattern::Bggr => (v11, v01, v10, v00),
+                };
+                let r = if front { r * wbr } else { r };
+                let b = if front { b * wbb } else { b };
+                let g = (g1 + g2) * 0.5;
+                if let Some(st) = stats {
+                    sr += (r.clamp(0.0, 1.0) * 255.0) as u64;
+                    sg += (g.clamp(0.0, 1.0) * 255.0) as u64;
+                    sb += (b.clamp(0.0, 1.0) * 255.0) as u64;
+                    sn += 1;
+                }
+                let rgb = grade.pixel(r, g, b);
+                let o = o_row + ox * 4;
+                out[o] = rgb[0];
+                out[o + 1] = rgb[1];
+                out[o + 2] = rgb[2];
+                out[o + 3] = 255;
+            }
+        }
+        if let Some(st) = stats {
+            st.add_sums(sr, sg, sb, sn);
+        }
+        Some((ow, oh, out))
+    }
+
+    /// Full-resolution bilinear demosaic for photos, with the same colour
+    /// processing as the preview.
+    fn process_bayer_full(
+        raw: &[u8],
+        w: u32,
+        h: u32,
+        pat: BayerPattern,
+        front: bool,
+        t: &Tuning,
+    ) -> Option<(u32, u32, Vec<u8>)> {
+        let ws = w as usize;
+        let hs = h as usize;
+        if ws < 2 || hs < 2 || raw.len() < ws * hs * 2 {
+            return None;
+        }
+        let black = if front { 16.0 } else { 64.0 };
+        let lin = lin_lut(black);
+        let (wbr, wbb) = if front {
+            front_wb()
+        } else {
+            (1.0, 1.0)
+        };
+        let grade = Grade::new(t);
+        let mut out = vec![0u8; ws * hs * 4];
+        for y in 0..hs {
+            let ym = if y > 0 { y - 1 } else { y + 1 };
+            let yp = if y + 1 < hs { y + 1 } else { y - 1 };
+            for x in 0..ws {
+                let xm = if x > 0 { x - 1 } else { x + 1 };
+                let xp = if x + 1 < ws { x + 1 } else { x - 1 };
+                let own = lin[raw_idx(raw, y * ws + x)];
+                let (mut r, g, mut b) = match pat.color(x, y) {
+                    0 => {
+                        let g = (lin[raw_idx(raw, y * ws + xm)]
+                            + lin[raw_idx(raw, y * ws + xp)]
+                            + lin[raw_idx(raw, ym * ws + x)]
+                            + lin[raw_idx(raw, yp * ws + x)])
+                            * 0.25;
+                        let b = (lin[raw_idx(raw, ym * ws + xm)]
+                            + lin[raw_idx(raw, ym * ws + xp)]
+                            + lin[raw_idx(raw, yp * ws + xm)]
+                            + lin[raw_idx(raw, yp * ws + xp)])
+                            * 0.25;
+                        (own, g, b)
+                    }
+                    2 => {
+                        let g = (lin[raw_idx(raw, y * ws + xm)]
+                            + lin[raw_idx(raw, y * ws + xp)]
+                            + lin[raw_idx(raw, ym * ws + x)]
+                            + lin[raw_idx(raw, yp * ws + x)])
+                            * 0.25;
+                        let r = (lin[raw_idx(raw, ym * ws + xm)]
+                            + lin[raw_idx(raw, ym * ws + xp)]
+                            + lin[raw_idx(raw, yp * ws + xm)]
+                            + lin[raw_idx(raw, yp * ws + xp)])
+                            * 0.25;
+                        (r, g, own)
+                    }
+                    _ => {
+                        let h = (lin[raw_idx(raw, y * ws + xm)]
+                            + lin[raw_idx(raw, y * ws + xp)])
+                            * 0.5;
+                        let v = (lin[raw_idx(raw, ym * ws + x)]
+                            + lin[raw_idx(raw, yp * ws + x)])
+                            * 0.5;
+                        if pat.color(xm, y) == 0 {
+                            (h, own, v)
+                        } else {
+                            (v, own, h)
+                        }
+                    }
+                };
+                if front {
+                    r *= wbr;
+                    b *= wbb;
+                }
+                let rgb = grade.pixel(r, g, b);
+                let o = (y * ws + x) * 4;
+                out[o] = rgb[0];
+                out[o + 1] = rgb[1];
+                out[o + 2] = rgb[2];
+                out[o + 3] = 255;
+            }
+        }
+        Some((w, h, out))
+    }
+
     /// Per-frame RGB sums from the linear preview frames, consumed by the
     /// auto-exposure/white-balance thread.
     struct AeStats {
@@ -554,22 +883,7 @@ mod real {
             Self { r: AtomicU64::new(0), g: AtomicU64::new(0), b: AtomicU64::new(0), n: AtomicU64::new(0) }
         }
 
-        fn add(&self, data: &[u8], w: usize, h: usize) {
-            let stride = w * 4;
-            if w < 4 || h < 4 || data.len() < stride * h {
-                return;
-            }
-            let (mut sr, mut sg, mut sb, mut n) = (0u64, 0u64, 0u64, 0u64);
-            for y in (0..h).step_by(4) {
-                let row = &data[y * stride..(y + 1) * stride];
-                for x in (0..w).step_by(4) {
-                    let i = x * 4;
-                    sr += row[i] as u64;
-                    sg += row[i + 1] as u64;
-                    sb += row[i + 2] as u64;
-                    n += 1;
-                }
-            }
+        fn add_sums(&self, sr: u64, sg: u64, sb: u64, n: u64) {
             self.r.fetch_add(sr, Ordering::Relaxed);
             self.g.fetch_add(sg, Ordering::Relaxed);
             self.b.fetch_add(sb, Ordering::Relaxed);
@@ -748,18 +1062,24 @@ mod real {
                 if r < 0.01 || g < 0.01 || b < 0.01 {
                     continue;
                 }
-                let m = (r + g + b) / 3.0;
-                if m > 1.0 {
-                    // The statistics are taken after the current software
-                    // gains, so the grey-world correction is directly the
-                    // remaining ratio to the mean: one step reaches neutral
-                    // even when the preview callback lags behind the loop.
-                    wb_r = (wb_r * (m / r)).clamp(0.25, 4.0);
-                    wb_b = (wb_b * (m / b)).clamp(0.25, 4.0);
-                }
+                // Green is the grey-world reference: the front OV8858 raw
+                // output has a green cast and its sensor WB registers do
+                // nothing in this mode, so pull R and B to G in software.
+                wb_r = (wb_r * (g / r).powf(0.65)).clamp(0.25, 4.0);
+                wb_b = (wb_b * (g / b).powf(0.65)).clamp(0.25, 4.0);
                 let y = (0.299 * r + 0.587 * g + 0.114 * b).max(0.01);
                 let ratio = (65.0 / y).powf(0.55).clamp(0.45, 2.2);
-                if ratio > 1.0 {
+                let iso = tuning().iso;
+                if iso > 0 {
+                    // Manual ISO: fix the analogue gain and let AE move the
+                    // exposure only, like a camera in M mode.
+                    gg = (iso as f64 / 100.0).clamp(1.0, 15.99);
+                    if ratio > 1.0 {
+                        exp = (exp * ratio).min(OV_MAX_EXPOSURE as f64);
+                    } else {
+                        exp = (exp * ratio).max(1.0);
+                    }
+                } else if ratio > 1.0 {
                     if exp < OV_MAX_EXPOSURE as f64 - 0.5 {
                         exp = (exp * ratio).min(OV_MAX_EXPOSURE as f64);
                     } else {
@@ -794,7 +1114,8 @@ mod real {
     /// Auto exposure and grey-world white balance for the IMX214 through its
     /// I2C bus (CHEIP_CAMERA_I2C, default address 0x10). The sensor streams
     /// without an ISP, so exposure and the R/G/B digital gains are the only
-    /// brightness and colour controls.
+    /// brightness and colour controls. AeState stores (exp, R/G ratio, gain,
+    /// B/G ratio) so ISO can pin the gain while WB stays independent.
     fn start_ae(cam: &CamInfo) -> Option<(Ae, Arc<AeStats>)> {
         if cam.front {
             return start_ae_ov8858();
@@ -818,15 +1139,17 @@ mod real {
                 return None;
             }
         };
-        let (exp_q, g_q, r_q, b_q) = {
+        let (exp_q, g_q, r_q, b_q, wr0, wb0) = {
             let mut st = AE_STATE.lock().ok()?;
             let s = st.get_or_insert(AeState { exp: AE_MAX_EXPOSURE, gr: 1.0, gg: 1.0, gb: 1.0 });
             let exp_q = s.exp.clamp(1, AE_MAX_EXPOSURE) as u16;
             let g_q = gain_reg(s.gg);
-            let r_q = gain_reg(s.gr);
-            let b_q = gain_reg(s.gb);
-            *s = AeState { exp: exp_q as u32, gr: r_q as f64 / 256.0, gg: g_q as f64 / 256.0, gb: b_q as f64 / 256.0 };
-            (exp_q, g_q, r_q, b_q)
+            let wr = s.gr.clamp(0.125, 8.0);
+            let wb = s.gb.clamp(0.125, 8.0);
+            let r_q = gain_reg((s.gg * wr).clamp(1.0, 15.99));
+            let b_q = gain_reg((s.gg * wb).clamp(1.0, 15.99));
+            *s = AeState { exp: exp_q as u32, gr: wr, gg: g_q as f64 / 256.0, gb: wb };
+            (exp_q, g_q, r_q, b_q, wr, wb)
         };
         for (reg, val) in [(0x0204u16, 0u16), (0x0202, exp_q), (0x020e, g_q), (0x0214, g_q), (0x0210, r_q), (0x0212, b_q)] {
             if let Err(e) = sensor.write_reg(reg, val) {
@@ -840,8 +1163,8 @@ mod real {
         let handle = std::thread::spawn(move || {
             let mut exp = exp_q as f64;
             let mut gg = g_q as f64 / 256.0;
-            let mut gr = r_q as f64 / 256.0;
-            let mut gb = b_q as f64 / 256.0;
+            let mut wr = wr0;
+            let mut wb = wb0;
             let (mut last_exp, mut last_g, mut last_r, mut last_b) = (exp_q, g_q, r_q, b_q);
             loop {
                 for _ in 0..15 {
@@ -854,39 +1177,35 @@ mod real {
                 if r < 0.01 || g < 0.01 || b < 0.01 {
                     continue;
                 }
-                let m = (r + g + b) / 3.0;
-                let (mut fr, mut fg, mut fb) = (1.0, 1.0, 1.0);
-                if m > 1.0 {
-                    let (sr, sg, sb) = ((m / r).max(0.01), (m / g).max(0.01), (m / b).max(0.01));
-                    let norm = (sr * sg * sb).cbrt();
-                    fr = (sr / norm).sqrt().clamp(0.7, 1.4);
-                    fg = (sg / norm).sqrt().clamp(0.7, 1.4);
-                    fb = (sb / norm).sqrt().clamp(0.7, 1.4);
-                }
-                gr = (gr * fr).clamp(1.0, 15.99);
-                gg = (gg * fg).clamp(1.0, 15.99);
-                gb = (gb * fb).clamp(1.0, 15.99);
+                // White balance relative to green; also works when the
+                // sensor's gains include the manual ISO gain.
+                wr = (wr * (g / r).powf(0.65)).clamp(0.125, 8.0);
+                wb = (wb * (g / b).powf(0.65)).clamp(0.125, 8.0);
                 let y = (0.299 * r + 0.587 * g + 0.114 * b).max(0.01);
                 let ratio = (65.0 / y).powf(0.55).clamp(0.45, 2.2);
-                if ratio > 1.0 {
+                let iso = tuning().iso;
+                if iso > 0 {
+                    gg = (iso as f64 / 100.0).clamp(1.0, 15.99);
+                    if ratio > 1.0 {
+                        exp = (exp * ratio).min(AE_MAX_EXPOSURE as f64);
+                    } else {
+                        exp = (exp * ratio).max(1.0);
+                    }
+                } else if ratio > 1.0 {
                     if exp < AE_MAX_EXPOSURE as f64 - 0.5 {
                         exp = (exp * ratio).min(AE_MAX_EXPOSURE as f64);
                     } else {
-                        gr = (gr * ratio).clamp(1.0, 15.99);
                         gg = (gg * ratio).clamp(1.0, 15.99);
-                        gb = (gb * ratio).clamp(1.0, 15.99);
                     }
                 } else if exp > 1.0 {
                     exp = (exp * ratio).max(1.0);
                 } else {
-                    gr = (gr * ratio).clamp(1.0, 15.99);
                     gg = (gg * ratio).clamp(1.0, 15.99);
-                    gb = (gb * ratio).clamp(1.0, 15.99);
                 }
                 let exp_q = exp.round().clamp(1.0, AE_MAX_EXPOSURE as f64) as u16;
                 let g_q = gain_reg(gg);
-                let r_q = gain_reg(gr);
-                let b_q = gain_reg(gb);
+                let r_q = gain_reg((gg * wr).clamp(1.0, 15.99));
+                let b_q = gain_reg((gg * wb).clamp(1.0, 15.99));
                 if exp_q != last_exp {
                     let _ = sensor.write_reg(0x0202, exp_q);
                     last_exp = exp_q;
@@ -905,11 +1224,9 @@ mod real {
                     last_b = b_q;
                 }
                 exp = exp_q as f64;
-                gr = r_q as f64 / 256.0;
                 gg = g_q as f64 / 256.0;
-                gb = b_q as f64 / 256.0;
                 if let Ok(mut st) = AE_STATE.lock() {
-                    *st = Some(AeState { exp: exp_q as u32, gr, gg, gb });
+                    *st = Some(AeState { exp: exp_q as u32, gr: wr, gg, gb: wb });
                 }
             }
         });
@@ -1093,134 +1410,130 @@ mod real {
                 return Err("GStreamer not available".into());
             }
             let pipe = gst::Pipeline::new();
-            let bayer = raw_bayer(cam);
-            let preview_size = if bayer.is_some() { env_size("CHEIP_CAMERA_PREVIEW") } else { None };
-            let (out_w, out_h, src_size) = match (bayer.is_some(), preview_size) {
-                (true, Some((w, h))) => (w, h, Some((w, h))),
-                (true, None) => {
-                    let (mw, mh) = if cam.max.0 > 0 { cam.max } else { (1920, 1080) };
-                    (1280, 960, Some((mw, mh)))
-                }
-                (false, _) => (1280, 960, None),
-            };
-            let src = source(cam, src_size)?;
-            let caps = make("capsfilter")?;
-            caps.set_property("caps", rgba_caps(out_w, out_h));
-            let (ae, ae_stats) = if bayer.is_some() {
-                match start_ae(cam) {
+            let recording = rec.is_some();
+
+            // Raw Bayer capture node (T800 sensors): take the whole sensor
+            // frame and demosaic/grade it here, full field of view.
+            if let Some(pat) = bayer_pattern(cam) {
+                let (mw, mh) = if cam.max.0 >= 2 && cam.max.1 >= 2 { (cam.max.0 & !1, cam.max.1 & !1) } else { (1920, 1080) };
+                let (ow, oh) = (mw / 2, mh / 2);
+                let (ae, ae_stats) = match start_ae(cam) {
                     Some((a, s)) => (Some(a), Some(s)),
                     None => (None, None),
+                };
+                let mut raw_rec = None;
+                let mut rec_tx: Option<RecSender> = None;
+                if recording {
+                    let rr = start_raw_recorder(rec.as_ref().unwrap(), ow, oh)?;
+                    rec_tx = Some(rr.tx.clone());
+                    raw_rec = Some(rr);
                 }
-            } else {
-                (None, None)
-            };
-            let recording = rec.is_some();
-            let raw_recording = recording && bayer.is_some();
-            let mut raw_rec = None;
-            let mut rec_tx: Option<RecSender> = None;
-            if raw_recording {
-                let rr = start_raw_recorder(rec.as_ref().unwrap(), out_w, out_h)?;
-                rec_tx = Some(rr.tx.clone());
-                raw_rec = Some(rr);
-            }
-            let stats_cb = ae_stats.clone();
-            let lut_on = bayer.is_some();
-            let soft_wb = cam.front;
-            let sink = appsink(move |w, h, mut data| {
-                if lut_on {
-                    if soft_wb {
-                        apply_front_wb(&mut data);
-                    }
-                    if let Some(st) = &stats_cb {
-                        st.add(&data, w as usize, h as usize);
-                    }
-                    apply_bayer_lut(&mut data);
-                }
-                if let Some(tx) = &rec_tx {
-                    if let Ok(g) = tx.lock() {
-                        if let Some(ch) = g.as_ref() {
-                            let _ = ch.try_send(data.clone());
+                let front = cam.front;
+                let sink = raw_appsink(pat, mw, mh, move |w, h, raw| {
+                    let t = super::tuning();
+                    let Some((ow, oh, mut data)) = process_bayer_half(&raw, w, h, pat, front, &t, ae_stats.as_deref()) else { return };
+                    if let Some(tx) = &rec_tx {
+                        if let Ok(g) = tx.lock() {
+                            if let Some(ch) = g.as_ref() {
+                                let _ = ch.try_send(data.clone());
+                            }
                         }
                     }
-                }
+                    let (w, h, data) = turn(ow, oh, data, rot, mirror);
+                    let (zw, zh, zdata) = super::apply_zoom_rgba(w, h, data, super::zoom());
+                    on_frame(zw, zh, zdata)
+                });
+                let src = raw_source(cam, pat, mw, mh)?;
+                let caps = make("capsfilter")?;
+                caps.set_property("caps", bayer_caps(pat, mw, mh));
+                pipe.add_many([&src, &caps, sink.upcast_ref()]).map_err(|e| e.to_string())?;
+                gst::Element::link_many([&src, &caps, sink.upcast_ref()]).map_err(|e| e.to_string())?;
+                pipe.set_state(gst::State::Playing).map_err(|e| format!("camera did not start: {e}"))?;
+                return Ok(Preview { pipe, recording, started: Instant::now(), ae, raw_rec });
+            }
+
+            // Everything else: libcamera / an ISP node, already RGBA after
+            // scaling and conversion.
+            let (out_w, out_h) = (1280, 960);
+            let src = source(cam, None)?;
+            let caps = make("capsfilter")?;
+            caps.set_property("caps", rgba_caps(out_w, out_h));
+            let sink = appsink(move |w, h, data| {
                 let (w, h, data) = turn(w, h, data, rot, mirror);
                 let (zw, zh, zdata) = super::apply_zoom_rgba(w, h, data, super::zoom());
                 on_frame(zw, zh, zdata)
             });
             pipe.add_many([&src, &caps, sink.upcast_ref()]).map_err(|e| e.to_string())?;
             if let Some(r) = rec {
-                if !raw_recording {
-                    let tee = make("tee")?;
-                    let q1 = make("queue")?;
-                    q1.set_property_from_str("leaky", "downstream");
-                    q1.set_property("max-size-buffers", 2u32);
-                    let q2 = make("queue")?;
-                    q2.set_property("max-size-time", 2_000_000_000u64);
-                    q2.set_property("max-size-buffers", 0u32);
-                    q2.set_property("max-size-bytes", 0u32);
-                    let vflip = make("videoflip")?;
-                    vflip.set_property_from_str("method", flip_method(r.rot, false));
-                    let conv = make("videoconvert")?;
-                    if conv.find_property("n-threads").is_some() {
-                        conv.set_property("n-threads", 4u32);
-                    }
-                    let i420 = make("capsfilter")?;
-                    i420.set_property("caps", gst::Caps::builder("video/x-raw").field("format", "I420").build());
-                    let q_enc = make("queue")?;
-                    q_enc.set_property("max-size-time", 2_000_000_000u64);
-                    q_enc.set_property("max-size-buffers", 0u32);
-                    q_enc.set_property("max-size-bytes", 0u32);
-                    let enc = make("openh264enc")?;
-                    enc.set_property("bitrate", 6_000_000u32);
-                    enc.set_property_from_str("complexity", "low");
-                    let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4);
-                    if enc.find_property("multi-thread").is_some() {
-                        enc.set_property("multi-thread", cores as u32);
-                    }
-                    if enc.find_property("slice-mode").is_some() {
-                        enc.set_property_from_str("slice-mode", "auto");
-                    }
-                    if enc.find_property("usage-type").is_some() {
-                        enc.set_property_from_str("usage-type", "camera");
-                    }
-                    if enc.find_property("background-detection").is_some() {
-                        enc.set_property("background-detection", false);
-                    }
-                    if enc.find_property("adaptive-quantization").is_some() {
-                        enc.set_property("adaptive-quantization", false);
-                    }
-                    if enc.find_property("gop-size").is_some() {
-                        enc.set_property("gop-size", 30u32);
-                    }
-                    let parse = make("h264parse")?;
-                    let mux = make("mp4mux")?;
-                    let file = make("filesink")?;
-                    file.set_property("location", r.path.to_string_lossy().to_string());
-                    pipe.add_many([&tee, &q1, &q2, &vflip, &conv, &i420, &q_enc, &enc, &parse, &mux, &file]).map_err(|e| e.to_string())?;
-                    gst::Element::link_many([&src, &caps, &tee]).map_err(|e| e.to_string())?;
-                    gst::Element::link_many([&tee, &q1, sink.upcast_ref()]).map_err(|e| e.to_string())?;
-                    // turned after the conversion: videoflip is several times
-                    // faster on I420 planes than on RGBA
-                    gst::Element::link_many([&tee, &q2, &conv, &i420, &vflip, &q_enc, &enc, &parse, &mux]).map_err(|e| e.to_string())?;
-                    mux.link(&file).map_err(|e| e.to_string())?;
-                    if r.audio {
-                        let asrc = make("alsasrc")?;
-                        let aconv = make("audioconvert")?;
-                        let ares = make("audioresample")?;
-                        let acaps = make("capsfilter")?;
-                        acaps.set_property("caps", gst::Caps::builder("audio/x-raw").field("rate", 48000i32).field("channels", 1i32).build());
-                        let aq = make("queue")?;
-                        let aenc = make("fdkaacenc").or_else(|_| make("avenc_aac"))?;
-                        pipe.add_many([&asrc, &aconv, &ares, &acaps, &aq, &aenc]).map_err(|e| e.to_string())?;
-                        gst::Element::link_many([&asrc, &aconv, &ares, &acaps, &aq, &aenc, &mux]).map_err(|e| e.to_string())?;
-                    }
+                let tee = make("tee")?;
+                let q1 = make("queue")?;
+                q1.set_property_from_str("leaky", "downstream");
+                q1.set_property("max-size-buffers", 2u32);
+                let q2 = make("queue")?;
+                q2.set_property("max-size-time", 2_000_000_000u64);
+                q2.set_property("max-size-buffers", 0u32);
+                q2.set_property("max-size-bytes", 0u32);
+                let vflip = make("videoflip")?;
+                vflip.set_property_from_str("method", flip_method(r.rot, false));
+                let conv = make("videoconvert")?;
+                if conv.find_property("n-threads").is_some() {
+                    conv.set_property("n-threads", 4u32);
                 }
-            }
-            if !recording || raw_recording {
+                let i420 = make("capsfilter")?;
+                i420.set_property("caps", gst::Caps::builder("video/x-raw").field("format", "I420").build());
+                let q_enc = make("queue")?;
+                q_enc.set_property("max-size-time", 2_000_000_000u64);
+                q_enc.set_property("max-size-buffers", 0u32);
+                q_enc.set_property("max-size-bytes", 0u32);
+                let enc = make("openh264enc")?;
+                enc.set_property("bitrate", 6_000_000u32);
+                enc.set_property_from_str("complexity", "low");
+                let cores = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4);
+                if enc.find_property("multi-thread").is_some() {
+                    enc.set_property("multi-thread", cores as u32);
+                }
+                if enc.find_property("slice-mode").is_some() {
+                    enc.set_property_from_str("slice-mode", "auto");
+                }
+                if enc.find_property("usage-type").is_some() {
+                    enc.set_property_from_str("usage-type", "camera");
+                }
+                if enc.find_property("background-detection").is_some() {
+                    enc.set_property("background-detection", false);
+                }
+                if enc.find_property("adaptive-quantization").is_some() {
+                    enc.set_property("adaptive-quantization", false);
+                }
+                if enc.find_property("gop-size").is_some() {
+                    enc.set_property("gop-size", 30u32);
+                }
+                let parse = make("h264parse")?;
+                let mux = make("mp4mux")?;
+                let file = make("filesink")?;
+                file.set_property("location", r.path.to_string_lossy().to_string());
+                pipe.add_many([&tee, &q1, &q2, &vflip, &conv, &i420, &q_enc, &enc, &parse, &mux, &file]).map_err(|e| e.to_string())?;
+                gst::Element::link_many([&src, &caps, &tee]).map_err(|e| e.to_string())?;
+                gst::Element::link_many([&tee, &q1, sink.upcast_ref()]).map_err(|e| e.to_string())?;
+                // turned after the conversion: videoflip is several times
+                // faster on I420 planes than on RGBA
+                gst::Element::link_many([&tee, &q2, &conv, &i420, &vflip, &q_enc, &enc, &parse, &mux]).map_err(|e| e.to_string())?;
+                mux.link(&file).map_err(|e| e.to_string())?;
+                if r.audio {
+                    let asrc = make("alsasrc")?;
+                    let aconv = make("audioconvert")?;
+                    let ares = make("audioresample")?;
+                    let acaps = make("capsfilter")?;
+                    acaps.set_property("caps", gst::Caps::builder("audio/x-raw").field("rate", 48000i32).field("channels", 1i32).build());
+                    let aq = make("queue")?;
+                    let aenc = make("fdkaacenc").or_else(|_| make("avenc_aac"))?;
+                    pipe.add_many([&asrc, &aconv, &ares, &acaps, &aq, &aenc]).map_err(|e| e.to_string())?;
+                    gst::Element::link_many([&asrc, &aconv, &ares, &acaps, &aq, &aenc, &mux]).map_err(|e| e.to_string())?;
+                }
+            } else {
                 gst::Element::link_many([&src, &caps, sink.upcast_ref()]).map_err(|e| e.to_string())?;
             }
             pipe.set_state(gst::State::Playing).map_err(|e| format!("camera did not start: {e}"))?;
-            Ok(Preview { pipe, recording, started: Instant::now(), ae, raw_rec })
+            Ok(Preview { pipe, recording, started: Instant::now(), ae: None, raw_rec: None })
         }
 
         pub fn elapsed(&self) -> Duration {
@@ -1269,11 +1582,12 @@ mod real {
                 return Err("GStreamer not available".into());
             }
             let (mw, mh) = if cam.max.0 > 0 { cam.max } else { (1280, 960) };
+            if let Some(pat) = bayer_pattern(cam) {
+                // raw Bayer: demosaic the full resolution ourselves so the
+                // photo has the same colour and gamma as the viewfinder
+                return Self::grab_bayer(cam, pat, mw & !1, mh & !1, settle.min(2));
+            }
             if cam.dev.is_some() {
-                // a camera with its own ISP gives its full size as it is;
-                // a raw Bayer sensor has already settled its exposure in the
-                // preview, so wait for the pipeline to flush instead
-                let settle = if raw_bayer(cam).is_some() { settle.min(2) } else { settle };
                 return Self::try_size(cam, mw, mh, settle);
             }
             // the software ISP leaves a few columns out at the edge: try the
@@ -1288,10 +1602,56 @@ mod real {
             Err(last_err)
         }
 
+        fn grab_bayer(cam: &CamInfo, pat: BayerPattern, w: u32, h: u32, settle: u32) -> Result<(u32, u32, Vec<u8>), String> {
+            let pipe = gst::Pipeline::new();
+            let src = raw_source(cam, pat, w, h)?;
+            let caps = make("capsfilter")?;
+            caps.set_property("caps", bayer_caps(pat, w, h));
+            let sink = gst_app::AppSink::builder()
+                .caps(&bayer_caps(pat, w, h))
+                .max_buffers(2)
+                .drop(true)
+                .sync(false)
+                .build();
+            pipe.add_many([&src, &caps, sink.upcast_ref()]).map_err(|e| e.to_string())?;
+            gst::Element::link_many([&src, &caps, sink.upcast_ref()]).map_err(|e| e.to_string())?;
+            let stop = |p: &gst::Pipeline| {
+                let _ = p.set_state(gst::State::Null);
+            };
+            if pipe.set_state(gst::State::Playing).is_err() {
+                stop(&pipe);
+                return Err(format!("{w}x{h}: did not start"));
+            }
+            let t0 = Instant::now();
+            let mut n = 0;
+            let mut got = None;
+            while t0.elapsed() < Duration::from_secs(4) {
+                if let Some(bus) = pipe.bus() {
+                    while let Some(msg) = bus.pop() {
+                        if let gst::MessageView::Error(e) = msg.view() {
+                            stop(&pipe);
+                            return Err(format!("{w}x{h}: {}", e.error()));
+                        }
+                    }
+                }
+                if let Some(s) = sink.try_pull_sample(gst::ClockTime::from_mseconds(200)) {
+                    n += 1;
+                    got = Some(s);
+                    if n > settle {
+                        break;
+                    }
+                }
+            }
+            let frame = got.as_ref().and_then(sample_bayer).and_then(|(fw, fh, raw)| {
+                process_bayer_full(&raw, fw, fh, pat, cam.front, &super::tuning())
+            });
+            stop(&pipe);
+            frame.ok_or_else(|| format!("{w}x{h}: no frame"))
+        }
+
         fn try_size(cam: &CamInfo, w: u32, h: u32, settle: u32) -> Result<(u32, u32, Vec<u8>), String> {
             let pipe = gst::Pipeline::new();
-            let bayer = raw_bayer(cam);
-            let src = source(cam, if bayer.is_some() { Some((w, h)) } else { None })?;
+            let src = source(cam, None)?;
             let caps = make("capsfilter")?;
             caps.set_property("caps", rgba_caps(w, h));
             let sink = gst_app::AppSink::builder().max_buffers(2).drop(true).sync(false).build();
@@ -1325,15 +1685,6 @@ mod real {
                 }
             }
             let frame = got.as_ref().and_then(media::sample_rgba);
-            let frame = frame.map(|(fw, fh, mut d)| {
-                if bayer.is_some() {
-                    if cam.front {
-                        apply_front_wb(&mut d);
-                    }
-                    apply_bayer_lut(&mut d);
-                }
-                (fw, fh, d)
-            });
             stop(&pipe);
             frame.ok_or_else(|| format!("{w}x{h}: no frame"))
         }

@@ -293,6 +293,9 @@ export global Shell {
     in property <bool> charge-anim: false;
     in-out property <bool> controls-open: false;
     in-out property <bool> app-open: false;
+    // Camera opened from the lock screen with a PIN/pattern: shown over the
+    // lock, without unlocking the phone; closing it returns to the lock.
+    in-out property <bool> lock-camera: false;
     // Outside app (Wayland: the browser, later Android) in the app window:
     // its latest picture, drawn by the compositor thread
     in-out property <bool> wl-app: false;
@@ -529,6 +532,21 @@ export global Cam {
     callback set-mode(int);
     callback open-last();
     callback close-review();
+    // Camera tuning app: colour temperature/tint, saturation, gamma and ISO
+    in-out property <float> tune-temp: 0.5;
+    in-out property <float> tune-tint: 0.5;
+    in-out property <float> tune-sat: 0.5;
+    in-out property <float> tune-gamma: 0.583;
+    in-out property <float> tune-iso: 0.0;
+    in property <string> tune-temp-label: "";
+    in property <string> tune-tint-label: "";
+    in property <string> tune-sat-label: "";
+    in property <string> tune-gamma-label: "";
+    in property <string> tune-iso-label: "";
+    in property <string> tune-status: "";
+    callback tune-change(string, float);
+    callback tune-save();
+    callback tune-reset();
 }
 
 // TV remote, filled by ctl_remote.rs on devices that ship an infrared helper

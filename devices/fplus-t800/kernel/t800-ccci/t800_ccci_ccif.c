@@ -1601,6 +1601,10 @@ static void t800_dispatch_rx(struct t800_ccci *c, u8 *buf, u32 pkg_len)
 				t800_ccci_send_raw(c, 0, &reply,
 						   sizeof(reply));
 			}
+			/* Expose the failed modem to userspace (md1:5) so the
+			 * modem supervisor restarts it without a reboot.
+			 */
+			t800_set_state(c, T800_CCCI_MD_EXCEPTION);
 		} else {
 			dev_info(c->dev,
 				"ctrl msg data0=0x%x data1=0x%x res=0x%x len=%u\n",
@@ -1702,16 +1706,35 @@ static void t800_irq_work_fn(struct work_struct *work)
 	u32 exc;
 
 	exc = atomic_xchg(&c->pending_exc, 0);
+	/*
+	 * CCIF high-priority channels (MT6771 / MD generation >= 6293):
+	 *   16 D2H_EXCEPTION_INIT (MD fatal exception, needs EE ACK)
+	 *   17 D2H_EXCEPTION_INIT_DONE
+	 *   18 D2H_EXCEPTION_CLEARQ_DONE
+	 *   19 D2H_EXCEPTION_ALLQ_RESET
+	 *   20 AP_MD_PEER_WAKEUP (ordinary MD wake request, not an error)
+	 *   21 AP_MD_SEQ_ERROR
+	 */
+	if (exc & BIT(20))
+		dev_dbg_ratelimited(c->dev, "MD peer wakeup\n");
 	if (exc & BIT(16)) {
-		dev_dbg(c->dev, "EE init -> H2D_EXCEPTION_ACK\n");
+		dev_info(c->dev, "MD exception (EE init), sending ACK\n");
 		t800_ccif_notify(c, 16);
+		t800_set_state(c, T800_CCCI_MD_EXCEPTION);
 	}
+	if (exc & BIT(17))
+		dev_dbg(c->dev, "EE init done\n");
 	if (exc & BIT(18)) {
 		dev_dbg(c->dev, "EE clearq -> H2D_EXCEPTION_CLEARQ_ACK\n");
 		t800_ccif_notify(c, 17);
 	}
-	if (exc & ~(BIT(16) | BIT(18)))
-		dev_info_ratelimited(c->dev, "EE exception status 0x%x\n", exc);
+	if (exc & BIT(19))
+		dev_dbg(c->dev, "EE all queues reset\n");
+	if (exc & BIT(21))
+		dev_warn_ratelimited(c->dev, "MD CCIF sequence error\n");
+	if (exc & ~(BIT(16) | BIT(17) | BIT(18) | BIT(19) | BIT(20) | BIT(21)))
+		dev_warn_ratelimited(c->dev, "CCIF reserved exception status 0x%x\n",
+				     exc);
 	if (atomic_xchg(&c->pending_sram, 0))
 		t800_handle_sram(c);
 	if (atomic_xchg(&c->pending_rings, 0))

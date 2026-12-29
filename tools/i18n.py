@@ -83,7 +83,7 @@ def strings():
     return rust_strings(seen)
 
 RUST = [os.path.join(ROOT, "shell", "src", x) for x in ("ctl_settings.rs", "ctl_appopts.rs", "perms.rs")]
-HELPERS = r"\b(h|nav|sw|val|radio|act|note|off|sl|dev_str|tr|trf|switch|choice|action|perm)\("
+HELPERS = r"\b(h|nav|sw|val|radio|act|note|off|sl|dev_str|tr|trf|switch|choice|action|perm|toast|toast_any|post|notify|work_notif|android_phase)\("
 
 def rust_strings(seen):
     """String literals the Settings page helpers show, and tr("...") anywhere"""
@@ -92,7 +92,7 @@ def rust_strings(seen):
         src = open(f, encoding="utf-8").read()
         settings = f in RUST
         for m in re.finditer(HELPERS, src):
-            if not settings and m.group(1) not in ("tr", "trf"):
+            if not settings and m.group(1) not in ("tr", "trf", "toast", "toast_any", "post", "notify", "work_notif", "android_phase"):
                 continue
             i = j = m.end(); depth = 1
             while j < len(src) and depth:
@@ -141,6 +141,20 @@ FIXED = ["January", "February", "March", "April", "May", "June", "July", "August
          "In", "nothing", "Once", "Every day", "Weekdays", "Weekends", "Clear", "Mostly clear", "Partly cloudy", "Cloudy", "Fog", "Drizzle", "Rain", "Heavy rain", "Snow", "Showers", "Heavy showers", "Snow showers", "Thunderstorm",
          # T800 modem UI: values built dynamically in Rust
          "Not set", "Connected", "Disconnected", "Connecting…", "MMS APN", "LTE", "3G", "2G", "Auto", "Modem mode",
+         "Tap to forget", "Connected · tap to disconnect", "Tap to connect", "Pairing…", "Tap to pair",
+         "Wi-Fi restarted", "Wi-Fi did not come back: restart the phone", "Restarting into Windows Phone",
+         "Boot menu not found: set it up again from the installer page", "Could not change the update channel",
+         "Test updates on: check for updates", "Back to stable updates", "graphics top speed not reported",
+         "Value", "Notifications on the lock screen", "Press power twice to open", "Night Light turns on", "Choose",
+         "Photos and files", "SMS", "Linux app", "Android app", "System app",
+         "Starting the download…", "Starting, about a minute", "Suspending…", "Ready: Android apps open at once",
+         "Set up. Open an Android app or the Store", "Set up failed. Check the Wi-Fi and tap Set up again",
+         "Set up failed, check the Wi-Fi and try again", "Ready to install", "Untitled",
+         "last opened", "Android, paused", "paused", "Charged", "Estimating, it takes a few minutes",
+         "Not reported by this battery", "Now", "%1 min", "%1 h", "%1 h %2 min", "%1 of %2 on, Battery Saver",
+         "%1 of %2 on", "%1 now, top %2", "%1 now", "Full in about %1", "About %1 left",
+         "Charging at %1 mA", "Using %1 mA", "%1 since Cheip OS was installed", "In %1 min", "In %1 h",
+         "In %1 h %2 min", "%1, at %2",
          "Share mobile data over USB", "Mobile data settings for this SIM", "Mobile data settings for %1",
          "Leave a field not set to use the operator default.", "Invalid value", "Network mode", "Access Point Names",
          "Voice network", "Registered", "Searching…", "Denied by network", "Not registered", "Unknown",
