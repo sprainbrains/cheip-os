@@ -739,10 +739,30 @@ static int t800_cam_resume(struct device *dev)
 	struct t800_cam *cam = dev_get_drvdata(dev);
 
 	if (cam) {
+		struct t800_cam_node *node = READ_ONCE(cam->active_node);
+
 		t800_cam_hw_ungate(cam);
-		if (cam->active_node)
-			t800_cam_hw_select_sensor(cam,
-						  cam->active_node->sensor);
+		if (node) {
+			t800_cam_hw_select_sensor(cam, node->sensor);
+			/*
+			 * Deep suspend powers off the CAM domain, so an active
+			 * stream loses CAM_A/CAM_UNI/TG state.  Re-arm the
+			 * engine with the buffer it was using and restart it;
+			 * t800_camrx_resume restarts the sensor/SENINF side.
+			 */
+			if (READ_ONCE(node->streaming)) {
+				dma_addr_t base = node->active ?
+						  node->active->dma :
+						  cam->starve_dma;
+
+				t800_cam_hw_reset(cam);
+				t800_cam_hw_arm(cam, node, base);
+				t800_cam_hw_start(cam);
+				dev_info(cam->dev,
+					 "%s capture restarted after resume\n",
+					 node->name);
+			}
+		}
 	}
 
 	return 0;

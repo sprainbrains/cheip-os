@@ -20,7 +20,7 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (25 patches in
 | Storage | Internal eMMC `userdata` (`p50`); microSD MSDC1 | Works | Rootfs is ext4 on internal `userdata`; `boot_a` (`p29`) holds `boot.img`. Stock GPT is unchanged. microSD works as removable storage. |
 | Suspend | deep `mem` / s2idle | Works | `t800-deep-suspend.ko` (SPM/SSPM/MCDI handshake + PSCI CPU_SUSPEND, loaded at boot via `fplus-t800-deep-suspend-load`) selects deep `mem`; falls back to `s2idle` without it. `fplus-t800-suspend` unbinds BTIF/magnetometer before sleep and restores them, re-initializes `mtu3` via `mtu3_reinit` and re-attaches the USB gadget after wake; `cheip-sleep` handles RTC alarms, screen-off state and auto-sleep guards (`no-sleep`, `sleep-plugged`, `sleep-with-ssh`). Verified 10/15/50 s deep sleeps, repeated cycles, `cheip-sleep`, USB/SSH, modem/LTE, shell, backlight and OVL IRQ state after resume. |
 | Headphone jack | MT6358 ACCDET | Not enabled | Jack detection (`t800-accdet`) and automatic speaker/headphone route are not built into this image. |
-| Camera | IMX214/OV8858 + CSI-RX | Works (main IMX214) | Baked camera DTB (`t800-camera.dtsi`), built-in `cam_mclk`/`t800_cam_pwr`/`t800_cam_gpio`, and autoloaded `t800_camrx`, `t800_cam`, `imx214`, `ov8858`, `ccs-pll`, `phy-mtk-mipi-csi-0-5` modules from `linux-fplus-t800`. IMX214 1920x1080 RAW10 -> V4L2 -> shell preview/photo works on cold boot without scripts; AWB/AE in shell (`i2c-14`). SMI LARB MMU bypass fixes zero frames; deep suspend resume re-inits sensors/SENINF and CAMSYS/LARB, verified capture after wake. OV8858 is bound and streaming but not yet exposed as a capture format. |
+| Camera | IMX214 (rear) + OV8858 (front) + CSI-RX | Works (both cameras) | Baked camera DTB (`t800-camera.dtsi`, sensors `orientation`/`rotation`, 9th `seninf` reg window), built-in `cam_mclk`/`t800_cam_pwr`/`t800_cam_gpio`, and autoloaded `t800_camrx`, `t800_cam`, `imx214`, `ov8858`, `ccs-pll`, `phy-mtk-mipi-csi-0-5` modules from `linux-fplus-t800`. `t800_cam` exposes two V4L2 nodes sharing CAM_A/TG: rear IMX214 1920x1080 `RG10` (`video0`) and front OV8858 1632x1224 `BG10` (`video1`), with SENINF route selection per active node. Shell uses `CHEIP_CAMERA_DEV_FRONT`/`CHEIP_CAMERA_ROTATE_FRONT`, AE for IMX214 (`i2c-14`) and OV8858 exposure/gain (`i2c-15`) plus software grey-world WB for front. Cold boot, preview/still and deep-suspend resume verified for both cameras; udev `video`/`v4l-subdev` permissions and an early `video4linux` uevent replay keep `/dev/v4l/by-path` links reliable. SMI LARB MMU bypass fixes zero frames. |
 | Modem / LTE | MT6771 modem (CCCI) | Works (mainline 7.3.6) | `t800_ccci`/`t800_ccmni` kernel modules (ccmni0..ccmni7) + standalone `fplus-t800-modemd` (stock `ccci_fsd`/`ccci_mdinit` runtime). `md1:4`, SIM, LTE attach and mobile data over the modem-assigned CCMNI interface work after cold boot: `AT+EGTYPE=1`, `AT+EIFCONFIG=3`, `AT+EIAREG=1`, `AT+EDALLOW=1` and `AT+EIAAPN` before the radio cycle; the APN is taken from prefs or derived from the IMSI/provider table on first boot. `+EIF` selects the matching `ccmniN`, then `AT+EIF=<ifid>,"ifst","up",1`; verified ping/DNS/HTTP on LTE. Incoming/outgoing calls and two-way voice audio work (`+EAIC` approval, `+CLCCS`/`+CLCC` polling, `ATA` retries, number normalization, `Hostless_Speech` voice route) and SMS/MMS transport lives in modemd. Cheip shell shows operator/2G-3G-LTE/bars, Network mode chooser and APN/MMS settings; mode changes apply immediately via `AT+ERAT` + CFUN cycle (no reboot). |
 | GPS | MT6631 GNSS + bionic `mnld` | Not working | Needs the Android bionic userspace from t800-linux/gps. |
 | Video decode | MTK VDEC | Not working | No mainline VDEC driver; software decode only. |
@@ -78,11 +78,12 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (25 patches in
   detach/`mtu3_reinit`/re-attach cycles were verified. The 45 s resume
   watchdog and hardware WDT guard the recovery path.
 - Camera: cold boot on the T800 brings up `i2c-14`/`i2c-15` camera buses,
-  both sensors, SENINF/ANA/CSI and `/dev/video0` automatically; V4L2/shell
-  preview and still capture return non-zero frames with the stock
+  both sensors, SENINF/ANA/CSI and both `/dev/v4l/by-path` capture nodes
+  automatically (rear IMX214 1920x1080 and front OV8858 1632x1224); V4L2 and
+  shell preview/still return non-zero frames for both cameras with the stock
   `CHEIP_CAMERA_*` environment. Deep sleep (`mem`) with the camera stack
-  loaded resumes USB/SSH and capture (sensor stream + SENINF/ANA/CSI +
-  CAMSYS/LARB are re-initialized in resume callbacks).
+  loaded resumes USB/SSH and capture for both sensors (sensor stream +
+  SENINF/ANA/CSI + CAMSYS/LARB are re-initialized in resume callbacks).
 - Kernel 7.3.6 + all 25 device patches builds with `Image` + modules + DTB;
   the DTS is compiled and wrapped as a MediaTek DTBO image for LK.
 - `device-fplus-t800` package is checked by `tools/device_check.py` and

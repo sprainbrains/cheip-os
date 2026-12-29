@@ -750,13 +750,12 @@ mod real {
                 }
                 let m = (r + g + b) / 3.0;
                 if m > 1.0 {
-                    let (sr, sg, sb) = ((m / r).max(0.01), (m / g).max(0.01), (m / b).max(0.01));
-                    let norm = (sr * sg * sb).cbrt();
-                    let fr = (sr / norm).sqrt().clamp(0.7, 1.4);
-                    let fg = (sg / norm).sqrt().clamp(0.7, 1.4);
-                    let fb = (sb / norm).sqrt().clamp(0.7, 1.4);
-                    wb_r = (wb_r * (fr / fg)).clamp(0.25, 4.0);
-                    wb_b = (wb_b * (fb / fg)).clamp(0.25, 4.0);
+                    // The statistics are taken after the current software
+                    // gains, so the grey-world correction is directly the
+                    // remaining ratio to the mean: one step reaches neutral
+                    // even when the preview callback lags behind the loop.
+                    wb_r = (wb_r * (m / r)).clamp(0.25, 4.0);
+                    wb_b = (wb_b * (m / b)).clamp(0.25, 4.0);
                 }
                 let y = (0.299 * r + 0.587 * g + 0.114 * b).max(0.01);
                 let ratio = (65.0 / y).powf(0.55).clamp(0.45, 2.2);
