@@ -40,6 +40,7 @@ source="https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz
 	0023-usb-mtu3-add-reinit-sysfs-for-resume-recovery.patch
 	0024-phy-mediatek-mipi-csi-rx-add-mt6771.patch
 	0025-misc-t800-camera-builtins.patch
+	0026-thermal-mediatek-reinit-banks-on-resume.patch
 	mt6771-fplus-t800.dts
 	t800-modem.dtsi
 	t800-camera.dtsi
@@ -173,6 +174,7 @@ a648f2ec071d4ec330c065477290e3d65615c9f124d4b2d81d5de7aee7b2c4ac94519fd8fa59a78d
 2ff3149ec3002d5b1b11a0529c365665700f7f56af01c3a0c4abb42350b04dee41fb1955968c61c0037430c0b6c9d5f87f2fe489fc3578617a41cba56977cfd0  0023-usb-mtu3-add-reinit-sysfs-for-resume-recovery.patch
 e91738a47e3e8e12ba71cdeab03fef8ce315b067fe83d2bd5cf49346b3caac6645eecf8a9053eada8e69202919ff6fe0fcd693dc70c45f5da98517266ea337be  0024-phy-mediatek-mipi-csi-rx-add-mt6771.patch
 bbb4a15b82b2837a0c1b64d992167bc03c880091bac9de846fdf66c80bc44a1a4e9de9d3c86980cacd1e8e7012d7c5534b80d07a313dd37c7bc66e9ef3158f10  0025-misc-t800-camera-builtins.patch
+63d82758d97940800ade7e7125f6e648fc6e5f52bcf0c3584ffe6310ee61eec9209c6adb70b7533e77c81d70cfb37f7dc7776c2535ae013422e90a07bcb3d544  0026-thermal-mediatek-reinit-banks-on-resume.patch
 04eed3b16d9113efff4554e243f3b03748930f34e6fc9dd177f63581e13bb101df3ec4766fa7b8c776fcd3e68da3b36d2f9c504f696e9bac85299e18b6921c30  mt6771-fplus-t800.dts
 622468a8d813988cd1ba50f17e9aa1041417151122cd2f8b8aebad652af1c478b2920218c6e9da75e0cb9dda24812961ad58aa392bdfc167aebdbe43c79c14ef  t800-modem.dtsi
 095be835d9e1de1e02d12b2766bb7b4a54d21235c8e57f7544c3a5bdaeacb5517a2e49df5cf7e71b702475b3ac3e146cb2e82ad1848c81a79100cb82dd838823  t800-camera.dtsi
