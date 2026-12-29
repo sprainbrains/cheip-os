@@ -792,7 +792,7 @@ export component CameraApp inherits Rectangle {
             background: Cam.mode == i ? #ffffff1f : transparent;
             animate background { duration: 160ms; }
             Text {
-                text: m; color: Cam.mode == i ? Theme.primary : #b8b8b8;
+                text: i == 0 ? @tr("Photo") : @tr("Video"); color: Cam.mode == i ? Theme.primary : #b8b8b8;
                 font-family: Theme.body; font-size: 14px; font-weight: Cam.mode == i ? 700 : 500;
             }
             TouchArea { clicked => { Cam.set-mode(i); } }
@@ -805,9 +805,9 @@ export component CameraApp inherits Rectangle {
         y: root.land ? 136px : root.cy - 26px;
         width: 52px; height: 52px; border-radius: 26px; clip: true;
         background: #1f1f1f; border-width: 2px; border-color: #ffffff50;
-        visible: !Cam.recording;
+        visible: !Cam.recording && !Shell.lock-camera;
         if Cam.has-last: Image { width: parent.width; height: parent.height; source: Cam.last; image-fit: cover; }
-        TouchArea { enabled: Cam.has-last; clicked => { Cam.open-last(); } }
+        TouchArea { enabled: Cam.has-last && !Shell.lock-camera; clicked => { Cam.open-last(); } }
     }
     shutter := Rectangle {
         x: root.cx - 38px; y: root.land ? max(200px, (root.height - 76px) / 2 + 20px) : root.cy - 38px; width: 76px; height: 76px;
@@ -832,7 +832,7 @@ export component CameraApp inherits Rectangle {
     }
 
     // the last photo or video, full screen: a tap closes it
-    if Cam.review: Rectangle {
+    if Cam.review && !Shell.lock-camera: Rectangle {
         background: #000;
         Image { y: 30px; width: parent.width; height: parent.height - 30px - 56px; source: Cam.review-image; image-fit: contain; }
         Text {
@@ -850,7 +850,7 @@ export component CameraApp inherits Rectangle {
 component TuneRow inherits Rectangle {
     in property <string> label;
     in property <string> value;
-    in property <float> val;
+    in-out property <float> val;
     in property <string> key;
     callback changed(string, float);
     height: 58px; border-radius: 18px; background: Theme.container-high;
@@ -858,7 +858,7 @@ component TuneRow inherits Rectangle {
     Text { x: parent.width - 152px; y: 7px; width: 136px; text: root.value; color: Theme.primary; font-family: Theme.body; font-size: 14px; font-weight: 600; horizontal-alignment: right; overflow: elide; }
     Slider {
         x: 12px; y: 28px; width: parent.width - 24px; track: 10px;
-        value: root.val;
+        value <=> root.val;
         changed(v) => { root.changed(root.key, v); }
     }
 }
@@ -899,35 +899,35 @@ export component CamTuneApp inherits Rectangle {
             TuneRow {
                 label: @tr("Colour (warm / cool)");
                 value: Cam.tune-temp-label;
-                val: Cam.tune-temp;
+                val <=> Cam.tune-temp;
                 key: "temp";
                 changed(k, v) => { Cam.tune-change(k, v); }
             }
             TuneRow {
                 label: @tr("Tint (green / magenta)");
                 value: Cam.tune-tint-label;
-                val: Cam.tune-tint;
+                val <=> Cam.tune-tint;
                 key: "tint";
                 changed(k, v) => { Cam.tune-change(k, v); }
             }
             TuneRow {
                 label: @tr("Saturation");
                 value: Cam.tune-sat-label;
-                val: Cam.tune-sat;
+                val <=> Cam.tune-sat;
                 key: "sat";
                 changed(k, v) => { Cam.tune-change(k, v); }
             }
             TuneRow {
                 label: @tr("Gamma");
                 value: Cam.tune-gamma-label;
-                val: Cam.tune-gamma;
+                val <=> Cam.tune-gamma;
                 key: "gamma";
                 changed(k, v) => { Cam.tune-change(k, v); }
             }
             TuneRow {
                 label: @tr("ISO");
                 value: Cam.tune-iso-label;
-                val: Cam.tune-iso;
+                val <=> Cam.tune-iso;
                 key: "iso";
                 changed(k, v) => { Cam.tune-change(k, v); }
             }

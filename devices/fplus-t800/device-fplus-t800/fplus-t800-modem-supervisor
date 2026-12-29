@@ -7,7 +7,23 @@ LOG=${T800_MODEM_LOG:-/var/log/fplus-t800-modem.log}
 PRELOAD=${T800_MODEM_PRELOAD:-$R/lib/libprop_shim.so}
 RUN=$T800_MODEM_RUN
 mkdir -p "$RUN" "$(dirname "$LOG")" 2>/dev/null || true
+LOCK=/run/fplus-t800-modem-restart.lock
 export LD_LIBRARY_PATH="$R/lib:$R/lib64:$R/system/lib:$R/system/lib64"
+
+lock_alive() {
+	pid=$(cat "$LOCK/pid" 2>/dev/null)
+	[ -n "$pid" ] && kill -0 "$pid" 2>/dev/null
+}
+
+lock_stale() {
+	[ -d "$LOCK" ] || return 1
+	lock_alive && return 1
+	pid=$(cat "$LOCK/pid" 2>/dev/null)
+	[ -n "$pid" ] && return 0
+	started=$(stat -c %Y "$LOCK" 2>/dev/null || echo 0)
+	now=$(date +%s 2>/dev/null || echo 0)
+	[ "$now" -gt 0 ] && [ "$started" -gt 0 ] && [ $((now - started)) -ge 5 ]
+}
 
 fsd_pid=; mdinit_pid=; stop=0
 
@@ -64,15 +80,48 @@ while [ "$stop" = 0 ]; do
 	# modem stack (daemons, CCCI module and MD) instead of leaving the phone
 	# without mobile network until a reboot.
 	if [ -r /sys/kernel/ccci/boot ] && grep -q 'md1:5' /sys/kernel/ccci/boot; then
+		if [ -d "$LOCK" ] && lock_stale; then
+			echo "$(date): removing stale modem restart lock" >> "$LOG"
+			rm -f "$LOCK/pid"
+			rmdir "$LOCK" 2>/dev/null || true
+		fi
 		now=$(date +%s 2>/dev/null || echo 0)
 		last=$(cat /run/fplus-t800-modem-restart-time 2>/dev/null || echo 0)
-		if [ "$now" -gt 0 ] && [ $((now - last)) -ge 20 ]; then
+		if [ "$now" -gt 0 ] && [ $((now - last)) -ge 60 ] && [ ! -d "$LOCK" ]; then
 			echo "$now" > /run/fplus-t800-modem-restart-time 2>/dev/null || true
 			echo "$(date): MD exception (md1:5), restarting modem stack" >> "$LOG"
-			stop=1
-			start-stop-daemon --start --background \
-				--exec /usr/libexec/fplus-t800-modem-restart >/dev/null 2>&1 || true
-			while :; do sleep 1; done
+			if start-stop-daemon --start --background \
+				--exec /usr/libexec/fplus-t800-modem-restart >/dev/null 2>&1; then
+				# start-stop-daemon returns at once: give the helper a few
+				# seconds to create its lock, then wait for it to finish.
+				grace=0
+				while [ ! -d "$LOCK" ] && [ "$grace" -lt 5 ]; do
+					sleep 1 &
+					wait $!
+					grace=$((grace + 1))
+				done
+				if [ -d "$LOCK" ]; then
+					waited=0
+					while [ -d "$LOCK" ] && [ "$waited" -lt 120 ]; do
+						sleep 1 &
+						wait $!
+						waited=$((waited + 1))
+					done
+					if [ -d "$LOCK" ]; then
+						echo "$(date): restart helper timed out after ${waited}s, stopping it" >> "$LOG"
+						pid=$(cat "$LOCK/pid" 2>/dev/null)
+						[ -n "$pid" ] && kill "$pid" 2>/dev/null
+						rm -f "$LOCK/pid"
+						rmdir "$LOCK" 2>/dev/null || true
+					fi
+				else
+					echo "$(date): restart helper did not acquire lock" >> "$LOG"
+				fi
+			else
+				echo "$(date): could not start modem restart helper" >> "$LOG"
+			fi
+			now=$(date +%s 2>/dev/null || echo 0)
+			echo "$now" > /run/fplus-t800-modem-restart-time 2>/dev/null || true
 		fi
 	fi
 	if [ -n "$fsd_pid" ] && ! kill -0 "$fsd_pid" 2>/dev/null; then

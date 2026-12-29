@@ -104,6 +104,8 @@ export global Sys {
     in-out property <int> low-warn: 15;
     // System page: live clocks and swap (limited while Battery Saver is on)
     in property <string> cpu-clock: "";
+    // highest CPU frequency in the current language's units (empty when unknown)
+    in property <string> cpu-top: "";
     in property <string> gpu-clock: "";
     in property <string> cores: "";
     in property <int> swap-used: 0;
@@ -1130,6 +1132,7 @@ export global Settings {
     in property <string> info-id: "";
     in property <string> info-glyph: "";
     in property <bool> info-android: false;
+    in property <bool> info-linux: false;
     // what this app may use (camera, microphone, network...): switches
     in property <[OptRow]> info-perms;
     in property <string> info-perm-note: "";

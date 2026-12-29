@@ -466,9 +466,10 @@ pub fn install_linux(pkg: &str) {
     let Some(c) = crate::linux_apps::CURATED.iter().find(|c| c.pkg == pkg) else { return };
     let id = crate::linux_apps::shell_id(c.pkg);
     let (pkg, name) = (c.pkg.to_string(), c.name.to_string());
-    set_busy(&id, Some(("Downloading…".into(), 0.02)));
+    let downloading = crate::i18n::tr("Downloading…");
+    set_busy(&id, Some((downloading.clone(), 0.02)));
     controller::toast_any(&crate::i18n::trf("Installing %1", &[&name]));
-    controller::work_notif(&id, "store", &name, "Downloading…", Some(0.0));
+    controller::work_notif(&id, "store", &name, &downloading, Some(0.0));
     let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
     {
         // progress: apk writes "done/total" to the progress file
@@ -486,9 +487,9 @@ pub fn install_linux(pkg: &str) {
                 });
                 if let Some(p) = p {
                     let p = p.clamp(0.02, 0.98);
-                    let text = if p < 0.9 { "Downloading…" } else { "Installing…" };
-                    set_busy(&id, Some((text.into(), p)));
-                    controller::work_notif(&id, "store", &name, text, Some(p));
+                    let text = if p < 0.9 { crate::i18n::tr("Downloading…") } else { crate::i18n::tr("Installing…") };
+                    set_busy(&id, Some((text.clone(), p)));
+                    controller::work_notif(&id, "store", &name, &text, Some(p));
                 }
             }
         });
@@ -627,8 +628,9 @@ fn install_blocking(app: App) {
         let key = format!("install:{id}");
         let name = app.name.clone();
         let note = |text: &str, p: Option<f32>| controller::work_notif(&key, "store", &name, text, p);
-        set_busy(&id, Some(("Downloading…".into(), 0.0)));
-        note("Downloading…", Some(0.0));
+        let downloading = crate::i18n::tr("Downloading…");
+        set_busy(&id, Some((downloading.clone(), 0.0)));
+        note(&downloading, Some(0.0));
         controller::toast_any(&crate::i18n::trf("Downloading %1", &[&name]));
         let path = dir().join(format!("{id}.apk"));
         let ok = (|| -> Option<()> {
@@ -681,9 +683,9 @@ fn install_blocking(app: App) {
         while !android_booted() && t.elapsed() < std::time::Duration::from_secs(420) {
             std::thread::sleep(std::time::Duration::from_secs(5));
         }
-        let verb = if updating { "Updating…" } else { "Installing…" };
-        set_busy(&id, Some((verb.into(), 0.9)));
-        note(verb, Some(0.9));
+        let verb = if updating { crate::i18n::tr("Updating…") } else { crate::i18n::tr("Installing…") };
+        set_busy(&id, Some((verb.clone(), 0.9)));
+        note(&verb, Some(0.9));
         let mut done = false;
         for _ in 0..3 {
             if crate::system::run("waydroid", &["app", "install", &path.to_string_lossy()]) {
@@ -1049,7 +1051,7 @@ pub fn wire(ui: &AppWindow) {
                     } else {
                         crate::i18n::trf("%1 apps can be updated: %2", &[&names.len().to_string(), &names.join(", ")])
                     };
-                    controller::work_notif("store-updates", "store", "App updates", &text, None);
+                    controller::work_notif("store-updates", "store", &crate::i18n::tr("App updates"), &text, None);
                 }
                 told = names.len();
             }

@@ -252,24 +252,6 @@ fn v4l2_pix_fmt(_dev: &Path) -> Option<(u32, u32, u32)> {
     None
 }
 
-/// GStreamer bayer2rgb format name for a V4L2 Bayer fourcc.
-fn bayer_format(fourcc: u32) -> Option<&'static str> {
-    let fcc = |a: u8, b: u8, c: u8, d: u8| -> u32 {
-        (a as u32) | ((b as u32) << 8) | ((c as u32) << 16) | ((d as u32) << 24)
-    };
-    if fourcc == fcc(b'R', b'G', b'1', b'0') {
-        Some("rggb10le")
-    } else if fourcc == fcc(b'B', b'A', b'1', b'0') {
-        Some("grbg10le")
-    } else if fourcc == fcc(b'G', b'B', b'1', b'0') {
-        Some("gbrg10le")
-    } else if fourcc == fcc(b'B', b'G', b'1', b'0') {
-        Some("bggr10le")
-    } else {
-        None
-    }
-}
-
 /// Degrees clockwise, plus a quarter, half or three quarter turn
 fn turned(rotation: u32, by: u32) -> u32 {
     (rotation + by % 360 / 90 * 90) % 360
@@ -567,22 +549,11 @@ mod real {
         gst::ElementFactory::make(name).build().map_err(|_| format!("GStreamer element {name} missing"))
     }
 
-    fn source(cam: &CamInfo, size: Option<(u32, u32)>) -> Result<gst::Element, String> {
+    fn source(cam: &CamInfo, _size: Option<(u32, u32)>) -> Result<gst::Element, String> {
         if let Some(dev) = &cam.dev {
-            // A bare V4L2 node: raw Bayer sensors need demosaicing first;
-            // finished formats go straight to scaling/conversion.
-            let desc = match super::v4l2_pix_fmt(Path::new(dev)).and_then(|(_, _, pf)| super::bayer_format(pf)) {
-                Some(fmt) => {
-                    let caps = match size {
-                        Some((w, h)) => format!("video/x-bayer,format={fmt},width={w},height={h}"),
-                        None => format!("video/x-bayer,format={fmt}"),
-                    };
-                    format!(
-                        "v4l2src device={dev} ! {caps} ! bayer2rgb ! videoscale n-threads=4 ! videoconvert n-threads=4"
-                    )
-                }
-                None => format!("v4l2src device={dev} ! videoscale n-threads=4 ! videoconvert n-threads=4"),
-            };
+            // A bare V4L2 node with finished frames (raw Bayer sensors take
+            // the dedicated raw_source/demosaic path above) or an ISP node.
+            let desc = format!("v4l2src device={dev} ! videoscale n-threads=4 ! videoconvert n-threads=4");
             return gst::parse::bin_from_description(&desc, true).map(|b| b.upcast()).map_err(|e| format!("camera {dev}: {e}"));
         }
         let src = make("libcamerasrc")?;
@@ -714,8 +685,8 @@ mod real {
 
     /// Fast preview demosaic at half resolution: every 2x2 sensor cell
     /// (one R, two G, one B) becomes one RGB pixel. This keeps the whole
-    /// sensor field of view at ~30-45 fps without a costly full-size
-    /// bayer2rgb pass.
+    /// sensor field of view at ~26-27 fps on the T800 without a costly
+    /// full-size bayer2rgb pass.
     fn process_bayer_half(
         raw: &[u8],
         w: u32,
@@ -1689,6 +1660,50 @@ mod real {
             frame.ok_or_else(|| format!("{w}x{h}: no frame"))
         }
     }
+    #[cfg(test)]
+    mod raw_tests {
+        use super::*;
+
+        fn raw_from_pattern(pat: BayerPattern, w: u32, h: u32, val: [u16; 3]) -> Vec<u8> {
+            let mut raw = vec![0u8; w as usize * h as usize * 2];
+            for y in 0..h as usize {
+                for x in 0..w as usize {
+                    let v = val[pat.color(x, y) as usize];
+                    let i = (y * w as usize + x) * 2;
+                    raw[i..i + 2].copy_from_slice(&v.to_le_bytes());
+                }
+            }
+            raw
+        }
+
+        #[test]
+        fn half_demosaic_handles_all_bayer_patterns() {
+            for pat in [BayerPattern::Rggb, BayerPattern::Grbg, BayerPattern::Gbrg, BayerPattern::Bggr] {
+                let raw = raw_from_pattern(pat, 4, 4, [1023, 1023, 64]);
+                let (w, h, out) = process_bayer_half(&raw, 4, 4, pat, false, &Tuning::default(), None).unwrap();
+                assert_eq!((w, h), (2, 2));
+                assert_eq!(&out[0..4], &[255, 255, 0, 255], "{pat:?}");
+            }
+        }
+
+        #[test]
+        fn full_demosaic_matches_preview_colour_at_edges_and_center() {
+            for pat in [BayerPattern::Rggb, BayerPattern::Grbg, BayerPattern::Gbrg, BayerPattern::Bggr] {
+                let raw = raw_from_pattern(pat, 6, 4, [1023, 1023, 64]);
+                let (w, h, out) = process_bayer_full(&raw, 6, 4, pat, false, &Tuning::default()).unwrap();
+                assert_eq!((w, h), (6, 4));
+                for px in out.chunks_exact(4) {
+                    assert_eq!(px, &[255, 255, 0, 255], "{pat:?}");
+                }
+            }
+        }
+
+        #[test]
+        fn demosaic_rejects_short_buffers() {
+            assert!(process_bayer_half(&[0u8; 8], 4, 4, BayerPattern::Rggb, false, &Tuning::default(), None).is_none());
+            assert!(process_bayer_full(&[0u8; 8], 4, 4, BayerPattern::Rggb, false, &Tuning::default()).is_none());
+        }
+    }
 }
 
 #[cfg(test)]
@@ -1728,6 +1743,16 @@ mod tests {
     #[test]
     fn turn_leaves_a_bad_frame_alone() {
         assert_eq!(turn(4, 4, vec![1, 2, 3], 90, false), (4, 4, vec![1, 2, 3]));
+    }
+
+    #[test]
+    fn tuning_clamps_and_restores_defaults() {
+        let d = super::Tuning::default();
+        super::set_tuning(super::Tuning { temperature: 150.0, tint: -20.0, saturation: 250.0, gamma: 9.0, iso: 40 });
+        let t = super::tuning();
+        assert_eq!((t.temperature, t.tint, t.saturation, t.gamma, t.iso), (100.0, 0.0, 200.0, 3.5, 100));
+        super::set_tuning(d);
+        assert_eq!(super::tuning(), d);
     }
 
     #[test]

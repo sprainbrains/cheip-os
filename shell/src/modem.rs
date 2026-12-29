@@ -104,9 +104,21 @@ pub static AIRPLANE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 static LAST_IMSI: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
 fn pref(key: &str) -> Option<String> {
-    let st = crate::controller::shared()?;
-    let s = st.try_borrow().ok()?;
-    s.store.data.prefs.get(key).cloned()
+    if let Some(st) = crate::controller::shared() {
+        if let Ok(s) = st.try_borrow() {
+            return s.store.data.prefs.get(key).cloned();
+        }
+    }
+    // Background threads have no UI state: read the saved preferences.
+    let path = crate::store::Store::data_dir().join("data.json");
+    let text = std::fs::read_to_string(path).ok()?;
+    let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+    v.get("prefs")?.get(key)?.as_str().map(String::from)
+}
+
+/// Whether mobile data is enabled in the saved preferences.
+pub fn data_enabled() -> bool {
+    pref("t_dati").map(|v| v == "1").unwrap_or(false)
 }
 
 /// Called every few seconds with the modem status, on the modem thread.
@@ -754,7 +766,12 @@ pub fn ensure_data_connection() -> bool {
         .map(|o| String::from_utf8_lossy(&o.stdout).lines().any(|l| l.trim() == "Mobile data"))
         .unwrap_or(false);
     if have {
-        return true;
+        // A saved profile may be inactive after a modem restart: bring it up.
+        return Command::new("nmcli")
+            .args(["connection", "up", "Mobile data"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false);
     }
     let up = |apn: &str| -> bool {
         let user = pref("apn_user").map(|v| v.trim().to_string()).unwrap_or_default();

@@ -369,8 +369,6 @@ impl State {
     /// Aggiunge una notifica all'elenco, senza suoni né banner
     pub fn notify(&mut self, app_id: &str, title: &str, text: &str) -> NotifItem {
         let now = Local::now();
-        let title = crate::i18n::tr(title);
-        let text = crate::i18n::tr(text);
         let item = NotifItem {
             id: self.next_notif,
             app: title.into(),
@@ -398,9 +396,7 @@ thread_local! {
 /// one card per `key`, updated in place; `p` from 0 to 1, or None when done
 /// (the card stays with its final text). Callable from any thread
 pub fn work_notif(key: &str, app_id: &str, title: &str, text: &str, p: Option<f32>) {
-    let title = crate::i18n::tr(title);
-    let text = crate::i18n::tr(text);
-    let (key, app_id, title, text) = (key.to_string(), app_id.to_string(), title, text);
+    let (key, app_id, title, text) = (key.to_string(), app_id.to_string(), title.to_string(), text.to_string());
     let _ = slint::invoke_from_event_loop(move || {
         let Some(ui) = ui_handle() else { return };
         let Some(st) = shared() else { return };
@@ -801,7 +797,7 @@ pub fn take_screenshot(ui: &AppWindow) {
                 return;
             }
             if let Ok(mut s) = st.try_borrow_mut() {
-                post(&ui, &mut s, "files", "Screenshot saved", "In Pictures, Screenshots", crate::feedback::Sound::Lock);
+                post(&ui, &mut s, "files", &crate::i18n::tr("Screenshot saved"), &crate::i18n::tr("In Pictures, Screenshots"), crate::feedback::Sound::Lock);
             }
             crate::ctl_files::index(&ui, &st, true);
         });
@@ -1378,6 +1374,9 @@ fn android_words(s: &str) -> String {
     if let Some((a, b)) = s.strip_suffix(" MB").and_then(|x| x.split_once(" of ")) {
         return crate::i18n::trf("%1 of %2 MB", &[a, b]);
     }
+    if let Some(a) = s.strip_suffix(" MB so far") {
+        return crate::i18n::trf("%1 MB downloaded so far", &[a]);
+    }
     crate::i18n::tr(s)
 }
 
@@ -1425,10 +1424,10 @@ fn android_setup_watch() {
         let log = std::fs::read_to_string("/run/cheip-android-setup.log").unwrap_or_default();
         if let Some(l) = log.lines().rev().find(|l| l.starts_with("cheip-exit")) {
             if l.trim() == "cheip-exit 0" {
-                work_notif("android-setup", "settings", "Android", "Set up. Open an Android app or the Store", None);
+                work_notif("android-setup", "settings", &crate::i18n::tr("Android"), &crate::i18n::tr("Set up. Open an Android app or the Store"), None);
                 toast_any("Android is set up");
             } else {
-                work_notif("android-setup", "settings", "Android", "Set up failed. Check the Wi-Fi and tap Set up again", None);
+                work_notif("android-setup", "settings", &crate::i18n::tr("Android"), &crate::i18n::tr("Set up failed. Check the Wi-Fi and tap Set up again"), None);
                 toast_any("Android set up failed");
             }
             android_phase_any("", -1.0, "");
@@ -1444,7 +1443,7 @@ fn android_setup_watch() {
             })
             .unwrap_or(-1.0);
         let phase = if text.starts_with("Downloading") { "download" } else { "setup" };
-        work_notif("android-setup", "settings", "Android", &text, Some(if p >= 0.0 { p } else { 0.0 }));
+        work_notif("android-setup", "settings", &crate::i18n::tr("Android"), &android_words(&text), Some(if p >= 0.0 { p } else { 0.0 }));
         android_phase_any(phase, p, &text.replace("Downloading Android: ", ""));
         if t.elapsed() > std::time::Duration::from_secs(3 * 3600) {
             return;
@@ -1483,24 +1482,32 @@ pub fn start_hw_thread() {
     // the modem on its own, often: the SIM PIN screen must come up right
     // after the start, not half a minute later
     let _ = std::thread::Builder::new().name("modem".into()).spawn(|| {
-        let mut was_present = true;
+        let mut was_present: Option<bool> = None;
+        let mut last_data_try: Option<std::time::Instant> = None;
         loop {
             if let Ok(modem) = std::panic::catch_unwind(crate::modem::status) {
                 // After a modem exception/restart the new modem has no data
                 // bearer yet: bring it up again when mobile data is enabled.
-                if modem.present && !was_present && modem.data != "up" && modem.data != "connecting" {
-                    let data_on = shared()
-                        .and_then(|st| st.try_borrow().ok().and_then(|s| s.store.data.prefs.get("t_dati").cloned()))
-                        .map(|v| v == "1")
-                        .unwrap_or(false);
-                    if data_on && !crate::modem::AIRPLANE.load(std::sync::atomic::Ordering::Relaxed) {
-                        std::thread::spawn(|| {
-                            std::thread::sleep(std::time::Duration::from_secs(2));
+                // The offline window can be shorter than this poll, so also
+                // retry while the bearer is down (at most every 30 s).
+                let data_on = crate::modem::data_enabled();
+                let data_down = modem.present
+                    && modem.failed.is_empty()
+                    && modem.lock.is_empty()
+                    && modem.data != "up"
+                    && modem.data != "connecting";
+                let after_restart = was_present == Some(false) && modem.present;
+                let retry_due = last_data_try.map_or(true, |t| t.elapsed() >= std::time::Duration::from_secs(30));
+                if data_on && data_down && !crate::modem::AIRPLANE.load(std::sync::atomic::Ordering::Relaxed) && (after_restart || retry_due) {
+                    last_data_try = Some(std::time::Instant::now());
+                    std::thread::spawn(|| {
+                        std::thread::sleep(std::time::Duration::from_secs(2));
+                        if crate::modem::data_enabled() && !crate::modem::AIRPLANE.load(std::sync::atomic::Ordering::Relaxed) {
                             crate::modem::ensure_data_connection();
-                        });
-                    }
+                        }
+                    });
                 }
-                was_present = modem.present;
+                was_present = Some(modem.present);
                 let _ = std::panic::catch_unwind(|| crate::modem::keep_up(&modem));
                 SLOW.lock().unwrap_or_else(|e| e.into_inner()).1 = Some(modem);
             }
@@ -1610,7 +1617,7 @@ fn check_usb_host(ui: &AppWindow) {
     } else {
         crate::i18n::tr("Charging. Tap to turn on File transfer")
     };
-    s.notify("usb", "Connected to a computer", &text);
+    s.notify("usb", &crate::i18n::tr("Connected to a computer"), &text);
     push_notifs(ui, &s);
 }
 
@@ -1759,6 +1766,7 @@ fn clock_texts(ui: &AppWindow, c: &crate::system::ClockInfo) {
     } else {
         crate::i18n::tr("Not reported")
     }.into());
+    s.set_cpu_top(if c.cpu_max_mhz > 0 { mhz(c.cpu_max_mhz) } else { String::new() }.into());
     s.set_gpu_clock(match (c.gpu_mhz, c.gpu_max_mhz) {
         (Some(cur), Some(max)) => trf("%1 now, top %2", &[&mhz(cur), &mhz(max)]),
         (Some(cur), None) => trf("%1 now", &[&mhz(cur)]),
@@ -1878,7 +1886,7 @@ fn push_hw(ui: &AppWindow) {
             if let Some(st) = shared() {
                 if let Ok(mut st) = st.try_borrow_mut() {
                     let snd = if s.get_snd_lowbat() { crate::feedback::Sound::LowBattery } else { crate::feedback::Sound::Notification };
-                    post(ui, &mut st, "settings", "Battery low", &crate::i18n::trf("%1% left. Connect the charger.", &[&level.to_string()]), snd);
+                    post(ui, &mut st, "settings", &crate::i18n::tr("Battery low"), &crate::i18n::trf("%1% left. Connect the charger.", &[&level.to_string()]), snd);
                 }
             }
         }
@@ -2398,7 +2406,7 @@ pub fn push_recents(ui: &AppWindow, st: &State) {
         .enumerate()
         .map(|(i, r)| RecentItem {
             id: r.id.clone().into(),
-            name: r.name.clone().into(),
+            name: if SYSTEM_APPS.iter().any(|(a, _, _)| *a == r.id) { crate::i18n::tr(&r.name) } else { r.name.clone() }.into(),
             glyph: glyph(ui, &r.id),
             mem: crate::ctl_mem::app_mem(&r.id, r.android, st.live),
             state: crate::i18n::tr(if i == 0 { "last opened" } else if r.android { "Android, paused" } else { "paused" }).into(),
@@ -2750,10 +2758,10 @@ fn check_update(ui: &AppWindow, live: bool) {
                         if st.store.data.prefs.get("apps_told").map(|v| v.as_str()) != Some(m.version.as_str()) {
                             st.store.data.prefs.insert("apps_told".into(), m.version.clone());
                             st.store.save();
-                            let ups: Vec<(String, String)> = SYSTEM_APPS.iter().filter(|a| !removed(a.0)).filter_map(|a| crate::appinfo::update(a.0).map(|i| (a.1.to_string(), i.version))).collect();
+                            let ups: Vec<(String, String)> = SYSTEM_APPS.iter().filter(|a| !removed(a.0)).filter_map(|a| crate::appinfo::update(a.0).map(|i| (crate::i18n::tr(a.1), i.version))).collect();
                             match ups.len() {
                                 0 => {}
-                                1 => { post(&ui, &mut st, "store", &format!("{} {}", ups[0].0, ups[0].1), "Update ready. Open the Store to install it", crate::feedback::Sound::Notification); }
+                                1 => { post(&ui, &mut st, "store", &format!("{} {}", ups[0].0, ups[0].1), &crate::i18n::tr("Update ready. Open the Store to install it"), crate::feedback::Sound::Notification); }
                                 n => {
                                     let names: Vec<&str> = ups.iter().map(|u| u.0.as_str()).take(4).collect();
                                     post(&ui, &mut st, "store", &crate::i18n::trf("%1 app updates", &[&n.to_string()]), &names.join(", "), crate::feedback::Sound::Notification);
@@ -2770,7 +2778,7 @@ fn check_update(ui: &AppWindow, live: bool) {
                     if !s.get_update_available() {
                         if let Some(st) = shared() {
                             let mut st = st.borrow_mut();
-                            st.notify("settings", "System update", &crate::i18n::trf("Cheip OS %1 is ready to install", &[&m.version]));
+                            st.notify("settings", &crate::i18n::tr("System update"), &crate::i18n::trf("Cheip OS %1 is ready to install", &[&m.version]));
                             push_notifs(&ui, &st);
                         }
                     }
@@ -3558,7 +3566,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         if start {
             android_phase(&ui, "starting", -1.0, "Starting, about a minute");
             toast(&ui, "Starting Android");
-            work_notif("android", "settings", "Android", "Starting…", Some(0.0));
+            work_notif("android", "settings", &crate::i18n::tr("Android"), &crate::i18n::tr("Starting…"), Some(0.0));
         } else {
             android_phase(&ui, "stopping", -1.0, "Suspending…");
         }
@@ -3575,14 +3583,14 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
                         break;
                     }
                     let p = (t.elapsed().as_secs_f32() / 240.0).min(0.95);
-                    work_notif("android", "settings", "Android", "Starting…", Some(p));
+                    work_notif("android", "settings", &crate::i18n::tr("Android"), &crate::i18n::tr("Starting…"), Some(p));
                     std::thread::sleep(std::time::Duration::from_secs(4));
                 }
                 if ok {
-                    work_notif("android", "settings", "Android", "Ready: Android apps open at once", None);
+                    work_notif("android", "settings", &crate::i18n::tr("Android"), &crate::i18n::tr("Ready: Android apps open at once"), None);
                     toast_any("Android is ready");
                 } else {
-                    work_notif("android", "settings", "Android", crate::system::dev_str("Android did not start. Try again, or restart the phone"), None);
+                    work_notif("android", "settings", &crate::i18n::tr("Android"), &crate::i18n::tr(crate::system::dev_str("Android did not start. Try again, or restart the phone")), None);
                     toast_any("Android did not start");
                 }
             } else {
@@ -3611,7 +3619,13 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             ui.global::<Shell>().invoke_open_app("browser".into(), x, y, size);
             return;
         }
-        let Some((_, name, android, icon)) = catalog().into_iter().find(|(a, _, _, _)| a == id.as_str()) else { return };
+        let Some((_, name, android, icon)) = catalog().into_iter().find(|(a, _, _, _)| a == id.as_str()) else {
+            // Lock-screen camera exists only when the Camera app is installed.
+            if ui.global::<Shell>().get_lock_camera() && id.as_str() == "camera" {
+                ui.global::<Shell>().set_lock_camera(false);
+            }
+            return;
+        };
         // the app's own icon on its splash (Android: from the APK)
         match icon.as_deref().and_then(|p| Image::load_from_path(p).ok()) {
             Some(img) => {
@@ -3732,6 +3746,9 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         }
     });
     shell.on_open_notification(with!(ui, st, |ui, s, id| {
+        if ui.global::<Shell>().get_lock_camera() {
+            return;
+        }
         let Some(n) = s.notifs.iter().find(|n| n.id == id).cloned() else { return };
         s.notifs.retain(|x| x.id != id);
         push_notifs(&ui, &s);
@@ -4060,6 +4077,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         set.set_info_id(id.clone());
         set.set_info_name(name.into());
         set.set_info_android(android);
+        set.set_info_linux(id.as_str().starts_with("linux."));
         set.set_info_kind(crate::i18n::tr(if android { "Android app" } else if id.as_str().starts_with("linux.") { "Linux app" } else { "System app" }).into());
         set.set_info_glyph(glyph(&ui, &id));
         drop(s);

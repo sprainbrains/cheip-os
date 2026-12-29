@@ -8,7 +8,7 @@
                           gone ones dropped, translations kept)
   tools/i18n.py check     the share of strings each language has translated
 
-Strings set from Rust code are not covered yet (see docs/guides/TRANSLATE.md).
+Visible strings set from Rust code (tr/trf, toasts, notifications and the Settings page helpers) are extracted too.
 """
 import glob, os, re, sys
 
@@ -93,6 +93,9 @@ def rust_strings(seen):
         settings = f in RUST
         for m in re.finditer(HELPERS, src):
             if not settings and m.group(1) not in ("tr", "trf", "toast", "toast_any", "post", "notify", "work_notif", "android_phase"):
+                continue
+            # HTTP clients call agent.post(...), not the notification helper
+            if m.group(1) == "post" and m.start() > 0 and src[m.start() - 1] == ".":
                 continue
             i = j = m.end(); depth = 1
             while j < len(src) and depth:

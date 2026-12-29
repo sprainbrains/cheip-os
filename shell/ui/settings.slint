@@ -955,10 +955,10 @@ Header { text: @tr("What uses the space"); }
         HorizontalLayout {
             alignment: center; spacing: 10px; height: 64px; padding-bottom: 14px;
             PillButton { label: @tr("Open"); icon: Icons.play-f; solid: true; clicked => { Shell.open-app(Settings.info-id, root.width / 2 - 28px, 300px, 56px); } }
-            if Settings.info-android || Settings.info-kind == "Linux app": PillButton { label: @tr("Uninstall"); icon: Icons.trash; active: true; clicked => { Shell.uninstall(Settings.info-id); } }
+            if Settings.info-android || Settings.info-linux: PillButton { label: @tr("Uninstall"); icon: Icons.trash; active: true; clicked => { Shell.uninstall(Settings.info-id); } }
         }
-        InfoItem { first: true; label: @tr("Storage"); value: Settings.info-android ? @tr("Managed by Android") : Settings.info-kind == "Linux app" ? @tr("Installed from the Linux repositories") : @tr("Part of Cheip OS"); }
-        InfoItem { last: true; label: @tr("Version"); value: Settings.info-android ? @tr("From Android") : Settings.info-kind == "Linux app" ? @tr("Updated with the system") : Sys.version; }
+        InfoItem { first: true; label: @tr("Storage"); value: Settings.info-android ? @tr("Managed by Android") : Settings.info-linux ? @tr("Installed from the Linux repositories") : @tr("Part of Cheip OS"); }
+        InfoItem { last: true; label: @tr("Version"); value: Settings.info-android ? @tr("From Android") : Settings.info-linux ? @tr("Updated with the system") : Sys.version; }
         // what the app may use, each with its switch
         if Settings.info-perms.length > 0 || Settings.info-perm-note != "": Text {
             height: 44px; text: @tr("Permissions"); color: Theme.primary; font-family: Theme.body; font-size: 14px; font-weight: 600; vertical-alignment: bottom;

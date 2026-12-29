@@ -252,12 +252,14 @@ const ISO_STEPS: [u32; 6] = [0, 100, 200, 400, 800, 1600];
 
 fn saved_tuning() -> Tuning {
     let d = Tuning::default();
+    let iso = pref_i_def("cam_tune_iso", 0).max(0) as u32;
+    let iso = if ISO_STEPS.contains(&iso) { iso } else { 0 };
     Tuning {
-        temperature: pref_i_def("cam_tune_temp", d.temperature.round() as i32) as f32,
-        tint: pref_i_def("cam_tune_tint", d.tint.round() as i32) as f32,
-        saturation: pref_i_def("cam_tune_sat", d.saturation.round() as i32) as f32,
-        gamma: pref_i_def("cam_tune_gamma", (d.gamma * 100.0).round() as i32) as f32 / 100.0,
-        iso: pref_i_def("cam_tune_iso", 0) as u32,
+        temperature: (pref_i_def("cam_tune_temp", d.temperature.round() as i32) as f32).clamp(0.0, 100.0),
+        tint: (pref_i_def("cam_tune_tint", d.tint.round() as i32) as f32).clamp(0.0, 100.0),
+        saturation: (pref_i_def("cam_tune_sat", d.saturation.round() as i32) as f32).clamp(0.0, 200.0),
+        gamma: (pref_i_def("cam_tune_gamma", (d.gamma * 100.0).round() as i32) as f32 / 100.0).clamp(0.5, 3.5),
+        iso,
     }
 }
 
@@ -353,7 +355,7 @@ fn tick() {
     let sh = ui.global::<Shell>();
     let c = ui.global::<Cam>();
     let app = sh.get_app_id().to_string();
-    let is_tune = app == "camcfg";
+    let is_tune = sh.get_app_open() && app == "camcfg";
     let tune_switch = ST.with(|st| {
         let mut s = st.borrow_mut();
         if is_tune && !s.tuning_open {
@@ -379,8 +381,10 @@ fn tick() {
             if s.preview.is_some() || c.get_live() {
                 stop_all(&ui, &mut s);
             }
-            if c.get_review() && !sh.get_app_open() {
+            if c.get_review() && (!sh.get_app_open() || sh.get_lock_camera()) {
                 c.set_review(false);
+                c.set_review_image(Image::default());
+                c.set_review_title("".into());
             }
             return;
         }
@@ -628,6 +632,12 @@ pub fn wire(ui: &AppWindow, live: bool) {
         }
     });
     c.on_open_last(|| {
+        // The lock-screen camera must not expose the user's gallery: only
+        // photos taken in this unlocked session may be reviewed.
+        let Some(ui) = ui_handle() else { return };
+        if ui.global::<Shell>().get_lock_camera() {
+            return;
+        }
         let Some(p) = camera::latest() else { return };
         let is_video = p.extension().is_some_and(|e| e == "mp4");
         if is_video {
@@ -641,6 +651,9 @@ pub fn wire(ui: &AppWindow, live: bool) {
                 }
                 let _ = slint::invoke_from_event_loop(move || {
                     let Some(ui) = ui_handle() else { return };
+                    if ui.global::<Shell>().get_lock_camera() {
+                        return;
+                    }
                     if let Some(shared) = crate::controller::shared() {
                         let mut st = shared.borrow_mut();
                         crate::ctl_files::open_video(&ui, &mut st, &p);
@@ -657,11 +670,14 @@ pub fn wire(ui: &AppWindow, live: bool) {
             let pic = img.map(|i| i.thumbnail(1080, 1920).to_rgba8()).map(|t| (t.width(), t.height(), t.into_raw()));
             let _ = slint::invoke_from_event_loop(move || {
                 let Some(ui) = ui_handle() else { return };
+                if ui.global::<Shell>().get_lock_camera() {
+                    return;
+                }
                 let c = ui.global::<Cam>();
                 if let Some((w, h, d)) = pic {
                     c.set_review_image(image(w, h, &d));
                 }
-                c.set_review_title(format!("{title} · in Pictures").into());
+                c.set_review_title(crate::i18n::trf("%1 · in Pictures", &[&title]).into());
                 c.set_review(true);
             });
         });

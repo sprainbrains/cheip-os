@@ -350,27 +350,6 @@ fn zram_steps() -> [u32; 5] {
     [0, base / 4, base / 2, base * 3 / 4, base]
 }
 
-/// "787 MHz now, top 1.19 GHz" and "2 of 4 on" as read in the current
-/// language (the readings are kept as written: the About page takes the top
-/// speed out of them)
-fn clock_words(s: &str) -> String {
-    if let Some((a, b)) = s.split_once(" now, top ") {
-        return trf("%1 now, top %2", &[a, b]);
-    }
-    if let Some(a) = s.strip_suffix(" now") {
-        return trf("%1 now", &[a]);
-    }
-    let (t, saver) = match s.strip_suffix(", Battery Saver") {
-        Some(t) => (t, true),
-        None => (s, false),
-    };
-    let words = match t.strip_suffix(" on").and_then(|x| x.split_once(" of ")) {
-        Some((a, b)) => trf("%1 of %2 on", &[a, b]),
-        None => tr(t),
-    };
-    if saver { format!("{words}, {}", tr("Battery Saver")) } else { words }
-}
-
 fn mb_label(mb: u32) -> String {
     match mb {
         0 => tr("Off"),
@@ -550,6 +529,8 @@ fn opt_picked(ui: &AppWindow, s: &mut State, k: &str, val: &str) {
                     show(&ui, &s);
                 }
             }
+            // Re-render the translated CPU/GPU/cores lines in the new language.
+            crate::controller::refresh_hw_now(&ui);
             let w2 = ui.as_weak();
             slint::Timer::single_shot(std::time::Duration::from_millis(600), move || {
                 if let Some(ui) = w2.upgrade() {
@@ -1040,9 +1021,9 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                 // both lived in the device tree and could stop the phone from
                 // starting before any guard ran (03/12): off until they are
                 // made safe, with the reason
-                val("", "Processor", &clock_words(&sysg.get_cpu_clock())),
-                val("", "Cores", &clock_words(&sysg.get_cores())),
-                val("", "Graphics", &clock_words(&sysg.get_gpu_clock())),
+                val("", "Processor", &sysg.get_cpu_clock()),
+                val("", "Cores", &sysg.get_cores()),
+                val("", "Graphics", &sysg.get_gpu_clock()),
             ]);
             // Graphics overclock: off with the reason until it can be turned on
             // safely. Deep sleep: read from this phone's processor. A phone
@@ -1120,15 +1101,14 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
         "about" => {
             let sysg = ui.global::<Sys>();
             let cores = std::fs::read_dir("/sys/devices/system/cpu").map(|d| d.flatten().filter(|e| { let n = e.file_name().to_string_lossy().to_string(); n.starts_with("cpu") && n[3..].chars().all(|c| c.is_ascii_digit()) && n.len() > 3 }).count()).unwrap_or(0);
-            let top = sysg.get_cpu_clock().to_string();
-            let top = top.rsplit("top ").next().unwrap_or("").to_string();
+            let top = sysg.get_cpu_top().to_string();
             let size = ui.window().size();
             let arch = if cfg!(target_arch = "aarch64") { tr("64-bit (aarch64)") } else if cfg!(target_arch = "arm") { tr("32-bit (armv7)") } else { std::env::consts::ARCH.to_string() };
             (crate::system::dev_text("About phone"), vec![
                 h("This device"),
                 val("act:devname", "Device name", &device_name(st)),
                 val("", "Model", &sysg.get_model()),
-                val("", "Processor", &if cores > 0 && !top.is_empty() && top != "Not reported" { trf("%1 cores, up to %2", &[&cores.to_string(), &top]) } else if cores > 0 { trf("%1 cores", &[&cores.to_string()]) } else { "Not reported".into() }),
+                val("", "Processor", &if cores > 0 && !top.is_empty() { trf("%1 cores, up to %2", &[&cores.to_string(), &top]) } else if cores > 0 { trf("%1 cores", &[&cores.to_string()]) } else { tr("Not reported") }),
                 val("", "Memory", &format!("{} MB", sysg.get_mem_total())),
                 val("", "Storage", &ui.global::<Settings>().get_storage_total()),
                 val("", "Screen", &format!("{} x {}", size.width.min(size.height), size.width.max(size.height))),
@@ -1998,6 +1978,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             set.set_info_id(id.into());
             set.set_info_name(name.into());
             set.set_info_android(android);
+            set.set_info_linux(id.starts_with("linux."));
             set.set_info_kind(tr(if android { "Android app" } else if id.starts_with("linux.") { "Linux app" } else { "System app" }).into());
             set.set_info_glyph(glyph(&ui, id));
             app_perms(&ui, id, android);
