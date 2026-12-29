@@ -173,10 +173,42 @@ extern u32 g_reg_1018_val;
 #define UNI_RAWI_CON2_VAL		0x00a0a000
 #define UNI_RAWI_CON3_VAL		0x00a0a000
 
+#define T800_CAM_SENSORS		2
+/* Largest active frame mode: IMX214 1920x1080 RAW10 in 16-bit containers. */
+#define T800_CAM_STARVE_SIZE		(1920U * 1080U * 2U)
+
 struct cam_buffer {
 	struct vb2_v4l2_buffer	vb;
 	struct list_head	node;
 	dma_addr_t		dma;
+};
+
+struct t800_cam;
+
+struct t800_cam_node {
+	struct t800_cam		*cam;
+	unsigned int		sensor;		/* 0 = rear IMX214, 1 = front OV8858 */
+	const char		*name;
+
+	/* V4L2 capture node */
+	struct video_device	vdev;
+	struct vb2_queue	vbq;
+	spinlock_t		qlock;
+	struct list_head	queued;		/* buffers ready for DMA */
+	struct cam_buffer	*active;	/* buffer DMA writes now */
+	bool			streaming;
+	u32			sequence;
+
+	/* Fixed sensor mode and current crop in it. */
+	u32			sensor_w;
+	u32			sensor_h;
+	u32			cap_w;
+	u32			cap_h;
+	u32			cap_x;
+	u32			cap_y;
+	u32			cap_bpl;	/* bytes per line */
+	u32			cap_size;	/* bpl * height */
+	u32			pixelformat;
 };
 
 struct t800_cam {
@@ -201,22 +233,11 @@ struct t800_cam {
 
 	struct mutex		lock;		/* register access serialization */
 
-	/* V4L2 capture node (t800_cam_v4l2.c) */
+	/* V4L2 capture nodes (t800_cam_v4l2.c), sharing one CAM_A/TG. */
 	struct v4l2_device	v4l2_dev;
-	struct video_device	vdev;
-	struct vb2_queue	vbq;
 	struct mutex		vb_lock;
-	spinlock_t		qlock;
-	struct list_head	queued;		/* buffers ready for DMA */
-	struct cam_buffer	*active;	/* buffer DMA writes now */
-	bool			streaming;
-	u32			sequence;
-	u32			cap_w;
-	u32			cap_h;
-	u32			cap_x;		/* crop origin in the 1920x1080 frame */
-	u32			cap_y;
-	u32			cap_bpl;	/* bytes per line */
-	u32			cap_size;	/* bpl * height */
+	struct t800_cam_node	nodes[T800_CAM_SENSORS];
+	struct t800_cam_node	*active_node;
 	u32			ctl_misc_saved;	/* CTL_MISC before we touched it */
 };
 
@@ -226,15 +247,17 @@ void t800_cam_wr(struct t800_cam *cam, unsigned int win, u32 off, u32 val);
 
 /* Engine control implemented in cam_main.c, used by the V4L2 node. */
 void t800_cam_hw_ungate(struct t800_cam *cam);
+int t800_cam_hw_select_sensor(struct t800_cam *cam, unsigned int sensor);
 void t800_cam_hw_reset(struct t800_cam *cam);
-void t800_cam_hw_arm(struct t800_cam *cam, dma_addr_t base);
+void t800_cam_hw_arm(struct t800_cam *cam, struct t800_cam_node *node,
+		     dma_addr_t base);
 void t800_cam_hw_start(struct t800_cam *cam);
 void t800_cam_hw_stop(struct t800_cam *cam);
 void t800_cam_hw_set_base(struct t800_cam *cam, dma_addr_t base);
 
-/* V4L2 capture node (t800_cam_v4l2.c). */
+/* V4L2 capture nodes (t800_cam_v4l2.c). */
 int t800_cam_v4l2_register(struct t800_cam *cam);
 void t800_cam_v4l2_unregister(struct t800_cam *cam);
-void t800_cam_v4l2_isr(struct t800_cam *cam, u32 status);
+void t800_cam_v4l2_isr(struct t800_cam_node *node, u32 status);
 
 #endif /* _T800_CAM_PRIV_H_ */

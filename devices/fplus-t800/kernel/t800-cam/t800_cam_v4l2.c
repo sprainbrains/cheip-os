@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-2.0
 /*
- * t800_cam V4L2 capture node: CAM_A (MT6771) raw MIPI capture through
+ * t800_cam V4L2 capture nodes: CAM_A (MT6771) raw MIPI capture through
  * videobuf2-dma-contig.
  *
- * The sensor side (seninf front-end, MIPI timing) is programmed separately
- * from userspace; this node only owns the capture engine and its buffers.
- * CAM_A IMGO outputs RAW10 unpacked into 16-bit little-endian containers
- * (V4L2_PIX_FMT_SRGGB10), 3840 bytes per 1920-pixel line.
+ * Two video nodes share the single CAM_A/TG engine: the rear IMX214
+ * (1920x1080 RGGB10) and the front OV8858 (1632x1224 BGGR10, 2-lane MIPI).
+ * Only one node may stream at a time; the SENINF route and TG geometry are
+ * selected when a node starts streaming.
+ *
+ * CAM_A IMGO outputs RAW10 unpacked into 16-bit little-endian containers,
+ * two bytes per sample.
  */
 
 #include <linux/module.h>
@@ -17,9 +20,28 @@
 
 #include "t800_cam_priv.h"
 
-#define T800_CAM_PIXFORMAT	V4L2_PIX_FMT_SRGGB10
 #define T800_CAM_MAX_WIDTH	8192
 #define T800_CAM_MAX_HEIGHT	8192
+
+static const struct {
+	const char *name;
+	u32 width;
+	u32 height;
+	u32 pixelformat;
+} cam_node_info[T800_CAM_SENSORS] = {
+	[0] = {
+		.name = "rear",
+		.width = 1920,
+		.height = 1080,
+		.pixelformat = V4L2_PIX_FMT_SRGGB10,
+	},
+	[1] = {
+		.name = "front",
+		.width = 1632,
+		.height = 1224,
+		.pixelformat = V4L2_PIX_FMT_SBGGR10,
+	},
+};
 
 static struct cam_buffer *to_cam_buffer(struct vb2_v4l2_buffer *vb)
 {
@@ -34,28 +56,28 @@ static int cam_q_setup(struct vb2_queue *q, unsigned int *nbuffers,
 		       unsigned int *nplanes, unsigned int sizes[],
 		       struct device *alloc_devs[])
 {
-	struct t800_cam *cam = vb2_get_drv_priv(q);
+	struct t800_cam_node *node = vb2_get_drv_priv(q);
 
 	if (*nplanes)
-		return sizes[0] < cam->cap_size ? -EINVAL : 0;
+		return sizes[0] < node->cap_size ? -EINVAL : 0;
 
 	*nplanes = 1;
-	sizes[0] = cam->cap_size;
+	sizes[0] = node->cap_size;
 
 	return 0;
 }
 
 static int cam_q_buf_prepare(struct vb2_buffer *vb)
 {
-	struct t800_cam *cam = vb2_get_drv_priv(vb->vb2_queue);
+	struct t800_cam_node *node = vb2_get_drv_priv(vb->vb2_queue);
 
-	if (vb2_plane_size(vb, 0) < cam->cap_size) {
-		dev_err(cam->dev, "buffer too small (%lu < %u)\n",
-			vb2_plane_size(vb, 0), cam->cap_size);
+	if (vb2_plane_size(vb, 0) < node->cap_size) {
+		dev_err(node->cam->dev, "%s: buffer too small (%lu < %u)\n",
+			node->name, vb2_plane_size(vb, 0), node->cap_size);
 		return -EINVAL;
 	}
 
-	vb2_set_plane_payload(vb, 0, cam->cap_size);
+	vb2_set_plane_payload(vb, 0, node->cap_size);
 
 	return 0;
 }
@@ -73,64 +95,86 @@ static void cam_q_buf_queue(struct vb2_buffer *vb)
 {
 	struct vb2_v4l2_buffer *vbuf = to_vb2_v4l2_buffer(vb);
 	struct cam_buffer *buf = to_cam_buffer(vbuf);
-	struct t800_cam *cam = vb2_get_drv_priv(vb->vb2_queue);
+	struct t800_cam_node *node = vb2_get_drv_priv(vb->vb2_queue);
 
-	guard(spinlock_irqsave)(&cam->qlock);
+	guard(spinlock_irqsave)(&node->qlock);
 
 	if (list_empty(&buf->node))
-		list_add_tail(&buf->node, &cam->queued);
+		list_add_tail(&buf->node, &node->queued);
 }
 
 static int cam_q_start(struct vb2_queue *q, unsigned int state)
 {
-	struct t800_cam *cam = vb2_get_drv_priv(q);
+	struct t800_cam_node *node = vb2_get_drv_priv(q);
+	struct t800_cam *cam = node->cam;
 	struct cam_buffer *buf = NULL;
 	unsigned long flags;
+	int ret;
 
-	spin_lock_irqsave(&cam->qlock, flags);
-	if (!list_empty(&cam->queued)) {
-		buf = list_first_entry(&cam->queued, struct cam_buffer, node);
+	if (READ_ONCE(cam->active_node))
+		return -EBUSY;
+
+	spin_lock_irqsave(&node->qlock, flags);
+	if (!list_empty(&node->queued)) {
+		buf = list_first_entry(&node->queued, struct cam_buffer, node);
 		list_del_init(&buf->node);
 	}
-	spin_unlock_irqrestore(&cam->qlock, flags);
+	spin_unlock_irqrestore(&node->qlock, flags);
 
 	if (!buf) {
-		dev_err(cam->dev, "streamon without a queued buffer\n");
+		dev_err(cam->dev, "%s: streamon without a queued buffer\n",
+			node->name);
 		return -EIO;
+	}
+
+	ret = t800_cam_hw_select_sensor(cam, node->sensor);
+	if (ret) {
+		dev_err(cam->dev, "%s: SENINF route selection failed: %d\n",
+			node->name, ret);
+		spin_lock_irqsave(&node->qlock, flags);
+		list_add(&buf->node, &node->queued);
+		spin_unlock_irqrestore(&node->qlock, flags);
+		return ret;
 	}
 
 	t800_cam_hw_ungate(cam);
 	t800_cam_hw_reset(cam);
-	t800_cam_hw_arm(cam, buf->dma);
+	t800_cam_hw_arm(cam, node, buf->dma);
 
-	cam->sequence = 0;
-	cam->active = buf;
-	cam->streaming = true;
+	node->sequence = 0;
+	node->active = buf;
+	node->streaming = true;
+	WRITE_ONCE(cam->active_node, node);
 
 	t800_cam_hw_start(cam);
-	dev_info(cam->dev, "capture started %ux%u, %u B/line, buffer dma %pad\n",
-		 cam->cap_w, cam->cap_h, cam->cap_bpl, &buf->dma);
+	dev_info(cam->dev,
+		 "%s capture started %ux%u, %u B/line, buffer dma %pad\n",
+		 node->name, node->cap_w, node->cap_h, node->cap_bpl,
+		 &buf->dma);
 
 	return 0;
 }
 
 static void cam_q_stop(struct vb2_queue *q)
 {
-	struct t800_cam *cam = vb2_get_drv_priv(q);
+	struct t800_cam_node *node = vb2_get_drv_priv(q);
+	struct t800_cam *cam = node->cam;
 	struct cam_buffer *buf, *tmp, *active;
 	unsigned long flags;
 
-	cam->streaming = false;
+	node->streaming = false;
+	if (READ_ONCE(cam->active_node) == node)
+		WRITE_ONCE(cam->active_node, NULL);
 	t800_cam_hw_stop(cam);
 
-	spin_lock_irqsave(&cam->qlock, flags);
-	active = cam->active;
-	cam->active = NULL;
-	list_for_each_entry_safe(buf, tmp, &cam->queued, node) {
+	spin_lock_irqsave(&node->qlock, flags);
+	active = node->active;
+	node->active = NULL;
+	list_for_each_entry_safe(buf, tmp, &node->queued, node) {
 		list_del_init(&buf->node);
 		vb2_buffer_done(&buf->vb.vb2_buf, VB2_BUF_STATE_ERROR);
 	}
-	spin_unlock_irqrestore(&cam->qlock, flags);
+	spin_unlock_irqrestore(&node->qlock, flags);
 
 	if (active)
 		vb2_buffer_done(&active->vb.vb2_buf, VB2_BUF_STATE_ERROR);
@@ -156,21 +200,22 @@ static const struct vb2_ops cam_qops = {
  * scratch buffer so frames are dropped without corrupting the frame just
  * handed to userspace.
  */
-void t800_cam_v4l2_isr(struct t800_cam *cam, u32 status)
+void t800_cam_v4l2_isr(struct t800_cam_node *node, u32 status)
 {
+	struct t800_cam *cam = node->cam;
 	struct cam_buffer *done, *next = NULL;
 	unsigned long flags;
 
 	if (!(status & CAM_INT_VS))
 		return;
 
-	spin_lock_irqsave(&cam->qlock, flags);
-	done = cam->active;
-	if (!list_empty(&cam->queued)) {
-		next = list_first_entry(&cam->queued, struct cam_buffer, node);
+	spin_lock_irqsave(&node->qlock, flags);
+	done = node->active;
+	if (!list_empty(&node->queued)) {
+		next = list_first_entry(&node->queued, struct cam_buffer, node);
 		list_del_init(&next->node);
 	}
-	spin_unlock_irqrestore(&cam->qlock, flags);
+	spin_unlock_irqrestore(&node->qlock, flags);
 
 	if (next) {
 		/* Base address is loaded at the next frame start; the vendor
@@ -188,21 +233,21 @@ void t800_cam_v4l2_isr(struct t800_cam *cam, u32 status)
 	if (done) {
 		struct vb2_v4l2_buffer *vbuf = &done->vb;
 
-		vbuf->sequence = cam->sequence++;
+		vbuf->sequence = node->sequence++;
 		vbuf->field = V4L2_FIELD_NONE;
 		vbuf->flags |= V4L2_BUF_FLAG_DONE;
-		vb2_set_plane_payload(&vbuf->vb2_buf, 0, cam->cap_size);
+		vb2_set_plane_payload(&vbuf->vb2_buf, 0, node->cap_size);
 		vb2_buffer_done(&vbuf->vb2_buf,
 				(next || !(status & CAM_INT_ERR_MASK)) ?
 				VB2_BUF_STATE_DONE : VB2_BUF_STATE_ERROR);
 	}
 
-	cam->active = next;
+	node->active = next;
 
 	if (!next)
 		dev_info_ratelimited(cam->dev,
-			"frame #%u done, no free buffer queued\n",
-			cam->sequence);
+			"%s: frame #%u done, no free buffer queued\n",
+			node->name, node->sequence);
 }
 
 /* ------------------------------------------------------------------ */
@@ -212,9 +257,13 @@ void t800_cam_v4l2_isr(struct t800_cam *cam, u32 status)
 static int cam_vidioc_querycap(struct file *file, void *priv,
 			       struct v4l2_capability *cap)
 {
+	struct t800_cam_node *node = video_drvdata(file);
+
 	strscpy((char *)cap->driver, KBUILD_MODNAME, sizeof(cap->driver));
-	strscpy((char *)cap->card, "MT6771 CAM_A raw", sizeof(cap->card));
-	strscpy((char *)cap->bus_info, "platform:t800-cam", sizeof(cap->bus_info));
+	snprintf((char *)cap->card, sizeof(cap->card), "MT6771 CAM_A raw %s",
+		 node->name);
+	snprintf((char *)cap->bus_info, sizeof(cap->bus_info),
+		 "platform:t800-cam:%s", node->name);
 
 	return 0;
 }
@@ -222,41 +271,45 @@ static int cam_vidioc_querycap(struct file *file, void *priv,
 static int cam_vidioc_enum_fmt(struct file *file, void *priv,
 			       struct v4l2_fmtdesc *f)
 {
+	struct t800_cam_node *node = video_drvdata(file);
+
 	if (f->index)
 		return -EINVAL;
 
-	f->pixelformat = T800_CAM_PIXFORMAT;
+	f->pixelformat = node->pixelformat;
 
 	return 0;
 }
 
-static void cam_fill_pix(struct t800_cam *cam, struct v4l2_pix_format *pix)
+static void cam_fill_pix(struct t800_cam_node *node,
+			 struct v4l2_pix_format *pix)
 {
-	pix->width = cam->cap_w;
-	pix->height = cam->cap_h;
+	pix->width = node->cap_w;
+	pix->height = node->cap_h;
 	pix->field = V4L2_FIELD_NONE;
-	pix->pixelformat = T800_CAM_PIXFORMAT;
+	pix->pixelformat = node->pixelformat;
 	pix->colorspace = V4L2_COLORSPACE_RAW;
-	pix->bytesperline = cam->cap_bpl;
-	pix->sizeimage = cam->cap_size;
+	pix->bytesperline = node->cap_bpl;
+	pix->sizeimage = node->cap_size;
 }
 
-static void cam_clamp_size(struct v4l2_pix_format *pix)
+static void cam_clamp_size(struct t800_cam_node *node,
+			   struct v4l2_pix_format *pix)
 {
-	u32 width = pix->width ? pix->width : 1920;
-	u32 height = pix->height ? pix->height : 1080;
+	u32 width = pix->width ? pix->width : node->sensor_w;
+	u32 height = pix->height ? pix->height : node->sensor_h;
 
 	/*
-	 * The sensor mode is fixed at 1920x1080; a smaller size is a
-	 * centred crop, so the preview can read fewer pixels than a still.
-	 * Even sizes keep the Bayer phase (RGGB) of the top-left pixel.
+	 * The sensor mode is fixed per node; a smaller size is a centred
+	 * crop, so the preview can read fewer pixels than a still.  Even
+	 * sizes keep the Bayer phase of the top-left pixel.
 	 */
-	width = clamp_t(u32, width, 16, 1920) & ~1u;
-	height = clamp_t(u32, height, 16, 1080) & ~1u;
+	width = clamp_t(u32, width, 16, node->sensor_w) & ~1u;
+	height = clamp_t(u32, height, 16, node->sensor_h) & ~1u;
 	pix->width = width;
 	pix->height = height;
 	pix->field = V4L2_FIELD_NONE;
-	pix->pixelformat = T800_CAM_PIXFORMAT;
+	pix->pixelformat = node->pixelformat;
 	pix->colorspace = V4L2_COLORSPACE_RAW;
 	pix->bytesperline = width * 2;	/* 16-bit container per sample */
 	pix->sizeimage = pix->bytesperline * height;
@@ -265,7 +318,9 @@ static void cam_clamp_size(struct v4l2_pix_format *pix)
 static int cam_vidioc_try_fmt(struct file *file, void *priv,
 			      struct v4l2_format *f)
 {
-	cam_clamp_size(&f->fmt.pix);
+	struct t800_cam_node *node = video_drvdata(file);
+
+	cam_clamp_size(node, &f->fmt.pix);
 
 	return 0;
 }
@@ -273,17 +328,19 @@ static int cam_vidioc_try_fmt(struct file *file, void *priv,
 static int cam_vidioc_enum_framesizes(struct file *file, void *priv,
 				      struct v4l2_frmsizeenum *fsize)
 {
+	struct t800_cam_node *node = video_drvdata(file);
+
 	if (fsize->index)
 		return -EINVAL;
-	if (fsize->pixel_format != T800_CAM_PIXFORMAT)
+	if (fsize->pixel_format != node->pixelformat)
 		return -EINVAL;
 
 	fsize->type = V4L2_FRMSIZE_TYPE_STEPWISE;
 	fsize->stepwise.min_width = 16;
-	fsize->stepwise.max_width = 1920;
+	fsize->stepwise.max_width = node->sensor_w;
 	fsize->stepwise.step_width = 2;
 	fsize->stepwise.min_height = 16;
-	fsize->stepwise.max_height = 1080;
+	fsize->stepwise.max_height = node->sensor_h;
 	fsize->stepwise.step_height = 2;
 
 	return 0;
@@ -300,18 +357,18 @@ static int cam_vidioc_g_fmt(struct file *file, void *priv,
 static int cam_vidioc_s_fmt(struct file *file, void *priv,
 			    struct v4l2_format *f)
 {
-	struct t800_cam *cam = video_drvdata(file);
+	struct t800_cam_node *node = video_drvdata(file);
 
-	if (vb2_is_streaming(&cam->vbq))
+	if (vb2_is_streaming(&node->vbq))
 		return -EBUSY;
 
-	cam_clamp_size(&f->fmt.pix);
-	cam->cap_w = f->fmt.pix.width;
-	cam->cap_h = f->fmt.pix.height;
-	cam->cap_x = ((1920 - cam->cap_w) / 2) & ~1u;
-	cam->cap_y = ((1080 - cam->cap_h) / 2) & ~1u;
-	cam->cap_bpl = f->fmt.pix.bytesperline;
-	cam->cap_size = f->fmt.pix.sizeimage;
+	cam_clamp_size(node, &f->fmt.pix);
+	node->cap_w = f->fmt.pix.width;
+	node->cap_h = f->fmt.pix.height;
+	node->cap_x = ((node->sensor_w - node->cap_w) / 2) & ~1u;
+	node->cap_y = ((node->sensor_h - node->cap_h) / 2) & ~1u;
+	node->cap_bpl = f->fmt.pix.bytesperline;
+	node->cap_size = f->fmt.pix.sizeimage;
 
 	return 0;
 }
@@ -349,59 +406,98 @@ static const struct v4l2_file_operations cam_fops = {
 /* Register / unregister                                               */
 /* ------------------------------------------------------------------ */
 
+static void cam_unregister_node(struct t800_cam_node *node)
+{
+	if (video_is_registered(&node->vdev))
+		video_unregister_device(&node->vdev);
+	vb2_queue_release(&node->vbq);
+}
+
 int t800_cam_v4l2_register(struct t800_cam *cam)
 {
-	struct vb2_queue *q = &cam->vbq;
+	unsigned int i;
 	int ret;
 
 	ret = v4l2_device_register(cam->dev, &cam->v4l2_dev);
 	if (ret)
 		return ret;
 
-	q->type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-	q->io_modes = VB2_MMAP | VB2_DMABUF | VB2_READ;
-	q->lock = &cam->vb_lock;
-	q->drv_priv = cam;
-	q->buf_struct_size = sizeof(struct cam_buffer);
-	q->ops = &cam_qops;
-	q->mem_ops = &vb2_dma_contig_memops;
-	q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
-	q->min_queued_buffers = 1;
-	q->dev = cam->dev;
+	for (i = 0; i < T800_CAM_SENSORS; i++) {
+		struct t800_cam_node *node = &cam->nodes[i];
+		struct vb2_queue *q = &node->vbq;
+		u32 w = cam_node_info[i].width;
+		u32 h = cam_node_info[i].height;
 
-	ret = vb2_queue_init(q);
-	if (ret) {
-		dev_err(cam->dev, "vb2_queue_init failed: %d\n", ret);
-		v4l2_device_unregister(&cam->v4l2_dev);
-		return ret;
+		node->cam = cam;
+		node->sensor = i;
+		node->name = cam_node_info[i].name;
+		node->pixelformat = cam_node_info[i].pixelformat;
+		node->sensor_w = w;
+		node->sensor_h = h;
+		node->cap_w = w;
+		node->cap_h = h;
+		node->cap_x = 0;
+		node->cap_y = 0;
+		node->cap_bpl = w * 2;
+		node->cap_size = node->cap_bpl * h;
+		spin_lock_init(&node->qlock);
+		INIT_LIST_HEAD(&node->queued);
+
+		q->type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
+		q->io_modes = VB2_MMAP | VB2_DMABUF | VB2_READ;
+		q->lock = &cam->vb_lock;
+		q->drv_priv = node;
+		q->buf_struct_size = sizeof(struct cam_buffer);
+		q->ops = &cam_qops;
+		q->mem_ops = &vb2_dma_contig_memops;
+		q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
+		q->min_queued_buffers = 1;
+		q->dev = cam->dev;
+
+		ret = vb2_queue_init(q);
+		if (ret) {
+			dev_err(cam->dev, "%s: vb2_queue_init failed: %d\n",
+				node->name, ret);
+			goto err_nodes;
+		}
+
+		node->vdev.fops = &cam_fops;
+		node->vdev.ioctl_ops = &cam_ioctl_ops;
+		node->vdev.release = video_device_release_empty;
+		node->vdev.lock = &cam->vb_lock;
+		node->vdev.v4l2_dev = &cam->v4l2_dev;
+		node->vdev.queue = q;
+		node->vdev.device_caps = V4L2_CAP_VIDEO_CAPTURE |
+					 V4L2_CAP_STREAMING;
+		video_set_drvdata(&node->vdev, node);
+
+		ret = video_register_device(&node->vdev, VFL_TYPE_VIDEO, -1);
+		if (ret) {
+			dev_err(cam->dev, "%s: video_register_device failed: %d\n",
+				node->name, ret);
+			vb2_queue_release(q);
+			goto err_nodes;
+		}
+
+		dev_info(cam->dev, "%s capture node %s, %ux%u, %u B/line\n",
+			 node->name, video_device_node_name(&node->vdev),
+			 node->cap_w, node->cap_h, node->cap_bpl);
 	}
-
-	cam->vdev.fops = &cam_fops;
-	cam->vdev.ioctl_ops = &cam_ioctl_ops;
-	cam->vdev.release = video_device_release_empty;
-	cam->vdev.lock = &cam->vb_lock;
-	cam->vdev.v4l2_dev = &cam->v4l2_dev;
-	cam->vdev.queue = q;
-	cam->vdev.device_caps = V4L2_CAP_VIDEO_CAPTURE | V4L2_CAP_STREAMING;
-	video_set_drvdata(&cam->vdev, cam);
-
-	ret = video_register_device(&cam->vdev, VFL_TYPE_VIDEO, -1);
-	if (ret) {
-		dev_err(cam->dev, "video_register_device failed: %d\n", ret);
-		v4l2_device_unregister(&cam->v4l2_dev);
-		return ret;
-	}
-
-	dev_info(cam->dev, "capture node %s, %ux%u, %u B/line\n",
-		 video_device_node_name(&cam->vdev), cam->cap_w, cam->cap_h,
-		 cam->cap_bpl);
 
 	return 0;
+
+err_nodes:
+	while (i--)
+		cam_unregister_node(&cam->nodes[i]);
+	v4l2_device_unregister(&cam->v4l2_dev);
+	return ret;
 }
 
 void t800_cam_v4l2_unregister(struct t800_cam *cam)
 {
-	if (video_is_registered(&cam->vdev))
-		video_unregister_device(&cam->vdev);
+	unsigned int i;
+
+	for (i = 0; i < T800_CAM_SENSORS; i++)
+		cam_unregister_node(&cam->nodes[i]);
 	v4l2_device_unregister(&cam->v4l2_dev);
 }

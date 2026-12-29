@@ -2,3 +2,6 @@
 # and white balance directly on the IMX214 (main) and OV8858 (sub) I2C buses.
 KERNEL=="i2c-14", SUBSYSTEM=="i2c-dev", MODE="0660", GROUP="video"
 KERNEL=="i2c-15", SUBSYSTEM=="i2c-dev", MODE="0660", GROUP="video"
+# V4L2 capture/subdev nodes: the shell runs as the normal user in the video
+# group and needs to open the t800_cam nodes for format probing and capture.
+SUBSYSTEM=="video4linux", KERNEL=="video*|v4l-subdev*", MODE="0660", GROUP="video"

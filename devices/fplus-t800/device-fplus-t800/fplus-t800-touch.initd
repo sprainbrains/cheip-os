@@ -8,6 +8,13 @@ depend() {
 }
 
 start() {
+	# The camera modules often autoload before udev is listening; replay
+	# their uevents so /dev/v4l/by-path links exist before cheip-shell reads
+	# shell.env (CHEIP_CAMERA_DEV/CHEIP_CAMERA_DEV_FRONT).
+	if command -v udevadm >/dev/null 2>&1; then
+		udevadm trigger --subsystem-match=video4linux --action=add 2>/dev/null
+		udevadm settle -t 3 2>/dev/null
+	fi
 	ebegin "Binding Fplus T800 touchscreen"
 	# The driver probes during initramfs before /lib/firmware from the rootfs
 	# is mounted, fails with -ENOENT and is not retried. Bind it again now

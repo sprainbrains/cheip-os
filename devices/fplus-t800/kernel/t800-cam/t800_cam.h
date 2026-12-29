@@ -23,7 +23,8 @@
 #define T800_CAM_WIN_SCPSYS	5
 #define T800_CAM_WIN_SMI_COMMON	6
 #define T800_CAM_WIN_CAM_UNI	7	/* cam1 = CAMTOP / RAWI input */
-#define T800_CAM_WIN_MAX	8
+#define T800_CAM_WIN_SENINF	8	/* seninf top: active sensor mux route */
+#define T800_CAM_WIN_MAX	9
 
 struct t800_cam_reg {
 	__u32 win;	/* T800_CAM_WIN_* */

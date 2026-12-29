@@ -54,7 +54,7 @@ MODULE_PARM_DESC(reg_1018, "CAM_A internal register 0x1018 (default: 0x71000000)
 
 static const char *const win_names[T800_CAM_WIN_MAX] = {
 	"camsys", "cam_a", "larb6", "larb3", "m4u", "scpsys", "smi_common",
-	"cam_uni",
+	"cam_uni", "seninf",
 };
 
 static struct t800_cam *g_cam;	/* single instance, miscdevice is global */
@@ -121,12 +121,13 @@ void t800_cam_hw_reset(struct t800_cam *cam)
  * stream so that the IMGO base address we write from the IRQ handler takes
  * effect immediately instead of at the next vsync.
  */
-void t800_cam_hw_arm(struct t800_cam *cam, dma_addr_t base)
+void t800_cam_hw_arm(struct t800_cam *cam, struct t800_cam_node *node,
+		     dma_addr_t base)
 {
-	u32 bpl = cam->cap_bpl;
-	u32 lines = cam->cap_h;
-	u32 x0 = cam->cap_x;
-	u32 y0 = cam->cap_y;
+	u32 bpl = node->cap_bpl;
+	u32 lines = node->cap_h;
+	u32 x0 = node->cap_x;
+	u32 y0 = node->cap_y;
 	u32 misc;
 
 	if (cam->win[T800_CAM_WIN_CAM_UNI]) {
@@ -203,7 +204,7 @@ void t800_cam_hw_arm(struct t800_cam *cam, dma_addr_t base)
 	 * width is bpl / 2 16-bit samples and height is the frame line count.
 	 */
 	t800_cam_wr(cam, T800_CAM_WIN_CAM_A, CAM_TG_SEN_GRAB_PXL,
-		    ((x0 + cam->cap_w) << 16) | x0);
+		    ((x0 + node->cap_w) << 16) | x0);
 	t800_cam_wr(cam, T800_CAM_WIN_CAM_A, CAM_TG_SEN_GRAB_LIN,
 		    ((y0 + lines) << 16) | y0);
 	t800_cam_wr(cam, T800_CAM_WIN_CAM_A, CAM_TG_PATH_CFG,
@@ -291,8 +292,11 @@ static irqreturn_t t800_cam_irq(int irq, void *data)
 	t800_cam_wr(cam, T800_CAM_WIN_CAM_A, CAM_CTL_RAW_INT2_STATUS, s2);
 	t800_cam_wr(cam, T800_CAM_WIN_CAM_A, CAM_CTL_RAW_INT3_STATUS, s3);
 
-	if (cam->streaming) {
-		t800_cam_v4l2_isr(cam, s1);
+	if (READ_ONCE(cam->active_node)) {
+		struct t800_cam_node *node = READ_ONCE(cam->active_node);
+
+		if (node->streaming)
+			t800_cam_v4l2_isr(node, s1);
 	} else if (s1 & (CAM_INT_SOF | CAM_INT_VS | CAM_INT_HW_PASS1_DONE |
 			 CAM_INT_SW_PASS1_DONE)) {
 		dev_info_ratelimited(cam->dev,
@@ -510,6 +514,32 @@ void t800_cam_hw_ungate(struct t800_cam *cam)
 	}
 }
 
+/*
+ * Route MUX0/TG0 to the selected sensor's SENINF receiver:
+ * main IMX214 is SENINF unit 0, front OV8858 (CSI port 1) is unit 2.
+ * CAMTG0 must read MUX0; t800_camrx sets both top-mux registers once at
+ * boot, and this only changes the MUX0 source nibble.
+ */
+int t800_cam_hw_select_sensor(struct t800_cam *cam, unsigned int sensor)
+{
+	u32 v;
+
+	if (sensor >= T800_CAM_SENSORS)
+		return -EINVAL;
+	if (!cam->win[T800_CAM_WIN_SENINF])
+		return -ENODEV;
+
+	v = t800_cam_rd(cam, T800_CAM_WIN_SENINF, 0x8);
+	v = (v & ~0xfu) | (sensor ? 2u : 0u);
+	t800_cam_wr(cam, T800_CAM_WIN_SENINF, 0x8, v);
+
+	v = t800_cam_rd(cam, T800_CAM_WIN_SENINF, 0x10);
+	v &= ~0xfu;
+	t800_cam_wr(cam, T800_CAM_WIN_SENINF, 0x10, v);
+
+	return 0;
+}
+
 static int t800_cam_map_windows(struct t800_cam *cam,
 				struct platform_device *pdev)
 {
@@ -521,6 +551,21 @@ static int t800_cam_map_windows(struct t800_cam *cam,
 	for (i = 0; i < T800_CAM_WIN_MAX; i++) {
 		ret = of_address_to_resource(np, i, &res);
 		if (ret) {
+			/*
+			 * Older DTBs have only the eight capture windows; the
+			 * SENINF top block address is fixed on MT6771.
+			 */
+			if (i == T800_CAM_WIN_SENINF) {
+				cam->win[i] = devm_ioremap(&pdev->dev,
+							   0x1a040000, 0x1000);
+				if (!cam->win[i])
+					return -ENOMEM;
+				cam->win_len[i] = 0x1000;
+				dev_info(&pdev->dev,
+					 "win %-11s 0x1a040000 (fallback)\n",
+					 win_names[i]);
+				continue;
+			}
 			dev_err(&pdev->dev,
 				"no reg window %d (%s) in DT: %d\n", i,
 				win_names[i], ret);
@@ -579,12 +624,6 @@ static int t800_cam_probe(struct platform_device *pdev)
 	cam->dev = &pdev->dev;
 	mutex_init(&cam->lock);
 	mutex_init(&cam->vb_lock);
-	spin_lock_init(&cam->qlock);
-	INIT_LIST_HEAD(&cam->queued);
-	cam->cap_w = 1920;
-	cam->cap_h = 1080;
-	cam->cap_bpl = 1920 * 2;
-	cam->cap_size = cam->cap_bpl * cam->cap_h;
 	platform_set_drvdata(pdev, cam);
 
 	/* The MT6771 M4U translates 32-bit addresses; stay inside 32 bits so
@@ -595,7 +634,7 @@ static int t800_cam_probe(struct platform_device *pdev)
 		dev_warn(&pdev->dev, "32-bit DMA mask failed: %d\n", ret);
 
 	/* Frame sink while the V4L2 queue has no free buffer. */
-	cam->starve_size = cam->cap_size;
+	cam->starve_size = T800_CAM_STARVE_SIZE;
 	cam->starve_virt = dma_alloc_coherent(&pdev->dev, cam->starve_size,
 					      &cam->starve_dma, GFP_KERNEL);
 	if (!cam->starve_virt) {
@@ -699,8 +738,12 @@ static int t800_cam_resume(struct device *dev)
 {
 	struct t800_cam *cam = dev_get_drvdata(dev);
 
-	if (cam)
+	if (cam) {
 		t800_cam_hw_ungate(cam);
+		if (cam->active_node)
+			t800_cam_hw_select_sensor(cam,
+						  cam->active_node->sensor);
+	}
 
 	return 0;
 }

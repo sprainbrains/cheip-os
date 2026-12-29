@@ -119,30 +119,41 @@ pub fn list() -> Vec<CamInfo> {
             c.rotation = turned(c.rotation, t);
         }
     }
-    if let Some(dev) = std::env::var("CHEIP_CAMERA_DEV").ok().filter(|d| !d.is_empty() && Path::new(d).exists()) {
-        let rotate = std::env::var("CHEIP_CAMERA_ROTATE").ok().and_then(|v| v.trim().parse::<u32>().ok());
-        if let Some(c) = out.iter_mut().find(|c| !c.front) {
-            c.dev = Some(dev);
-            // the module's ISP may already turn the frames: then the device
-            // tree rotation (calibrated for libcamera) is off, and the device
-            // gives the right one, degrees clockwise
-            if let Some(r) = rotate {
-                c.rotation = r % 360 / 90 * 90;
+    {
+        let mut assign = |front: bool, dev_env: &str, rotate_env: &str, model_env: &str| {
+            let Some(dev) = std::env::var(dev_env).ok().filter(|d| !d.is_empty() && Path::new(d).exists()) else {
+                return;
+            };
+            let rotate = std::env::var(rotate_env).ok().and_then(|v| v.trim().parse::<u32>().ok());
+            let max = v4l2_pix_fmt(Path::new(&dev)).map(|(w, h, _)| (w, h));
+            if let Some(c) = out.iter_mut().find(|c| c.front == front) {
+                c.dev = Some(dev);
+                if let Some((w, h)) = max {
+                    c.max = (w, h);
+                }
+                // the module's ISP may already turn the frames: then the device
+                // tree rotation (calibrated for libcamera) is off, and the device
+                // gives the right one, degrees clockwise
+                if let Some(r) = rotate {
+                    c.rotation = r % 360 / 90 * 90;
+                }
+            } else {
+                // No camera subdevice carries the device-tree orientation (the
+                // T800 runtime overlay only adds the bare sensor nodes).  The
+                // explicitly named capture node is still a usable camera; its
+                // size comes from VIDIOC_G_FMT and the board shell.env gives the
+                // rotation.
+                let max = max.unwrap_or((0, 0));
+                let mut rotation = rotate.map(|r| r % 360 / 90 * 90).unwrap_or(0);
+                if let Some(t) = turn {
+                    rotation = turned(rotation, t);
+                }
+                let model = std::env::var(model_env).unwrap_or_else(|_| "v4l2".into());
+                out.push(CamInfo { id: dev.clone(), front, rotation, model, max, dev: Some(dev) });
             }
-        } else {
-            // No camera subdevice carries the device-tree orientation (the
-            // T800 runtime overlay only adds the bare sensor nodes).  The
-            // explicitly named capture node is still a usable rear camera;
-            // its size comes from VIDIOC_G_FMT and the board shell.env gives
-            // the rotation.
-            let max = v4l2_pix_fmt(Path::new(&dev)).map(|(w, h, _)| (w, h)).unwrap_or((0, 0));
-            let mut rotation = rotate.map(|r| r % 360 / 90 * 90).unwrap_or(0);
-            if let Some(t) = turn {
-                rotation = turned(rotation, t);
-            }
-            let model = std::env::var("CHEIP_CAMERA_MODEL").unwrap_or_else(|_| "v4l2".into());
-            out.push(CamInfo { id: dev.clone(), front: false, rotation, model, max, dev: Some(dev) });
-        }
+        };
+        assign(false, "CHEIP_CAMERA_DEV", "CHEIP_CAMERA_ROTATE", "CHEIP_CAMERA_MODEL");
+        assign(true, "CHEIP_CAMERA_DEV_FRONT", "CHEIP_CAMERA_ROTATE_FRONT", "CHEIP_CAMERA_MODEL_FRONT");
     }
     out.sort_by_key(|c: &CamInfo| (c.front, c.lens_label() != "1×", c.id.clone()));
     out
@@ -452,6 +463,30 @@ mod real {
         })
     }
 
+    /// Software white balance for the front OV8858 (sensor white balance
+    /// registers do not apply in the 1632x1224 mode): packed little-endian
+    /// 8.8 fixed point R/B gains, 1.0 = 0x0100.
+    static FRONT_WB: AtomicU64 = AtomicU64::new((256u64 << 16) | 256);
+
+    fn pack_wb(r: f64, b: f64) -> u64 {
+        let rq = (r * 256.0).round().clamp(1.0, 65535.0) as u64;
+        let bq = (b * 256.0).round().clamp(1.0, 65535.0) as u64;
+        (rq << 16) | bq
+    }
+
+    /// Apply the current software white balance gains for the front OV8858
+    /// to a linear RGBA frame (before the AE statistics and the gamma LUT,
+    /// so the grey-world loop sees the balanced frame and converges).
+    fn apply_front_wb(data: &mut [u8]) {
+        let wb = FRONT_WB.load(Ordering::Relaxed);
+        let rg = ((wb >> 16) & 0xffff) as f32 / 256.0;
+        let bg = (wb & 0xffff) as f32 / 256.0;
+        for px in data.chunks_exact_mut(4) {
+            px[0] = (px[0] as f32 * rg).min(255.0) as u8;
+            px[2] = (px[2] as f32 * bg).min(255.0) as u8;
+        }
+    }
+
     /// Remove the sensor black pedestal and encode the linear raw frame for
     /// the display (the GStreamer pipeline has no ISP gamma table).
     fn apply_bayer_lut(data: &mut [u8]) {
@@ -574,7 +609,39 @@ mod real {
         }
     }
 
+    struct Ov8858 {
+        file: std::fs::File,
+    }
+
+    impl Ov8858 {
+        fn open(dev: &str, addr: u16) -> std::io::Result<Self> {
+            use std::os::fd::AsRawFd;
+            let file = std::fs::OpenOptions::new().read(true).write(true).open(dev)?;
+            // I2C_SLAVE_FORCE: the OV8858 is already bound to the mainline
+            // driver, so plain I2C_SLAVE is refused with EBUSY
+            let rc = unsafe { libc::ioctl(file.as_raw_fd(), 0x0706 as _, addr as libc::c_long) };
+            if rc != 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            Ok(Self { file })
+        }
+
+        fn write_reg8(&mut self, reg: u16, val: u8) -> std::io::Result<()> {
+            use std::io::Write;
+            let b = [(reg >> 8) as u8, reg as u8, val];
+            self.file.write_all(&b)
+        }
+
+        fn write_reg16(&mut self, reg: u16, val: u16) -> std::io::Result<()> {
+            use std::io::Write;
+            let b = [(reg >> 8) as u8, reg as u8, (val >> 8) as u8, val as u8];
+            self.file.write_all(&b)
+        }
+    }
+
     const AE_MAX_EXPOSURE: u32 = 1960;
+    /// OV8858 1632x1224 @ 30fps: VTS 1244, 4 lines exposure margin.
+    const OV_MAX_EXPOSURE: u32 = 1232;
 
     #[derive(Clone, Copy)]
     struct AeState {
@@ -585,6 +652,7 @@ mod real {
     }
 
     static AE_STATE: Mutex<Option<AeState>> = Mutex::new(None);
+    static OV_AE_STATE: Mutex<Option<AeState>> = Mutex::new(None);
 
     fn gain_reg(g: f64) -> u16 {
         (g * 256.0).round().clamp(256.0, 4095.0) as u16
@@ -604,11 +672,134 @@ mod real {
         }
     }
 
+    fn ov_gain_reg(g: f64) -> u16 {
+        // 0x80 = 1x, 0x7ff = 15.99x
+        (g * 128.0).round().clamp(128.0, 2047.0) as u16
+    }
+
+    fn ov_write_exposure(sensor: &mut Ov8858, exp: u16) -> std::io::Result<()> {
+        let v = (exp as u32) << 4;
+        sensor.write_reg8(0x3500, ((v >> 16) & 0x0f) as u8)?;
+        sensor.write_reg8(0x3501, ((v >> 8) & 0xff) as u8)?;
+        sensor.write_reg8(0x3502, (v & 0xf0) as u8)
+    }
+
+    /// Auto exposure for the OV8858 front sensor through its I2C bus
+    /// (CHEIP_CAMERA_I2C_FRONT, default /dev/i2c-15, address 0x36).
+    /// Exposure (0x3500..0x3502) and analogue gain (0x3508/9) control
+    /// brightness; grey-world white balance is applied in software
+    /// (`FRONT_WB`) to the decoded frames because the sensor WB registers
+    /// have no effect in this mode.
+    fn start_ae_ov8858() -> Option<(Ae, Arc<AeStats>)> {
+        let dev = std::env::var("CHEIP_CAMERA_I2C_FRONT")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| "/dev/i2c-15".into());
+        let addr = std::env::var("CHEIP_CAMERA_I2C_FRONT_ADDR")
+            .ok()
+            .and_then(|v| {
+                let v = v.trim();
+                if let Some(h) = v.strip_prefix("0x") {
+                    u16::from_str_radix(h, 16).ok()
+                } else {
+                    v.parse().ok()
+                }
+            })
+            .unwrap_or(0x36);
+        let mut sensor = match Ov8858::open(&dev, addr) {
+            Ok(s) => s,
+            Err(e) => {
+                eprintln!("camera: front sensor I2C {dev}: {e}");
+                return None;
+            }
+        };
+        let (exp_q, g_q, wb_r0, wb_b0) = {
+            let mut st = OV_AE_STATE.lock().ok()?;
+            let s = st.get_or_insert(AeState { exp: OV_MAX_EXPOSURE, gr: 1.0, gg: 1.0, gb: 1.0 });
+            let exp_q = s.exp.clamp(1, OV_MAX_EXPOSURE) as u16;
+            let g_q = ov_gain_reg(s.gg);
+            let gg = g_q as f64 / 128.0;
+            let wb_r = s.gr.clamp(0.25, 4.0);
+            let wb_b = s.gb.clamp(0.25, 4.0);
+            *s = AeState { exp: exp_q as u32, gr: wb_r, gg, gb: wb_b };
+            (exp_q, g_q, wb_r, wb_b)
+        };
+        FRONT_WB.store(pack_wb(wb_r0, wb_b0), Ordering::Relaxed);
+        let _ = ov_write_exposure(&mut sensor, exp_q);
+        let _ = sensor.write_reg16(0x3508, g_q);
+        let stats = Arc::new(AeStats::new());
+        let stop = Arc::new(AtomicBool::new(false));
+        let stats_t = stats.clone();
+        let stop_t = stop.clone();
+        let handle = std::thread::spawn(move || {
+            let mut exp = exp_q as f64;
+            let mut gg = g_q as f64 / 128.0;
+            let mut wb_r = wb_r0;
+            let mut wb_b = wb_b0;
+            let (mut last_exp, mut last_g) = (exp_q, g_q);
+            loop {
+                for _ in 0..15 {
+                    if stop_t.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                let Some((r, g, b)) = stats_t.take() else { continue };
+                if r < 0.01 || g < 0.01 || b < 0.01 {
+                    continue;
+                }
+                let m = (r + g + b) / 3.0;
+                if m > 1.0 {
+                    let (sr, sg, sb) = ((m / r).max(0.01), (m / g).max(0.01), (m / b).max(0.01));
+                    let norm = (sr * sg * sb).cbrt();
+                    let fr = (sr / norm).sqrt().clamp(0.7, 1.4);
+                    let fg = (sg / norm).sqrt().clamp(0.7, 1.4);
+                    let fb = (sb / norm).sqrt().clamp(0.7, 1.4);
+                    wb_r = (wb_r * (fr / fg)).clamp(0.25, 4.0);
+                    wb_b = (wb_b * (fb / fg)).clamp(0.25, 4.0);
+                }
+                let y = (0.299 * r + 0.587 * g + 0.114 * b).max(0.01);
+                let ratio = (65.0 / y).powf(0.55).clamp(0.45, 2.2);
+                if ratio > 1.0 {
+                    if exp < OV_MAX_EXPOSURE as f64 - 0.5 {
+                        exp = (exp * ratio).min(OV_MAX_EXPOSURE as f64);
+                    } else {
+                        gg = (gg * ratio).clamp(1.0, 15.99);
+                    }
+                } else if exp > 1.0 {
+                    exp = (exp * ratio).max(1.0);
+                } else {
+                    gg = (gg * ratio).clamp(1.0, 15.99);
+                }
+                let exp_q = exp.round().clamp(1.0, OV_MAX_EXPOSURE as f64) as u16;
+                let g_q = ov_gain_reg(gg);
+                if exp_q != last_exp {
+                    let _ = ov_write_exposure(&mut sensor, exp_q);
+                    last_exp = exp_q;
+                }
+                if g_q != last_g {
+                    let _ = sensor.write_reg16(0x3508, g_q);
+                    last_g = g_q;
+                }
+                exp = exp_q as f64;
+                gg = g_q as f64 / 128.0;
+                FRONT_WB.store(pack_wb(wb_r, wb_b), Ordering::Relaxed);
+                if let Ok(mut st) = OV_AE_STATE.lock() {
+                    *st = Some(AeState { exp: exp_q as u32, gr: wb_r, gg, gb: wb_b });
+                }
+            }
+        });
+        Some((Ae { stop, handle: Some(handle) }, stats))
+    }
+
     /// Auto exposure and grey-world white balance for the IMX214 through its
     /// I2C bus (CHEIP_CAMERA_I2C, default address 0x10). The sensor streams
     /// without an ISP, so exposure and the R/G/B digital gains are the only
     /// brightness and colour controls.
-    fn start_ae() -> Option<(Ae, Arc<AeStats>)> {
+    fn start_ae(cam: &CamInfo) -> Option<(Ae, Arc<AeStats>)> {
+        if cam.front {
+            return start_ae_ov8858();
+        }
         let dev = std::env::var("CHEIP_CAMERA_I2C").ok().filter(|v| !v.is_empty())?;
         let addr = std::env::var("CHEIP_CAMERA_I2C_ADDR")
             .ok()
@@ -917,7 +1108,7 @@ mod real {
             let caps = make("capsfilter")?;
             caps.set_property("caps", rgba_caps(out_w, out_h));
             let (ae, ae_stats) = if bayer.is_some() {
-                match start_ae() {
+                match start_ae(cam) {
                     Some((a, s)) => (Some(a), Some(s)),
                     None => (None, None),
                 }
@@ -935,8 +1126,12 @@ mod real {
             }
             let stats_cb = ae_stats.clone();
             let lut_on = bayer.is_some();
+            let soft_wb = cam.front;
             let sink = appsink(move |w, h, mut data| {
                 if lut_on {
+                    if soft_wb {
+                        apply_front_wb(&mut data);
+                    }
                     if let Some(st) = &stats_cb {
                         st.add(&data, w as usize, h as usize);
                     }
@@ -1133,6 +1328,9 @@ mod real {
             let frame = got.as_ref().and_then(media::sample_rgba);
             let frame = frame.map(|(fw, fh, mut d)| {
                 if bayer.is_some() {
+                    if cam.front {
+                        apply_front_wb(&mut d);
+                    }
                     apply_bayer_lut(&mut d);
                 }
                 (fw, fh, d)

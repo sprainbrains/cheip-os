@@ -163,6 +163,85 @@ static const struct t800_camrx_reg seninf_post[] = {
 	{ 0, 0x0200, 0x00000001 },
 };
 
+/*
+ * OV8858 path: CSI port 1 (ANA 0x2000/0x3000) and SENINF unit 2
+ * (0x2000..0x2fff).  Same vendor setSeninfCsiMipi sequence as the main
+ * sensor, with DPHY, RAW10, 2 data lanes and settle_dc=30.
+ */
+static const struct t800_camrx_reg seninf_sub_pre[] = {
+	{ 0, 0x0020, 0x00000000 },
+	{ 0, 0x0020, 0x00000200 },
+	{ 0, 0x0020, 0x80000200 },
+	{ 0, 0x2200, 0x00000001 },
+	{ 0, 0x2200, 0x00000001 },
+	{ 0, 0x2200, 0x00000001 },
+	{ 0, 0x2204, 0x00000040 },
+	{ 0, 0x2204, 0x00000040 },
+	{ 1, 0x2000, 0x00000002 },
+	{ 1, 0x2000, 0x00000042 },
+	{ 1, 0x2000, 0x00000042 },
+	{ 1, 0x2000, 0x00000242 },
+	{ 1, 0x2000, 0x00000a42 },
+	{ 1, 0x2000, 0x00001a42 },
+	{ 1, 0x3000, 0x00000002 },
+	{ 1, 0x3000, 0x00000042 },
+	{ 1, 0x3000, 0x00000042 },
+	{ 1, 0x3000, 0x00000242 },
+	{ 1, 0x3000, 0x00000242 },
+	{ 1, 0x3000, 0x00001242 },
+	{ 1, 0x20a8, 0x00000007 },
+	{ 1, 0x20a8, 0x00000007 },
+	{ 1, 0x20a8, 0x00000007 },
+	{ 1, 0x30a8, 0x00000007 },
+	{ 1, 0x30a8, 0x00000007 },
+	{ 1, 0x30a8, 0x00000007 },
+	{ 1, 0x2018, 0x88508850 },
+	{ 1, 0x2018, 0x88508850 },
+	{ 1, 0x2018, 0x88508850 },
+	{ 1, 0x2018, 0x88508850 },
+	{ 1, 0x201c, 0x00008850 },
+	{ 1, 0x201c, 0x00008850 },
+	{ 1, 0x3018, 0x88508850 },
+	{ 1, 0x3018, 0x88508850 },
+	{ 1, 0x3018, 0x88508850 },
+	{ 1, 0x3018, 0x88508850 },
+	{ 1, 0x301c, 0x00008850 },
+	{ 1, 0x301c, 0x00008850 },
+	{ 1, 0x0040, 0x00000090 },
+	{ 1, 0x2024, 0x40000000 },
+	{ 1, 0x3024, 0x40000000 },
+	{ 1, 0x2080, 0x00000002 },
+	{ 1, 0x3080, 0x00000002 },
+};
+
+static const struct t800_camrx_reg seninf_sub_post[] = {
+	{ 0, 0x2824, 0xe5000000 },
+	{ 0, 0x2824, 0xe9000000 },
+	{ 0, 0x2824, 0xc9000000 },
+	{ 0, 0x2824, 0xc9000000 },
+	{ 0, 0x2a0c, 0x00000001 },
+	{ 0, 0x2a08, 0x00001500 },
+	{ 0, 0x2a00, 0x001e6173 },
+	{ 0, 0x2a74, 0x00000001 },
+	{ 0, 0x2a74, 0x00000001 },
+	{ 0, 0x2a74, 0x00000003 },
+	{ 0, 0x2ae8, 0x00000000 },
+	{ 0, 0x2ae8, 0x00000000 },
+	{ 0, 0x2b20, 0x001dff00 },
+	{ 0, 0x2b20, 0x001dff00 },
+	{ 0, 0x2a20, 0xfffffffe },
+	{ 0, 0x2a00, 0x001e6173 },
+	{ 0, 0x2a00, 0x001e6173 },
+	{ 0, 0x2a00, 0x021e6173 },
+	{ 0, 0x2a40, 0x00000008 },
+	{ 0, 0x2a18, 0x8000001a },
+	{ 0, 0x2a10, 0xffffffff },
+	{ 0, 0x2a14, 0xffffffff },
+	{ 0, 0x2b10, 0x0000001f },
+	{ 0, 0x2200, 0x00000081 },
+	{ 0, 0x2200, 0x00000001 },
+};
+
 static void t800_camrx_swr(struct t800_camrx *camrx, u32 off, u32 val)
 {
 	writel(val, camrx->seninf + off);
@@ -172,6 +251,7 @@ static u32 t800_camrx_ard(struct t800_camrx *camrx, u32 off)
 {
 	return readl(camrx->ana + off);
 }
+
 
 static void t800_camrx_awr(struct t800_camrx *camrx, u32 off, u32 val)
 {
@@ -198,13 +278,37 @@ static void t800_camrx_regs(struct t800_camrx *camrx,
 	}
 }
 
-static void t800_camrx_hw_init(struct t800_camrx *camrx)
+static void t800_camrx_ana_trim(struct t800_camrx *camrx, u32 base, u32 word)
+{
+	u32 v;
+
+	v = t800_camrx_ard(camrx, base + 0x8);
+	v = t800_camrx_bfi(v, (word >> 27) & 0x1f, 0);
+	v = t800_camrx_bfi(v, (word >> 27) & 0x1f, 8);
+	v = t800_camrx_bfi(v, (word >> 22) & 0x1f, 16);
+	v = t800_camrx_bfi(v, (word >> 22) & 0x1f, 24);
+	t800_camrx_awr(camrx, base + 0x8, v);
+
+	v = t800_camrx_ard(camrx, base + 0xc);
+	v = t800_camrx_bfi(v, (word >> 17) & 0x1f, 0);
+	v = t800_camrx_bfi(v, (word >> 17) & 0x1f, 8);
+	t800_camrx_awr(camrx, base + 0xc, v);
+
+	v = t800_camrx_ard(camrx, base + 0x1008);
+	v = t800_camrx_bfi(v, (word >> 12) & 0x1f, 0);
+	v = t800_camrx_bfi(v, (word >> 12) & 0x1f, 8);
+	v = t800_camrx_bfi(v, (word >> 7) & 0x1f, 16);
+	v = t800_camrx_bfi(v, (word >> 7) & 0x1f, 24);
+	t800_camrx_awr(camrx, base + 0x1008, v);
+}
+
+static void t800_camrx_hw_init(struct t800_camrx *camrx, bool initial)
 {
 	struct device *dev = &camrx->pdev->dev;
 	struct device_node *chosen;
 	const void *devinfo;
 	int len = 0;
-	u32 w0 = 0, v, d00, d3c;
+	u32 w0 = 0, w1 = 0, d00, d3c;
 	int i, q;
 
 	if (camrx->hw_ready)
@@ -215,46 +319,41 @@ static void t800_camrx_hw_init(struct t800_camrx *camrx)
 		devinfo = of_get_property(chosen, "atag,devinfo", &len);
 		if (devinfo && len >= 0x1a4)
 			w0 = get_unaligned_le32(devinfo + 0x1a0);
+		if (devinfo && len >= 0x1a8)
+			w1 = get_unaligned_le32(devinfo + 0x1a4);
 		of_node_put(chosen);
 	}
-	dev_info(dev, "camera hw init, devinfo word0=%08x\n", w0);
+	dev_info(dev, "camera hw init, devinfo words=%08x/%08x\n", w0, w1);
 
 	/* open CAMSYS gates before touching SENINF/CSI PHY registers */
 	writel(0xffffffff, camrx->camsys + 0x8);
 	udelay(10);
 
-	/* efuse trims for CSI port 0 */
-	v = t800_camrx_ard(camrx, 0x8);
-	v = t800_camrx_bfi(v, (w0 >> 27) & 0x1f, 0);
-	v = t800_camrx_bfi(v, (w0 >> 27) & 0x1f, 8);
-	v = t800_camrx_bfi(v, (w0 >> 22) & 0x1f, 16);
-	v = t800_camrx_bfi(v, (w0 >> 22) & 0x1f, 24);
-	t800_camrx_awr(camrx, 0x8, v);
-	v = t800_camrx_ard(camrx, 0xc);
-	v = t800_camrx_bfi(v, (w0 >> 17) & 0x1f, 0);
-	v = t800_camrx_bfi(v, (w0 >> 17) & 0x1f, 8);
-	t800_camrx_awr(camrx, 0xc, v);
-	v = t800_camrx_ard(camrx, 0x1008);
-	v = t800_camrx_bfi(v, (w0 >> 12) & 0x1f, 0);
-	v = t800_camrx_bfi(v, (w0 >> 12) & 0x1f, 8);
-	v = t800_camrx_bfi(v, (w0 >> 7) & 0x1f, 16);
-	v = t800_camrx_bfi(v, (w0 >> 7) & 0x1f, 24);
-	t800_camrx_awr(camrx, 0x1008, v);
+	/* efuse trims for CSI port 0 (IMX214) and port 1 (OV8858) */
+	t800_camrx_ana_trim(camrx, 0x0000, w0);
+	t800_camrx_ana_trim(camrx, 0x2000, w1);
 
 	/* Sensors are still in standby before s_stream(1). */
 	msleep(20);
 
-	/* idle analog: both banks, bandgaps off */
-	t800_camrx_awr(camrx, 0, t800_camrx_ard(camrx, 0) & ~0xc);
+	/* idle analog: both banks of both CSI ports, bandgaps off */
+	t800_camrx_awr(camrx, 0x0000, t800_camrx_ard(camrx, 0x0000) & ~0xc);
 	t800_camrx_awr(camrx, 0x1000, t800_camrx_ard(camrx, 0x1000) & ~0xc);
+	t800_camrx_awr(camrx, 0x2000, t800_camrx_ard(camrx, 0x2000) & ~0xc);
+	t800_camrx_awr(camrx, 0x3000, t800_camrx_ard(camrx, 0x3000) & ~0xc);
 
-	/* top mux: clear other slots, source 0 for mux 0 */
-	for (q = 0; q < 3; q++)
-		t800_camrx_swr(camrx, 0x1c + 4 * q, 0);
-	t800_camrx_swr(camrx, 0x8, 0x00043210);
-	t800_camrx_swr(camrx, 0x10, 0x76543200);
+	/* top mux: clear other slots, source 0 for mux 0.
+	 * On resume t800_cam restores the active sensor's route; do not
+	 * overwrite it here (resume order of the two drivers is not fixed).
+	 */
+	if (initial) {
+		for (q = 0; q < 3; q++)
+			t800_camrx_swr(camrx, 0x1c + 4 * q, 0);
+		t800_camrx_swr(camrx, 0x8, 0x00043210);
+		t800_camrx_swr(camrx, 0x10, 0x76543200);
+	}
 
-	/* mux 0: CSI-2 source 8, 4 lanes */
+	/* mux 0: CSI-2 source 8, enabled */
 	d00 = 0x06df0080;
 	d3c = 0;
 	d00 = (d00 & ~0xf000) | (8 << 12);
@@ -269,9 +368,10 @@ static void t800_camrx_hw_init(struct t800_camrx *camrx)
 	t800_camrx_swr(camrx, 0xd00, d00);
 	t800_camrx_swr(camrx, 0xd00, (d00 & 0x7fffffff) | 0x80000000);
 
+	/* main camera: CSI port 0 / SENINF unit 0, IMX214 */
 	t800_camrx_regs(camrx, seninf_pre, ARRAY_SIZE(seninf_pre));
 
-	/* bring the analog bandgaps up */
+	/* bring the main sensor's analog bandgaps up */
 	t800_camrx_awr(camrx, 0, t800_camrx_ard(camrx, 0) | 8);
 	t800_camrx_awr(camrx, 0x1000, t800_camrx_ard(camrx, 0x1000) | 8);
 	udelay(30);
@@ -292,6 +392,19 @@ static void t800_camrx_hw_init(struct t800_camrx *camrx)
 
 	t800_camrx_regs(camrx, seninf_post, ARRAY_SIZE(seninf_post));
 
+	/* sub camera: CSI port 1 / SENINF unit 2, OV8858 2-lane */
+	t800_camrx_regs(camrx, seninf_sub_pre, ARRAY_SIZE(seninf_sub_pre));
+
+	t800_camrx_awr(camrx, 0x2000, t800_camrx_ard(camrx, 0x2000) | 8);
+	t800_camrx_awr(camrx, 0x3000, t800_camrx_ard(camrx, 0x3000) | 8);
+	udelay(30);
+	t800_camrx_awr(camrx, 0x2000, t800_camrx_ard(camrx, 0x2000) | 4);
+	t800_camrx_awr(camrx, 0x3000, t800_camrx_ard(camrx, 0x3000) | 4);
+	udelay(1);
+
+	t800_camrx_regs(camrx, seninf_sub_post, ARRAY_SIZE(seninf_sub_post));
+	udelay(1);
+
 	camrx->hw_ready = true;
 	dev_info(dev, "SENINF/CSI/ANA ready (poll %d)\n", i);
 }
@@ -304,8 +417,6 @@ static void t800_camrx_setup_sensor(struct device *dev,
 		.which = V4L2_SUBDEV_FORMAT_ACTIVE,
 		.pad = 0,
 		.format = {
-			.width = 1920,
-			.height = 1080,
 			.code = MEDIA_BUS_FMT_SRGGB10_1X10,
 			.field = V4L2_FIELD_NONE,
 			.colorspace = V4L2_COLORSPACE_SRGB,
@@ -313,8 +424,17 @@ static void t800_camrx_setup_sensor(struct device *dev,
 	};
 	int ret;
 
-	if (!strstr(sd->name, "imx214"))
+	if (strstr(sd->name, "imx214")) {
+		fmt.format.width = 1920;
+		fmt.format.height = 1080;
+		fmt.format.code = MEDIA_BUS_FMT_SRGGB10_1X10;
+	} else if (strstr(sd->name, "ov8858")) {
+		fmt.format.width = 1632;
+		fmt.format.height = 1224;
+		fmt.format.code = MEDIA_BUS_FMT_SBGGR10_1X10;
+	} else {
 		return;
+	}
 
 	state = v4l2_subdev_lock_and_get_active_state(sd);
 	if (!state) {
@@ -376,17 +496,20 @@ static int t800_camrx_notify_complete(struct v4l2_async_notifier *notifier)
 	if (!stream)
 		return 0;
 
+	for (i = 0; i < camrx->n_sensors; i++)
+		t800_camrx_setup_sensor(&camrx->pdev->dev,
+					camrx->sensors[i]);
+
+	/* Configure SENINF/CSI PHY before the sensors start their MIPI TX. */
+	t800_camrx_hw_init(camrx, true);
+
 	for (i = 0; i < camrx->n_sensors; i++) {
 		struct v4l2_subdev *sd = camrx->sensors[i];
 
-		t800_camrx_setup_sensor(&camrx->pdev->dev, sd);
 		ret = v4l2_subdev_call(sd, video, s_stream, 1);
 		dev_info(&camrx->pdev->dev, "s_stream(1) %s -> %d\n",
 			 sd->name, ret);
 	}
-
-	msleep(100);
-	t800_camrx_hw_init(camrx);
 
 	return 0;
 }
@@ -411,6 +534,8 @@ static int t800_camrx_resume(struct device *dev)
 		v4l2_subdev_call(sd, video, s_stream, 0);
 	}
 
+	t800_camrx_hw_init(camrx, false);
+
 	for (i = 0; i < camrx->n_sensors; i++) {
 		struct v4l2_subdev *sd = camrx->sensors[i];
 
@@ -418,9 +543,6 @@ static int t800_camrx_resume(struct device *dev)
 		ret = v4l2_subdev_call(sd, video, s_stream, 1);
 		dev_info(dev, "s_stream(1) %s -> %d\n", sd->name, ret);
 	}
-
-	msleep(100);
-	t800_camrx_hw_init(camrx);
 
 	return 0;
 }

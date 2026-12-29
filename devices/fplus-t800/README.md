@@ -78,8 +78,8 @@ The web installer steps are in [`install.json`](install.json).
   (keeping `i2c-14`/`i2c-15` bus numbering), and the kernel config builds
   `imx214`, `ov8858`, `ccs-pll` and `phy-mtk-mipi-csi-0-5` as modules;
   `linux-fplus-t800` also builds/installs `t800_cam`/`t800_camrx`, so the
-  IMX214 V4L2 capture node appears automatically on boot with no runtime
-  overlays or Python scripts.
+  rear IMX214 and front OV8858 V4L2 capture nodes appear automatically on
+  boot with no runtime overlays or Python scripts.
 - [`build.sh`](build.sh): builds the kernel and device package with
   `pmbootstrap`.
 - [`STATUS.md`](STATUS.md): per-component status and known limits.
