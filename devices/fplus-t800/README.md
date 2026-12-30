@@ -99,7 +99,7 @@ The web installer steps are in [`install.json`](install.json).
   automatically according to the jack (a plug mutes the speaker amp; the
   two share the same HPL/HPR analog output); the FM page can keep the
   headset as antenna and enable the speaker as well. Volume runs through
-  an ALSA softvol master (60 dB range, silent at zero) and the notification
+  an ALSA softvol master (100 dB range, silent at zero) and the notification
   center, vertical volume panel and Settings > Sound expose the active
   channel's level, stored separately for speaker and headphones.
   Front-camera preview mirrors along the screen-correct axis in landscape,

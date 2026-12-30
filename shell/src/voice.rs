@@ -345,6 +345,7 @@ mod tests {
     #[test]
     fn detects_mt6771_voice_controls_only_when_both_exist() {
         let mtk = "Simple mixer control 'ADDA_DL_CH1 PCM_2_CAP_CH1',0\nSimple mixer control 'PCM_2_PB_CH1 ADDA_UL_CH1',0\n";
+        let lumia = "Simple mixer control 'SLIMBUS_0_RX Voice Mixer CS-Voice',0\nSimple mixer control 'CS-Voice Capture Mixer SLIMBUS_0_TX',0\n";
         let partial = "Simple mixer control 'ADDA_DL_CH1 PCM_2_CAP_CH1',0\n";
         assert!(has_mt6771_voice_controls(mtk));
         assert!(!has_mt6771_voice_controls(partial));

@@ -1269,8 +1269,12 @@ mod real {
         let w = w as usize;
         let h = h as usize;
         let mut out = vec![0u8; w * h * 4];
-        if mirror == Mirror::None || rgba.len() < w * h * 4 {
-            return rgba[..w * h * 4].to_vec();
+        let needed = w * h * 4;
+        if mirror == Mirror::None || rgba.len() < needed {
+            let mut out = vec![0u8; needed];
+            let n = rgba.len().min(needed);
+            out[..n].copy_from_slice(&rgba[..n]);
+            return out;
         }
         for y in 0..h {
             let row = y * w * 4;
@@ -2297,6 +2301,18 @@ mod real {
         fn demosaic_rejects_short_buffers() {
             assert!(process_bayer_half(&[0u8; 8], 4, 4, BayerPattern::Rggb, false, &Tuning::default(), None).is_none());
             assert!(process_bayer_full(&[0u8; 8], 4, 4, BayerPattern::Rggb, false, &Tuning::default()).is_none());
+        }
+
+        #[test]
+        fn mirror_axes_and_short_buffers() {
+            // output (0,0) maps through vertical mirror to the bottom-left
+            // source pixel, horizontal mirror to the top-right source pixel.
+            assert_eq!(map_source(0, 0, 4, 2, 0, Mirror::Horizontal), (3, 0));
+            assert_eq!(map_source(0, 0, 4, 2, 0, Mirror::Vertical), (0, 1));
+            // front landscape: M_y R_180 source == M_x source
+            assert_eq!(map_source(0, 0, 4, 2, 180, Mirror::Vertical), (3, 0));
+            assert_eq!(mirror_rgba(2, 2, &[1, 2, 3], Mirror::Horizontal), vec![0u8; 16]);
+            assert_eq!(mirror_rgba(2, 2, &[1, 2, 3], Mirror::None).len(), 16);
         }
     }
 }

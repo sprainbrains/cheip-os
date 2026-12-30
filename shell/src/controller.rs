@@ -695,18 +695,11 @@ thread_local! {
     static OUT_GAIN: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
 }
 
-/// Linear amplitude for a 0..1 level when the T800 softvol master is in use.
-/// Softvol percent is sqrt(v)*100 and maps linearly in dB from -60 to 0 dB.
+/// Linear amplitude for a 0..1 level: T800 softvol curve, or plain linear
+/// on codecs without the softvol master.
 fn level_amp(v: f32) -> f32 {
     let v = v.clamp(0.0, 1.0);
-    if !sys::soft_master() {
-        return v;
-    }
-    if v <= 0.0 {
-        0.0
-    } else {
-        10f32.powf((-60.0 + 60.0 * v.sqrt()) / 20.0)
-    }
+    if sys::soft_master() { sys::master_gain(v) } else { v }
 }
 
 fn amp_ratio(desired: f32, master: f32) -> f32 {

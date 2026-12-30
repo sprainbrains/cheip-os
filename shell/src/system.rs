@@ -1479,6 +1479,11 @@ pub fn fastest_policy_dir() -> PathBuf {
 /// Volume ALSA 0..1 (la shell gira fuori dalla sessione utente, niente PipeWire)
 pub fn volume() -> Option<f32> {
     let names = mixer_controls()?;
+    if names.iter().any(|n| n == "Cheip Master") {
+        let out = Command::new("amixer").args(["-c", "0", "sget", "Cheip Master"]).output().ok()?;
+        // The softvol percentage is sqrt(slider): invert the curve.
+        return parse_volume(&String::from_utf8_lossy(&out.stdout)).map(|p| p * p);
+    }
     let ctl = pick_control(&names)?;
     if ctl.starts_with("RX4 Digital") || ctl.starts_with("RX3 Digital") {
         // Codec digital gain (WCD9306/9302): read in dB from RX1, the slider
@@ -1523,12 +1528,15 @@ pub fn pick_control(names: &[String]) -> Option<String> {
     // "Speaker" or amixer set Speaker would fail and the level never moved.
     for want in ["Master", "A2DP", "RX4 Digital", "RX3 Digital", "Headphone", "Lineout", "Speaker", "PCM"] {
         // the codec names are exact: "Digital RX3 Digital" (PM660L) is not
-        // the Lumia's "RX3 Digital" and does not drive a speaker there
-        if let Some(n) = names.iter().find(|n| if want.starts_with("RX") { n.starts_with(want) } else { n.contains(want) }) {
+        // the Lumia's "RX3 Digital" and does not drive a speaker there.
+        // "Cheip Master" is the T800 softvol, never the analog codec gain.
+        if let Some(n) = names.iter().find(|n| {
+            *n != "Cheip Master" && if want.starts_with("RX") { n.starts_with(want) } else { n.contains(want) }
+        }) {
             return Some(n.clone());
         }
     }
-    names.first().cloned()
+    names.iter().find(|n| *n != "Cheip Master").cloned()
 }
 
 pub fn parse_volume(s: &str) -> Option<f32> {
@@ -1561,7 +1569,39 @@ pub fn db_to_level(db: f32) -> f32 {
 const HP_TOP_DB: i32 = -4;
 const SPK_TOP_DB: i32 = -12;
 
+pub const MASTER_MIN_DB: f32 = -100.0;
+pub const MASTER_MAX_DB: f32 = 0.0;
+
+/// T800 softvol master: percent is sqrt(v)*100, mapped linearly to dB.
+pub fn master_percent(v: f32) -> u32 {
+    (v.clamp(0.0, 1.0).sqrt() * 100.0).round() as u32
+}
+
+/// Linear amplitude of slider level v through the T800 softvol master.
+pub fn master_gain(v: f32) -> f32 {
+    let v = v.clamp(0.0, 1.0);
+    if v <= 0.0 {
+        return 0.0;
+    }
+    let db = MASTER_MIN_DB + (MASTER_MAX_DB - MASTER_MIN_DB) * v.sqrt();
+    10f32.powf(db / 20.0)
+}
+
 static SOFT_MASTER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn t800_softvol_config() -> bool {
+    static V: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *V.get_or_init(|| fs::read_to_string("/etc/asound.conf").map(|s| s.contains("pcm.fplus_t800_vol")).unwrap_or(false))
+}
+
+fn create_soft_master() {
+    let _ = Command::new("sh")
+        .args([
+            "-c",
+            "dd if=/dev/zero bs=4096 count=1 2>/dev/null | aplay -q -D default -t raw -f S16_LE -r 48000 -c 2 >/dev/null 2>&1",
+        ])
+        .status();
+}
 
 /// True when the T800 ALSA softvol master ("Cheip Master") handles volume:
 /// hardware HPL/HPR stays at 0 dB and the softvol maps the full 0..1 range.
@@ -1569,18 +1609,42 @@ pub fn soft_master() -> bool {
     SOFT_MASTER.load(std::sync::atomic::Ordering::Relaxed)
 }
 
+/// Probe the softvol control synchronously (and create it if the service did
+/// not get there first) before any sound needs the curve.
+pub fn probe_soft_master() -> bool {
+    let check = |names: &[String]| names.iter().any(|n| n == "Cheip Master");
+    let mut has = mixer_controls().map(|n| check(&n)).unwrap_or(false);
+    if !has && t800_softvol_config() {
+        create_soft_master();
+        has = mixer_controls().map(|n| check(&n)).unwrap_or(false);
+    }
+    SOFT_MASTER.store(has, std::sync::atomic::Ordering::Relaxed);
+    has
+}
+
 pub fn set_volume(v: f32) {
-    let Some(names) = mixer_controls() else { return };
-    if names.iter().any(|n| n == "Cheip Master") {
-        // The T800 softvol maps percent linearly in dB (-60..0 dB). A square
+    let mut names = mixer_controls().unwrap_or_default();
+    let mut has = names.iter().any(|n| n == "Cheip Master");
+    if !has && t800_softvol_config() {
+        create_soft_master();
+        names = mixer_controls().unwrap_or_default();
+        has = names.iter().any(|n| n == "Cheip Master");
+    }
+    if has {
+        // The T800 softvol maps percent linearly in dB (-100..0 dB). A square
         // root curve gives fine steps at low volume and a strong top end.
-        let pct = (v.clamp(0.0, 1.0).sqrt() * 100.0).round() as u32;
+        let pct = master_percent(v);
         if run("amixer", &["-q", "-c", "0", "sset", "Cheip Master", &format!("{pct}%")]) {
             SOFT_MASTER.store(true, std::sync::atomic::Ordering::Relaxed);
             return;
         }
     }
     SOFT_MASTER.store(false, std::sync::atomic::Ordering::Relaxed);
+    // On a T800 with softvol configured never fall back to moving the analog
+    // Headphone gain: it must stay at 0 dB (10/18).
+    if t800_softvol_config() {
+        return;
+    }
     let Some(ctl) = pick_control(&names) else { return };
     if ctl.starts_with("RX4 Digital") || ctl.starts_with("RX3 Digital") {
         // Speaker (RX4 on the WCD9306, RX3 on the WCD9302) and headphones or
@@ -1847,6 +1911,21 @@ mod tests {
     fn volume_parse() {
         let s = "Simple mixer control 'Master',0\n  Mono: Playback 42 [65%] [on]";
         assert_eq!(parse_volume(s), Some(0.65));
+    }
+
+    #[test]
+    fn soft_master_curve_and_control_selection() {
+        assert_eq!(master_percent(0.0), 0);
+        assert_eq!(master_percent(0.25), 50);
+        assert_eq!(master_percent(0.5), 71);
+        assert_eq!(master_percent(1.0), 100);
+        assert_eq!(master_gain(0.0), 0.0);
+        assert!((master_gain(0.25) - 10f32.powf(-50.0 / 20.0)).abs() < 1e-6);
+        assert!((master_gain(1.0) - 1.0).abs() < 1e-5);
+        assert!(master_gain(0.2) < master_gain(0.5) && master_gain(0.5) < master_gain(1.0));
+        // The softvol master must never be picked as the analog codec gain.
+        assert_eq!(pick_control(&["Cheip Master".into(), "Headphone".into()]).as_deref(), Some("Headphone"));
+        assert_eq!(pick_control(&["Cheip Master".into()]), None);
     }
 
     #[test]

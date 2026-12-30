@@ -77,11 +77,24 @@ precreate_softvol() {
 	if ! amixer -c 0 sget 'Cheip Master' >/dev/null 2>&1; then
 		dd if=/dev/zero bs=4096 count=1 2>/dev/null | \
 			aplay -q -D default -t raw -f S16_LE -r 48000 -c 2 >/dev/null 2>&1 || true
+		if ! amixer -c 0 sget 'Cheip Master' >/dev/null 2>&1; then
+			echo "softvol control creation failed"
+			return 0
+		fi
 	fi
 	if [ ! -e /run/fplus-t800-audio-ready ]; then
 		amixer -q -c 0 sset 'Cheip Master' 0% >/dev/null 2>&1 || true
-		touch /run/fplus-t800-audio-ready
+		if amixer -c 0 sget 'Cheip Master' >/dev/null 2>&1; then
+			touch /run/fplus-t800-audio-ready
+		fi
 	fi
+}
+
+voice_active() {
+	for f in "$VOICE_P" "$VOICE_C"; do
+		[ -r "$f" ] && grep -qE '^(state: )?(PREPARED|RUNNING)' "$f" 2>/dev/null && return 0
+	done
+	return 1
 }
 
 jack_plugged() {
@@ -162,8 +175,16 @@ active() {
 ROUTE=
 ACTIVE=
 STATE=off
+TICK=0
 while true; do
 	ensure_asound
+	TICK=$((TICK + 1))
+	# Keep the analog HPL/HPR/Lineout gain at 0 dB (10/18); the shell uses
+	# the Cheip Master softvol. Re-assert after old fallbacks or voice calls.
+	if [ $((TICK % 5)) -eq 0 ] && ! voice_active; then
+		amixer -q -c 0 sset Headphone 10 >/dev/null 2>&1 || true
+		amixer -q -c 0 sset Lineout 10 >/dev/null 2>&1 || true
+	fi
 	want=$(route_want)
 	if active; then act=1; else act=0; fi
 	if [ "$want" != "$ROUTE" ]; then

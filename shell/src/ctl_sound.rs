@@ -61,6 +61,7 @@ pub fn init_props(ui: &AppWindow, st: &State) {
     let plugged = avail && jack_plugged();
     FORCE_SPEAKER.store(false, Ordering::Relaxed);
     let _ = std::fs::remove_file(force_path());
+    crate::system::probe_soft_master();
     sys.set_route_available(avail);
     sys.set_headphones(plugged);
     sys.set_output_headphones(plugged);
@@ -69,21 +70,29 @@ pub fn init_props(ui: &AppWindow, st: &State) {
 }
 
 fn force_path() -> std::path::PathBuf {
-    crate::store::Store::data_dir().join(FORCE_SPEAKER_FILE)
+    // Fixed path shared with fplus-t800-audio (independent of XDG_DATA_HOME).
+    std::path::PathBuf::from("/home/cheip/.local/share/cheip/speaker_on")
 }
 
 /// FM needs the wired headset as its antenna but may still be heard on the
 /// speaker: ask `fplus-t800-audio` to use the speaker path while FM runs.
 pub fn set_force_speaker(ui: &AppWindow, on: bool) {
-    if FORCE_SPEAKER.swap(on, Ordering::Relaxed) == on {
+    if FORCE_SPEAKER.load(Ordering::Relaxed) == on {
         return;
     }
     let path = force_path();
     if on {
-        let _ = std::fs::write(path, "1\n");
-    } else {
-        let _ = std::fs::remove_file(path);
+        if let Err(e) = std::fs::write(&path, "1\n") {
+            eprintln!("cheip-shell: speaker route write failed: {e}");
+            return;
+        }
+    } else if let Err(e) = std::fs::remove_file(&path) {
+        if e.kind() != std::io::ErrorKind::NotFound {
+            eprintln!("cheip-shell: speaker route clear failed: {e}");
+            return;
+        }
     }
+    FORCE_SPEAKER.store(on, Ordering::Relaxed);
     let avail = route_available();
     let out_hp = avail && jack_plugged() && !on;
     ui.global::<Sys>().set_output_headphones(out_hp);
@@ -103,7 +112,8 @@ fn apply_jack(ui: &AppWindow, plugged: bool) {
     }
 }
 
-pub fn wire(ui: &AppWindow, _st: &controller::Shared) {
+pub fn wire(ui: &AppWindow, st: &controller::Shared) {
+    let live = st.try_borrow().map(|s| s.live).unwrap_or(false);
     let w = ui.as_weak();
     ui.global::<Sys>().on_speaker_volume_changed(move |v| {
         let Some(ui) = w.upgrade() else { return };
@@ -121,7 +131,7 @@ pub fn wire(ui: &AppWindow, _st: &controller::Shared) {
         controller::apply_volumes(&ui);
     });
     #[cfg(feature = "native")]
-    {
+    if live {
         let w = ui.as_weak();
         std::thread::spawn(move || {
             let mut last: Option<(bool, bool)> = None;

@@ -2251,7 +2251,7 @@ export component ControlsPanel inherits Rectangle {
     animate e { duration: root.qs-drag || Theme.lite ? 0ms : 380ms; easing: cubic-bezier(0.2, 0.9, 0.1, 1.0); }
     property <float> ee: root.land ? 1 : root.e;
     property <float> e0: root.e;
-    property <length> full-h: (ceil(root.nbig / 2) + ceil((Sys.toggles.length - root.nbig) / 4)) * (root.th + root.gap);
+    property <length> full-h: (ceil(root.nbig / 2) + ceil((Sys.toggles.length - root.nbig) / root.cols)) * (root.th + root.gap);
     property <length> sl-y: root.ty + root.full-h + 4px;
     // where the notifications start: under one row, or under everything.
     // With every tile open the handle has a strip of its own under the

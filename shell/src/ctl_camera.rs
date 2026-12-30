@@ -64,16 +64,20 @@ fn total_rot(cam: &CamInfo, ui_rot: u32) -> u32 {
     (cam.rotation + 360 - ui_rot % 360) % 360
 }
 
-/// The front preview is mirrored in the device's upright frame. After the
-/// screen's rotation that mirror is along the vertical axis in landscape.
-fn preview_mirror(cam: &CamInfo, ui_rot: u32) -> Mirror {
-    if !cam.front {
+fn mirror_axis(front: bool, ui_rot: u32) -> Mirror {
+    if !front {
         Mirror::None
     } else if (ui_rot / 90) % 2 == 1 {
         Mirror::Vertical
     } else {
         Mirror::Horizontal
     }
+}
+
+/// The front preview is mirrored in the device's upright frame. After the
+/// screen's rotation that mirror is along the vertical axis in landscape.
+fn preview_mirror(cam: &CamInfo, ui_rot: u32) -> Mirror {
+    mirror_axis(cam.front, ui_rot)
 }
 
 fn push_labels(ui: &AppWindow, s: &St) {
@@ -746,5 +750,21 @@ pub fn wire(ui: &AppWindow, live: bool) {
         let t = slint::Timer::default();
         t.start(slint::TimerMode::Repeated, Duration::from_millis(250), tick);
         TIMER.with(|x| *x.borrow_mut() = Some(t));
+    }
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn front_mirror_follows_screen_rotation() {
+        assert_eq!(mirror_axis(false, 0), Mirror::None);
+        assert_eq!(mirror_axis(false, 90), Mirror::None);
+        assert_eq!(mirror_axis(true, 0), Mirror::Horizontal);
+        assert_eq!(mirror_axis(true, 180), Mirror::Horizontal);
+        assert_eq!(mirror_axis(true, 90), Mirror::Vertical);
+        assert_eq!(mirror_axis(true, 270), Mirror::Vertical);
     }
 }

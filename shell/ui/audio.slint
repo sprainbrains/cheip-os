@@ -231,19 +231,12 @@ component FmPanel inherits Rectangle {
                         st := Text { text: @tr("Stereo"); color: Theme.on-secondary-container; font-family: Theme.body; font-size: 12px; font-weight: 600; }
                     }
                 }
-                // transport: seek down, power, play/pause, seek up
+                // transport: seek down, play/pause, seek up
                 HorizontalLayout {
                     width: parent.width; height: 76px; alignment: center; spacing: 16px;
                     RoundButton {
                         icon: Icons.prev; size: 48px; opacity: root.on ? 1 : 0.38;
                         clicked => { if (root.on && !Radio.fm-seeking) { Radio.fm-seek(-1); } }
-                    }
-                    Rectangle {
-                        width: 56px; height: 56px; border-radius: pw.pressed ? 18px : 28px;
-                        background: pw.pressed ? Theme.primary.darker(0.1) : Theme.primary;
-                        animate border-radius { duration: 260ms; easing: spring(0.3); }
-                        Icon { d: Icons.power; size: 26px; tint: Theme.on-primary; }
-                        pw := TouchArea { clicked => { Radio.fm-toggle(); } }
                     }
                     Rectangle {
                         width: 72px; height: 72px; border-radius: pl.pressed ? 22px : 36px;
@@ -258,17 +251,25 @@ component FmPanel inherits Rectangle {
                         clicked => { if (root.on && !Radio.fm-seeking) { Radio.fm-seek(1); } }
                     }
                 }
-                // FM uses the headset cable as antenna; let the speaker play too
-                if Sys.route-available && Sys.headphones: HorizontalLayout {
-                    width: parent.width; height: 44px; alignment: center; spacing: 10px;
-                    PillButton {
+                // power and output: FM power, and the speaker toggle while the
+                // headset stays connected as the antenna
+                HorizontalLayout {
+                    width: parent.width; height: 48px; alignment: center; spacing: 12px;
+                    Rectangle {
+                        width: 48px; height: 48px; border-radius: pw.pressed ? 16px : 24px;
+                        background: pw.pressed ? Theme.primary.darker(0.1) : Theme.primary;
+                        animate border-radius { duration: 260ms; easing: spring(0.3); }
+                        Icon { d: Icons.power; size: 24px; tint: Theme.on-primary; }
+                        pw := TouchArea { clicked => { Radio.fm-toggle(); } }
+                    }
+                    if Sys.route-available && Sys.headphones: PillButton {
                         label: @tr("Speaker");
                         icon: Icons.speaker-f;
                         active: Radio.fm-speaker;
                         solid: Radio.fm-speaker;
                         clicked => { Radio.fm-speaker-toggled(!Radio.fm-speaker); }
                     }
-                    Text {
+                    if Sys.route-available && Sys.headphones: Text {
                         text: Radio.fm-speaker ? @tr("On") : @tr("Off");
                         color: Radio.fm-speaker ? Theme.primary : Theme.on-surface-variant;
                         font-family: Theme.body; font-size: 14px; font-weight: 600;
