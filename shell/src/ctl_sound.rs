@@ -11,8 +11,11 @@
 use crate::controller::{self, shared, State};
 use crate::{AppWindow, Sys};
 use slint::ComponentHandle;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 const JACK_PATH: &str = "/sys/devices/platform/t800-accdet/jack";
+const FORCE_SPEAKER_FILE: &str = "speaker_on";
+static FORCE_SPEAKER: AtomicBool = AtomicBool::new(false);
 
 /// True when a headphone/headset plug is in the 3.5 mm jack.
 pub fn jack_plugged() -> bool {
@@ -46,7 +49,7 @@ pub fn output_gain(ui: &AppWindow) -> f32 {
     if !sys.get_route_available() {
         return 1.0;
     }
-    let g = if sys.get_headphones() { sys.get_headphone_volume() } else { sys.get_speaker_volume() };
+    let g = if sys.get_output_headphones() { sys.get_headphone_volume() } else { sys.get_speaker_volume() };
     g.clamp(0.0, 1.0)
 }
 
@@ -55,18 +58,46 @@ pub fn output_gain(ui: &AppWindow) -> f32 {
 pub fn init_props(ui: &AppWindow, st: &State) {
     let sys = ui.global::<Sys>();
     let avail = route_available();
+    let plugged = avail && jack_plugged();
+    FORCE_SPEAKER.store(false, Ordering::Relaxed);
+    let _ = std::fs::remove_file(force_path());
     sys.set_route_available(avail);
-    sys.set_headphones(avail && jack_plugged());
+    sys.set_headphones(plugged);
+    sys.set_output_headphones(plugged);
     sys.set_speaker_volume(pref_f32(st, "speaker_volume", 1.0));
     sys.set_headphone_volume(pref_f32(st, "headphone_volume", 1.0));
 }
 
+fn force_path() -> std::path::PathBuf {
+    crate::store::Store::data_dir().join(FORCE_SPEAKER_FILE)
+}
+
+/// FM needs the wired headset as its antenna but may still be heard on the
+/// speaker: ask `fplus-t800-audio` to use the speaker path while FM runs.
+pub fn set_force_speaker(ui: &AppWindow, on: bool) {
+    if FORCE_SPEAKER.swap(on, Ordering::Relaxed) == on {
+        return;
+    }
+    let path = force_path();
+    if on {
+        let _ = std::fs::write(path, "1\n");
+    } else {
+        let _ = std::fs::remove_file(path);
+    }
+    let avail = route_available();
+    let out_hp = avail && jack_plugged() && !on;
+    ui.global::<Sys>().set_output_headphones(out_hp);
+    controller::apply_volumes(ui);
+}
+
 fn apply_jack(ui: &AppWindow, plugged: bool) {
     let avail = route_available();
+    let out_hp = avail && plugged && !FORCE_SPEAKER.load(Ordering::Relaxed);
     let sys = ui.global::<Sys>();
-    let changed = sys.get_route_available() != avail || sys.get_headphones() != plugged;
+    let changed = sys.get_route_available() != avail || sys.get_headphones() != plugged || sys.get_output_headphones() != out_hp;
     sys.set_route_available(avail);
     sys.set_headphones(plugged);
+    sys.set_output_headphones(out_hp);
     if changed {
         controller::apply_volumes(ui);
     }

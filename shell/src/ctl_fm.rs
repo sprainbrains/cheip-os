@@ -7,6 +7,7 @@ use crate::i18n::tr;
 use crate::{AppWindow, Radio};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -60,6 +61,7 @@ enum FmCmd {
 }
 
 static TX: Mutex<Option<Sender<FmCmd>>> = Mutex::new(None);
+static FM_SPEAKER: AtomicBool = AtomicBool::new(false);
 
 fn send(cmd: FmCmd) {
     if let Ok(g) = TX.lock() {
@@ -182,6 +184,9 @@ fn apply(ui: &AppWindow, snap: Snap) {
         v.iter().position(|f| *f == snap.freq).map(|i| i as i32).unwrap_or(-1)
     };
     r.set_fm_preset_cur(cur);
+    // FM uses the wired headset as antenna; when the speaker option is on,
+    // keep the antenna connected but route playback through the speaker.
+    crate::ctl_sound::set_force_speaker(ui, snap.on && FM_SPEAKER.load(Ordering::Relaxed));
     if snap.on && snap.freq >= fm::FREQ_MIN {
         save_freq(snap.freq);
     }
@@ -210,8 +215,10 @@ pub fn wire(ui: &AppWindow, _st: &controller::Shared) {
     let r = ui.global::<Radio>();
     r.set_fm_available(false);
     r.set_fm_on(false);
+    r.set_fm_speaker(false);
     r.set_fm_error(tr("FM radio is not available").into());
     r.on_fm_toggle(|| {});
+    r.on_fm_speaker_toggled(|_| {});
     r.on_fm_pause(|| {});
     r.on_fm_step(|_| {});
     r.on_fm_seek(|_| {});
@@ -512,9 +519,16 @@ mod native {
             .and_then(|s| s.store.data.prefs.get("fm_freq").and_then(|v| v.parse::<u16>().ok()))
             .filter(|f| (fm::FREQ_MIN..=fm::FREQ_MAX).contains(f))
             .unwrap_or(10000);
+        let speaker_pref = st
+            .try_borrow()
+            .ok()
+            .and_then(|s| s.store.data.prefs.get("fm_speaker").map(|v| v == "1"))
+            .unwrap_or(false);
+        FM_SPEAKER.store(speaker_pref, Ordering::Relaxed);
         let snap = Snap { available: avail, on: false, playing: false, seeking: false, stereo: false, freq: initial_freq, ps: String::new(), rt: String::new(), error: if avail { String::new() } else { "FM radio is not available".into() } };
         r.set_fm_available(avail);
         r.set_fm_on(false);
+        r.set_fm_speaker(speaker_pref);
         r.set_fm_playing(false);
         r.set_fm_seeking(false);
         r.set_fm_stereo(false);
@@ -537,6 +551,16 @@ mod native {
         });
         r.on_fm_pause(|| {
             toggle_playing();
+        });
+        let w = ui.as_weak();
+        r.on_fm_speaker_toggled(move |on| {
+            if let Some(ui) = w.upgrade() {
+                FM_SPEAKER.store(on, Ordering::Relaxed);
+                ui.global::<Radio>().set_fm_speaker(on);
+                controller::remember("fm_speaker", if on { "1" } else { "0" }.into());
+                let playing = ui.global::<Radio>().get_fm_on();
+                crate::ctl_sound::set_force_speaker(&ui, playing && on);
+            }
         });
         r.on_fm_step(|dir| {
             step(dir);

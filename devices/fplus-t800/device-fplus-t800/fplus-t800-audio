@@ -10,6 +10,7 @@ LOG=/var/log/fplus-t800-audio.log
 ASOUND=/etc/asound.conf
 SRC=/usr/share/fplus-t800/asound.conf
 JACK=/sys/devices/platform/t800-accdet/jack
+FORCE_SPEAKER=/home/cheip/.local/share/cheip/speaker_on
 exec >>"$LOG" 2>&1
 echo "=== $(date) Fplus T800 audio ==="
 
@@ -63,8 +64,23 @@ ensure_asound() {
 	if [ -r "$ASOUND" ] && grep -q 'bluealsa' "$ASOUND" 2>/dev/null; then
 		return 0
 	fi
-	if ! grep -q 'pcm.fplus_t800_out' "$ASOUND" 2>/dev/null; then
+	if ! grep -q 'pcm.fplus_t800_vol' "$ASOUND" 2>/dev/null; then
 		[ -r "$SRC" ] && cp -f "$SRC" "$ASOUND" 2>/dev/null
+	fi
+}
+
+# softvol controls are created on first open of the PCM: create it at boot
+# and start muted so the shell applies the saved volume without a blip.
+precreate_softvol() {
+	[ -r "$ASOUND" ] || return 0
+	grep -q 'pcm.fplus_t800_vol' "$ASOUND" 2>/dev/null || return 0
+	if ! amixer -c 0 sget 'Cheip Master' >/dev/null 2>&1; then
+		dd if=/dev/zero bs=4096 count=1 2>/dev/null | \
+			aplay -q -D default -t raw -f S16_LE -r 48000 -c 2 >/dev/null 2>&1 || true
+	fi
+	if [ ! -e /run/fplus-t800-audio-ready ]; then
+		amixer -q -c 0 sset 'Cheip Master' 0% >/dev/null 2>&1 || true
+		touch /run/fplus-t800-audio-ready
 	fi
 }
 
@@ -81,7 +97,12 @@ jack_plugged() {
 # mutes the speaker amplifier.
 route_want() {
 	if jack_plugged; then
-		echo headphones
+		# FM uses the cable as antenna and may ask for the speaker as well
+		if [ -f "$FORCE_SPEAKER" ] && [ "$(cat "$FORCE_SPEAKER" 2>/dev/null)" = "1" ]; then
+			echo speaker
+		else
+			echo headphones
+		fi
 	else
 		echo speaker
 	fi
@@ -125,6 +146,7 @@ done
 echo "jack: $(cat "$JACK" 2>/dev/null || echo unavailable)"
 apply_base_route
 ensure_asound
+precreate_softvol
 
 PCM=/proc/asound/card0/pcm0p/sub0/status
 VOICE_P=/proc/asound/card0/pcm3p/sub0/status

@@ -1561,8 +1561,26 @@ pub fn db_to_level(db: f32) -> f32 {
 const HP_TOP_DB: i32 = -4;
 const SPK_TOP_DB: i32 = -12;
 
+static SOFT_MASTER: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// True when the T800 ALSA softvol master ("Cheip Master") handles volume:
+/// hardware HPL/HPR stays at 0 dB and the softvol maps the full 0..1 range.
+pub fn soft_master() -> bool {
+    SOFT_MASTER.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn set_volume(v: f32) {
     let Some(names) = mixer_controls() else { return };
+    if names.iter().any(|n| n == "Cheip Master") {
+        // The T800 softvol maps percent linearly in dB (-60..0 dB). A square
+        // root curve gives fine steps at low volume and a strong top end.
+        let pct = (v.clamp(0.0, 1.0).sqrt() * 100.0).round() as u32;
+        if run("amixer", &["-q", "-c", "0", "sset", "Cheip Master", &format!("{pct}%")]) {
+            SOFT_MASTER.store(true, std::sync::atomic::Ordering::Relaxed);
+            return;
+        }
+    }
+    SOFT_MASTER.store(false, std::sync::atomic::Ordering::Relaxed);
     let Some(ctl) = pick_control(&names) else { return };
     if ctl.starts_with("RX4 Digital") || ctl.starts_with("RX3 Digital") {
         // Speaker (RX4 on the WCD9306, RX3 on the WCD9302) and headphones or

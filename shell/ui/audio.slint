@@ -1,7 +1,7 @@
 // Music, Radio & Podcasts: one player for all three. A bar at the bottom
 // while something plays, a full screen with the big cover on a tap
 import { Theme } from "theme.slint";
-import { Audio, Music, Radio, MediaRow } from "data.slint";
+import { Sys, Audio, Music, Radio, MediaRow } from "data.slint";
 import { Icon, Icons, Shapes, StatusBar, Field, AppGear, CheipLoader, RoundButton, PillButton } from "components.slint";
 
 component Art inherits Rectangle {
@@ -256,6 +256,23 @@ component FmPanel inherits Rectangle {
                     RoundButton {
                         icon: Icons.next; size: 48px; opacity: root.on ? 1 : 0.38;
                         clicked => { if (root.on && !Radio.fm-seeking) { Radio.fm-seek(1); } }
+                    }
+                }
+                // FM uses the headset cable as antenna; let the speaker play too
+                if Sys.route-available && Sys.headphones: HorizontalLayout {
+                    width: parent.width; height: 44px; alignment: center; spacing: 10px;
+                    PillButton {
+                        label: @tr("Speaker");
+                        icon: Icons.speaker-f;
+                        active: Radio.fm-speaker;
+                        solid: Radio.fm-speaker;
+                        clicked => { Radio.fm-speaker-toggled(!Radio.fm-speaker); }
+                    }
+                    Text {
+                        text: Radio.fm-speaker ? @tr("On") : @tr("Off");
+                        color: Radio.fm-speaker ? Theme.primary : Theme.on-surface-variant;
+                        font-family: Theme.body; font-size: 14px; font-weight: 600;
+                        vertical-alignment: center;
                     }
                 }
                 // fine tuning and saving

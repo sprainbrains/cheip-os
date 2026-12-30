@@ -611,9 +611,9 @@ export component AudioOutput inherits Rectangle {
         if !root.dense && !root.title: HorizontalLayout {
             height: 24px;
             spacing: 8px;
-            Icon { d: Sys.headphones ? Icons.headphones : Icons.speaker-f; size: 20px; tint: Theme.primary; }
+            Icon { d: Sys.output-headphones ? Icons.headphones : Icons.speaker-f; size: 20px; tint: Theme.primary; }
             Text {
-                text: Sys.headphones ? @tr("Headphones") : @tr("Speaker output");
+                text: Sys.output-headphones ? @tr("Headphones") : @tr("Speaker output");
                 color: Theme.on-surface; font-family: Theme.body; font-size: 15px; font-weight: 600;
                 vertical-alignment: center;
             }
@@ -622,30 +622,30 @@ export component AudioOutput inherits Rectangle {
             height: root.dense ? 18px : 22px;
             spacing: 6px;
             Icon {
-                d: Sys.headphones ? Icons.headphones : Icons.speaker-f;
+                d: Sys.output-headphones ? Icons.headphones : Icons.speaker-f;
                 size: root.dense ? 16px : 18px;
                 tint: Theme.on-surface-variant;
             }
             Text {
-                text: Sys.headphones ? @tr("Headphones volume") : @tr("Speaker volume");
+                text: Sys.output-headphones ? @tr("Headphones volume") : @tr("Speaker volume");
                 color: Theme.on-surface; font-family: Theme.body; font-size: root.dense ? 12px : 14px;
                 vertical-alignment: center;
             }
             Rectangle { }
             Text {
-                text: round((Sys.headphones ? Sys.headphone-volume : Sys.speaker-volume) * 100) + "%";
+                text: round((Sys.output-headphones ? Sys.headphone-volume : Sys.speaker-volume) * 100) + "%";
                 color: Theme.on-surface-variant; font-family: Theme.body; font-size: root.dense ? 12px : 14px;
                 vertical-alignment: center;
             }
         }
-        if Sys.headphones: Slider {
+        if Sys.output-headphones: Slider {
             width: parent.width;
             track: root.dense ? 12px : 16px;
             icon: "";
             value <=> Sys.headphone-volume;
             changed(v) => { Sys.headphone-volume-changed(v); }
         }
-        if !Sys.headphones: Slider {
+        if !Sys.output-headphones: Slider {
             width: parent.width;
             track: root.dense ? 12px : 16px;
             icon: "";

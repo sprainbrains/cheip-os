@@ -695,6 +695,25 @@ thread_local! {
     static OUT_GAIN: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
 }
 
+/// Linear amplitude for a 0..1 level when the T800 softvol master is in use.
+/// Softvol percent is sqrt(v)*100 and maps linearly in dB from -60 to 0 dB.
+fn level_amp(v: f32) -> f32 {
+    let v = v.clamp(0.0, 1.0);
+    if !sys::soft_master() {
+        return v;
+    }
+    if v <= 0.0 {
+        0.0
+    } else {
+        10f32.powf((-60.0 + 60.0 * v.sqrt()) / 20.0)
+    }
+}
+
+fn amp_ratio(desired: f32, master: f32) -> f32 {
+    let m = level_amp(master);
+    if m > 1e-6 { (level_amp(desired) / m).clamp(0.0, 1.0) } else { 0.0 }
+}
+
 /// Two volumes like Android: ring and system sounds, and media. The
 /// hardware is set to the louder one, each stream plays at its share of it
 pub fn apply_volumes(ui: &AppWindow) {
@@ -712,7 +731,7 @@ pub fn apply_volumes(ui: &AppWindow) {
     if LIVE_AUDIO.with(|l| l.get()) {
         sys_set_volume(hw);
     }
-    crate::player::set_media_gain(if hw > 0.001 { media / hw } else { 0.0 });
+    crate::player::set_media_gain(amp_ratio(media, hw));
 }
 
 /// A system sound at volume v: the hardware goes up for it if needed, the
@@ -740,7 +759,7 @@ pub fn play_system(sound: crate::feedback::Sound, v: f32) {
         }
         if let Some(ui) = ui_handle() {
             let media = (ui.global::<Sys>().get_media_volume() * out).clamp(0.0, 1.0);
-            crate::player::set_media_gain(if hw > 0.001 { media / hw } else { 0.0 });
+            crate::player::set_media_gain(amp_ratio(media, hw));
         }
         // back to the media level once the sound is over (a ringtone or an
         // alarm plays again every cycle and lifts it again)
@@ -753,7 +772,7 @@ pub fn play_system(sound: crate::feedback::Sound, v: f32) {
             }
         });
     }
-    crate::feedback::play(sound, v / hw);
+    crate::feedback::play(sound, amp_ratio(v, hw));
 }
 
 /// Music, radio, a video or an app with sound in front: the volume keys

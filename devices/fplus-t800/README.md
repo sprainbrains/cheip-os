@@ -97,11 +97,13 @@ The web installer steps are in [`install.json`](install.json).
   out-of-tree `t800-accdet` module (built by `linux-fplus-t800` and loaded
   by `fplus-t800-audio`); `fplus-t800-audio` routes headphones or speaker
   automatically according to the jack (a plug mutes the speaker amp; the
-  two share the same HPL/HPR analog output), and the notification center,
-  vertical volume panel and Settings > Sound expose the active channel's
-  level, stored separately for speaker and headphones. Front-camera preview
-  mirrors along the screen-correct axis in landscape, so the selfie is not
-  upside down.
+  two share the same HPL/HPR analog output); the FM page can keep the
+  headset as antenna and enable the speaker as well. Volume runs through
+  an ALSA softvol master (60 dB range, silent at zero) and the notification
+  center, vertical volume panel and Settings > Sound expose the active
+  channel's level, stored separately for speaker and headphones.
+  Front-camera preview mirrors along the screen-correct axis in landscape,
+  so the selfie is not upside down.
   The `fplus-t800-modem-supervisor` / `fplus-t800-modem-restart` runtime restarts
   the modem stack automatically when CCCI reports a fatal MD exception
   (`md1:5`), so mobile network recovers without a reboot.

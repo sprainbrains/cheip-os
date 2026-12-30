@@ -35,7 +35,7 @@ msgstr "Közreműködők"
 msgid "Made with the help of {} on GitHub. Thank you!"
 msgstr "{} GitHub-közreműködésével készült. Köszönjük!"
 
-#: shell/ui/apps.slint:90 apps/novagram/src/tg.rs:326 shell/src/controller.rs:2501
+#: shell/ui/apps.slint:90 apps/novagram/src/tg.rs:326 shell/src/controller.rs:2520
 msgid "Today"
 msgstr "Ma"
 
@@ -130,7 +130,7 @@ msgstr ""
 msgid "Cancel"
 msgstr "Mégse"
 
-#: shell/ui/apps.slint:215 shell/ui/audio.slint:266 shell/ui/phone.slint:454
+#: shell/ui/apps.slint:215 shell/ui/audio.slint:283 shell/ui/phone.slint:454
 msgid "Save"
 msgstr "Mentés"
 
@@ -310,7 +310,7 @@ msgstr "Visszaállítás"
 msgid "Save as default"
 msgstr ""
 
-#: shell/ui/apps.slint:1013 shell/ui/data.slint:313 shell/src/ctl_wl.rs:290
+#: shell/ui/apps.slint:1013 shell/ui/data.slint:316 shell/src/ctl_wl.rs:290
 msgid "Opening…"
 msgstr ""
 
@@ -350,11 +350,11 @@ msgstr "Keresés újra"
 msgid "Searching…"
 msgstr "Keresés…"
 
-#: shell/ui/audio.slint:215 shell/ui/audio.slint:307 shell/ui/audio.slint:311
+#: shell/ui/audio.slint:215 shell/ui/audio.slint:324 shell/ui/audio.slint:328
 msgid "FM radio"
 msgstr ""
 
-#: shell/ui/audio.slint:216 shell/src/ctl_fm.rs:200 shell/src/ctl_fm.rs:213
+#: shell/ui/audio.slint:216 shell/src/ctl_fm.rs:205 shell/src/ctl_fm.rs:219
 msgid "FM radio is not available"
 msgstr ""
 
@@ -366,39 +366,51 @@ msgstr ""
 msgid "Stereo"
 msgstr ""
 
-#: shell/ui/audio.slint:264
+#: shell/ui/audio.slint:265 apps/novagram/ui/app.slint:1354
+msgid "Speaker"
+msgstr "Kihangosítás"
+
+#: shell/ui/audio.slint:272 shell/ui/screens.slint:2055 shell/src/calendar.rs
+msgid "On"
+msgstr "Be"
+
+#: shell/ui/audio.slint:272 shell/ui/screens.slint:621 shell/ui/screens.slint:2055
+msgid "Off"
+msgstr "Ki"
+
+#: shell/ui/audio.slint:281
 msgid "− 0.1"
 msgstr ""
 
-#: shell/ui/audio.slint:265
+#: shell/ui/audio.slint:282
 msgid "+ 0.1"
 msgstr ""
 
-#: shell/ui/audio.slint:270
+#: shell/ui/audio.slint:287
 msgid "Presets"
 msgstr ""
 
-#: shell/ui/audio.slint:302 shell/src/controller.rs:160
+#: shell/ui/audio.slint:319 shell/src/controller.rs:160
 msgid "Radio & stations"
 msgstr ""
 
-#: shell/ui/audio.slint:308
+#: shell/ui/audio.slint:325
 msgid "Stations"
 msgstr ""
 
-#: shell/ui/audio.slint:309 shell/ui/audio.slint:313
+#: shell/ui/audio.slint:326 shell/ui/audio.slint:330
 msgid "Podcasts"
 msgstr "Podcastok"
 
-#: shell/ui/audio.slint:312
+#: shell/ui/audio.slint:329
 msgid "Radio stations"
 msgstr "Rádióállomások"
 
-#: shell/ui/audio.slint:316
+#: shell/ui/audio.slint:333
 msgid "Search stations"
 msgstr "Állomások keresése"
 
-#: shell/ui/audio.slint:316
+#: shell/ui/audio.slint:333
 msgid "Search podcasts"
 msgstr "Podcastok keresése"
 
@@ -506,151 +518,151 @@ msgstr ""
 msgid "Speaker volume"
 msgstr ""
 
-#: shell/ui/data.slint:493
+#: shell/ui/data.slint:496
 msgid "Camera sensor not supported on this model yet"
 msgstr ""
 
-#: shell/ui/data.slint:601
+#: shell/ui/data.slint:604
 msgid "Home"
 msgstr ""
 
-#: shell/ui/data.slint:602
+#: shell/ui/data.slint:605
 msgid "Work"
 msgstr ""
 
-#: shell/ui/data.slint:603
+#: shell/ui/data.slint:606
 msgid "Other"
 msgstr ""
 
-#: shell/ui/data.slint:604
+#: shell/ui/data.slint:607
 msgid "Mobile"
 msgstr ""
 
-#: shell/ui/data.slint:617 shell/src/ctl_comm.rs:370 shell/src/ctl_comm.rs:1050
+#: shell/ui/data.slint:620 shell/src/ctl_comm.rs:370 shell/src/ctl_comm.rs:1050
 msgid "Modem not available"
 msgstr ""
 
-#: shell/ui/data.slint:818 shell/ui/mail.slint:250 shell/src/ctl_mail.rs:142
+#: shell/ui/data.slint:821 shell/ui/mail.slint:250 shell/src/ctl_mail.rs:142
 msgid "Inbox"
 msgstr ""
 
-#: shell/ui/data.slint:1035 shell/ui/files.slint:144 apps/code/ui/app.slint:282
+#: shell/ui/data.slint:1041 shell/ui/files.slint:144 apps/code/ui/app.slint:282
 msgid "Files"
 msgstr "Fájlok"
 
-#: shell/ui/data.slint:1189 shell/ui/settings.slint:387 shell/ui/webchrome.slint:277
+#: shell/ui/data.slint:1195 shell/ui/settings.slint:387 shell/ui/webchrome.slint:277
 msgid "Settings"
 msgstr "Beállítások"
 
-#: shell/ui/data.slint:1202
+#: shell/ui/data.slint:1208
 msgid "Dynamic (30 to 60 fps)"
 msgstr ""
 
-#: shell/ui/data.slint:1202
+#: shell/ui/data.slint:1208
 msgid "30 fps"
 msgstr ""
 
-#: shell/ui/data.slint:1202
+#: shell/ui/data.slint:1208
 msgid "60 fps"
 msgstr ""
 
-#: shell/ui/data.slint:1231
+#: shell/ui/data.slint:1237
 msgid "Petal"
 msgstr ""
 
-#: shell/ui/data.slint:1231
+#: shell/ui/data.slint:1237
 msgid "Lagoon"
 msgstr ""
 
-#: shell/ui/data.slint:1231
+#: shell/ui/data.slint:1237
 msgid "Dune"
 msgstr ""
 
-#: shell/ui/data.slint:1231
+#: shell/ui/data.slint:1237
 msgid "Bloom"
 msgstr ""
 
-#: shell/ui/data.slint:1231
+#: shell/ui/data.slint:1237
 msgid "Graphite"
 msgstr ""
 
-#: shell/ui/data.slint:1231
+#: shell/ui/data.slint:1237
 msgid "Aurora"
 msgstr ""
 
-#: shell/ui/data.slint:1231
+#: shell/ui/data.slint:1237
 msgid "Ember"
 msgstr ""
 
-#: shell/ui/data.slint:1231
+#: shell/ui/data.slint:1237
 msgid "Ocean"
 msgstr ""
 
-#: shell/ui/data.slint:1231
+#: shell/ui/data.slint:1237
 msgid "Moss"
 msgstr ""
 
-#: shell/ui/data.slint:1231
+#: shell/ui/data.slint:1237
 msgid "Dusk"
 msgstr ""
 
-#: shell/ui/data.slint:1231
+#: shell/ui/data.slint:1237
 msgid "Midnight"
 msgstr ""
 
-#: shell/ui/data.slint:1339
+#: shell/ui/data.slint:1345
 msgid "ten past"
 msgstr ""
 
-#: shell/ui/data.slint:1340 shell/src/calendar.rs
+#: shell/ui/data.slint:1346 shell/src/calendar.rs
 msgid "nine"
 msgstr ""
 
-#: shell/ui/data.slint:1345
+#: shell/ui/data.slint:1351
 msgid "Stack"
 msgstr ""
 
-#: shell/ui/data.slint:1345
+#: shell/ui/data.slint:1351
 msgid "Bold"
 msgstr ""
 
-#: shell/ui/data.slint:1345
+#: shell/ui/data.slint:1351
 msgid "Slim"
 msgstr ""
 
-#: shell/ui/data.slint:1345 shell/ui/settings.slint:1252
+#: shell/ui/data.slint:1351 shell/ui/settings.slint:1252
 msgid "Outline"
 msgstr "Körvonalas"
 
-#: shell/ui/data.slint:1345
+#: shell/ui/data.slint:1351
 msgid "Shapes"
 msgstr ""
 
-#: shell/ui/data.slint:1345
+#: shell/ui/data.slint:1351
 msgid "Analog"
 msgstr ""
 
-#: shell/ui/data.slint:1345
+#: shell/ui/data.slint:1351
 msgid "Orbit"
 msgstr ""
 
-#: shell/ui/data.slint:1345
+#: shell/ui/data.slint:1351
 msgid "Words"
 msgstr ""
 
-#: shell/ui/data.slint:1345
+#: shell/ui/data.slint:1351
 msgid "Neon"
 msgstr ""
 
-#: shell/ui/data.slint:1345
+#: shell/ui/data.slint:1351
 msgid "Split"
 msgstr ""
 
-#: shell/ui/data.slint:1345 shell/ui/settings.slint:429 shell/ui/settings.slint:617
+#: shell/ui/data.slint:1351 shell/ui/settings.slint:429 shell/ui/settings.slint:617
 msgid "Ring"
 msgstr "Csengés"
 
-#: shell/ui/data.slint:1345 shell/ui/settings.slint:1224
+#: shell/ui/data.slint:1351 shell/ui/settings.slint:1224
 msgid "Mono"
 msgstr "Mono"
 
@@ -838,7 +850,7 @@ msgstr "Megnyitás"
 msgid "Updating…"
 msgstr "Frissítés…"
 
-#: shell/ui/files.slint:755 shell/src/controller.rs:2853 shell/src/ctl_files.rs:947
+#: shell/ui/files.slint:755 shell/src/controller.rs:2872 shell/src/ctl_files.rs:947
 msgid "Installing…"
 msgstr "Telepítés…"
 
@@ -1674,10 +1686,6 @@ msgstr "Lejátszás"
 msgid "Paused"
 msgstr "Szüneteltetve"
 
-#: shell/ui/screens.slint:621 shell/ui/screens.slint:2055 shell/ui/settings.slint:495
-msgid "Off"
-msgstr "Ki"
-
 #: shell/ui/screens.slint:730 shell/ui/screens.slint:1561 shell/ui/screens.slint:1622
 msgid "Memory"
 msgstr "Memória"
@@ -1921,10 +1929,6 @@ msgstr "Engedd el a kezdőképernyőre helyezéshez"
 #: shell/ui/screens.slint:2018
 msgid "Hold an app and drag it out"
 msgstr "Tartsd lenyomva az alkalmazást, és húzd ki"
-
-#: shell/ui/screens.slint:2055 shell/src/calendar.rs
-msgid "On"
-msgstr "Be"
 
 #: shell/ui/screens.slint:2076
 msgid "Edit tiles"
@@ -2190,7 +2194,7 @@ msgstr "Rendszer"
 msgid "Languages, time, reset"
 msgstr "Nyelvek, idő, visszaállítás"
 
-#: shell/ui/settings.slint:439 shell/ui/settings.slint:974 shell/src/controller.rs:2789
+#: shell/ui/settings.slint:439 shell/ui/settings.slint:974 shell/src/controller.rs:2808
 msgid "System update"
 msgstr "Rendszerfrissítés"
 
@@ -2202,7 +2206,7 @@ msgstr "Frissítés érhető el: "
 msgid "About tablet"
 msgstr ""
 
-#: shell/ui/settings.slint:440 shell/src/ctl_settings.rs:1116 shell/src/system.rs:1772
+#: shell/ui/settings.slint:440 shell/src/ctl_settings.rs:1116 shell/src/system.rs:1790
 msgid "About phone"
 msgstr "A telefonról"
 
@@ -3058,7 +3062,7 @@ msgstr "A Cheip OS néhány óránként ellenőrzi az alkalmazásfrissítéseket
 msgid "Store"
 msgstr "Áruház"
 
-#: shell/ui/store.slint:204 shell/ui/store.slint:254 shell/src/controller.rs:1435
+#: shell/ui/store.slint:204 shell/ui/store.slint:254 shell/src/controller.rs:1454
 msgid "Android"
 msgstr "Android"
 
@@ -3490,10 +3494,6 @@ msgstr "Újracsatlakozás…"
 msgid "End-to-end encrypted"
 msgstr "Végpontok közötti titkosítás"
 
-#: apps/novagram/ui/app.slint:1354
-msgid "Speaker"
-msgstr "Kihangosítás"
-
 #: apps/novagram/ui/app.slint:1371
 msgid "Novagram call"
 msgstr "Novagram-hívás"
@@ -3890,11 +3890,11 @@ msgstr ""
 msgid "Setting up Android…"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1775 shell/src/ctl_settings.rs:1120
+#: shell/src/calendar.rs shell/src/controller.rs:1794 shell/src/ctl_settings.rs:1120
 msgid "Not reported"
 msgstr "Nincs adat"
 
-#: shell/src/calendar.rs shell/src/controller.rs:1781
+#: shell/src/calendar.rs shell/src/controller.rs:1800
 msgid "Not reported by the driver"
 msgstr ""
 
@@ -4098,39 +4098,39 @@ msgstr ""
 msgid "SMS"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:4095 shell/src/ctl_settings.rs:891
+#: shell/src/calendar.rs shell/src/controller.rs:4114 shell/src/ctl_settings.rs:891
 msgid "Linux app"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:4095 shell/src/ctl_settings.rs:877
+#: shell/src/calendar.rs shell/src/controller.rs:4114 shell/src/ctl_settings.rs:877
 msgid "Android app"
 msgstr "Android-alkalmazás"
 
-#: shell/src/calendar.rs shell/src/controller.rs:4095 shell/src/ctl_settings.rs:877
+#: shell/src/calendar.rs shell/src/controller.rs:4114 shell/src/ctl_settings.rs:877
 msgid "System app"
 msgstr "Rendszeralkalmazás"
 
-#: shell/src/calendar.rs shell/src/controller.rs:3567
+#: shell/src/calendar.rs shell/src/controller.rs:3586
 msgid "Starting the download…"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:3581
+#: shell/src/calendar.rs shell/src/controller.rs:3600
 msgid "Starting, about a minute"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:3585
+#: shell/src/calendar.rs shell/src/controller.rs:3604
 msgid "Suspending…"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:3604 shell/src/controller.rs:3604
+#: shell/src/calendar.rs shell/src/controller.rs:3623 shell/src/controller.rs:3623
 msgid "Ready: Android apps open at once"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1435 shell/src/controller.rs:1435
+#: shell/src/calendar.rs shell/src/controller.rs:1454 shell/src/controller.rs:1454
 msgid "Set up. Open an Android app or the Store"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1438 shell/src/controller.rs:1438
+#: shell/src/calendar.rs shell/src/controller.rs:1457 shell/src/controller.rs:1457
 msgid "Set up failed. Check the Wi-Fi and tap Set up again"
 msgstr ""
 
@@ -4138,19 +4138,19 @@ msgstr ""
 msgid "Set up failed, check the Wi-Fi and try again"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:2795
+#: shell/src/calendar.rs shell/src/controller.rs:2814
 msgid "Ready to install"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:4321
+#: shell/src/calendar.rs shell/src/controller.rs:4340
 msgid "Untitled"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:2420
+#: shell/src/calendar.rs shell/src/controller.rs:2439
 msgid "last opened"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:2420
+#: shell/src/calendar.rs shell/src/controller.rs:2439
 msgid "Android, paused"
 msgstr ""
 
@@ -4158,23 +4158,23 @@ msgstr ""
 msgid "paused"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1813 shell/src/controller.rs:1816
+#: shell/src/calendar.rs shell/src/controller.rs:1832 shell/src/controller.rs:1835
 msgid "Charged"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1817
+#: shell/src/calendar.rs shell/src/controller.rs:1836
 msgid "Estimating, it takes a few minutes"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1828
+#: shell/src/calendar.rs shell/src/controller.rs:1847
 msgid "Not reported by this battery"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:2571 shell/src/ctl_weather.rs:131
+#: shell/src/calendar.rs shell/src/controller.rs:2590 shell/src/ctl_weather.rs:131
 msgid "Now"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1715 shell/src/ctl_comm.rs:103
+#: shell/src/calendar.rs shell/src/controller.rs:1734 shell/src/ctl_comm.rs:103
 msgid "%1 min"
 msgstr ""
 
@@ -4182,59 +4182,59 @@ msgstr ""
 msgid "%1 h"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1717
+#: shell/src/calendar.rs shell/src/controller.rs:1736
 msgid "%1 h %2 min"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1757 shell/src/controller.rs:1768
+#: shell/src/calendar.rs shell/src/controller.rs:1776 shell/src/controller.rs:1787
 msgid "%1 of %2 on, Battery Saver"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1770
+#: shell/src/calendar.rs shell/src/controller.rs:1789
 msgid "%1 of %2 on"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1773 shell/src/controller.rs:1779
+#: shell/src/calendar.rs shell/src/controller.rs:1792 shell/src/controller.rs:1798
 msgid "%1 now, top %2"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1780
+#: shell/src/calendar.rs shell/src/controller.rs:1799
 msgid "%1 now"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1813
+#: shell/src/calendar.rs shell/src/controller.rs:1832
 msgid "Full in about %1"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1815
+#: shell/src/calendar.rs shell/src/controller.rs:1834
 msgid "About %1 left"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1822
+#: shell/src/calendar.rs shell/src/controller.rs:1841
 msgid "Charging at %1 mA"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1823
+#: shell/src/calendar.rs shell/src/controller.rs:1842
 msgid "Using %1 mA"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1831
+#: shell/src/calendar.rs shell/src/controller.rs:1850
 msgid "%1 since Cheip OS was installed"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:2573 shell/src/ctl_clock.rs:201
+#: shell/src/calendar.rs shell/src/controller.rs:2592 shell/src/ctl_clock.rs:201
 msgid "In %1 min"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:2575 shell/src/ctl_clock.rs:202
+#: shell/src/calendar.rs shell/src/controller.rs:2594 shell/src/ctl_clock.rs:202
 msgid "In %1 h"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:2577 shell/src/ctl_clock.rs:203
+#: shell/src/calendar.rs shell/src/controller.rs:2596 shell/src/ctl_clock.rs:203
 msgid "In %1 h %2 min"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:2579
+#: shell/src/calendar.rs shell/src/controller.rs:2598
 msgid "%1, at %2"
 msgstr ""
 
@@ -5206,227 +5206,227 @@ msgstr "A mikrofon nem rögzített hangot"
 msgid "Hold the microphone to record, let go to send"
 msgstr "A felvételhez tartsd lenyomva a mikrofont, a küldéshez engedd el"
 
-#: shell/src/controller.rs:776 shell/src/controller.rs:776
+#: shell/src/controller.rs:795 shell/src/controller.rs:795
 msgid "Couldn't take a screenshot"
 msgstr "Nem sikerült képernyőképet készíteni"
 
-#: shell/src/controller.rs:804 shell/src/controller.rs:804
+#: shell/src/controller.rs:823 shell/src/controller.rs:823
 msgid "Couldn't save the screenshot"
 msgstr "Nem sikerült menteni a képernyőképet"
 
-#: shell/src/controller.rs:808 shell/src/controller.rs:808
+#: shell/src/controller.rs:827 shell/src/controller.rs:827
 msgid "Screenshot saved"
 msgstr ""
 
-#: shell/src/controller.rs:808 shell/src/controller.rs:808
+#: shell/src/controller.rs:827 shell/src/controller.rs:827
 msgid "In Pictures, Screenshots"
 msgstr ""
 
-#: shell/src/controller.rs:1306
+#: shell/src/controller.rs:1325
 msgid "Checking"
 msgstr ""
 
-#: shell/src/controller.rs:1383
+#: shell/src/controller.rs:1402
 msgid "%1 of %2 MB"
 msgstr ""
 
-#: shell/src/controller.rs:1386
+#: shell/src/controller.rs:1405
 msgid "%1 MB downloaded so far"
 msgstr ""
 
-#: shell/src/controller.rs:1435 shell/src/controller.rs:1438 shell/src/controller.rs:1454
+#: shell/src/controller.rs:1454 shell/src/controller.rs:1457 shell/src/controller.rs:1473
 msgid "android-setup"
 msgstr ""
 
-#: shell/src/controller.rs:1436
+#: shell/src/controller.rs:1455
 msgid "Android is set up"
 msgstr ""
 
-#: shell/src/controller.rs:1439
+#: shell/src/controller.rs:1458
 msgid "Android set up failed"
 msgstr ""
 
-#: shell/src/controller.rs:1624
+#: shell/src/controller.rs:1643
 msgid "File transfer on: open Cheip OS on the computer"
 msgstr ""
 
-#: shell/src/controller.rs:1626
+#: shell/src/controller.rs:1645
 msgid "Charging. Tap to turn on File transfer"
 msgstr ""
 
-#: shell/src/controller.rs:1628 shell/src/controller.rs:1628
+#: shell/src/controller.rs:1647 shell/src/controller.rs:1647
 msgid "Connected to a computer"
 msgstr ""
 
-#: shell/src/controller.rs:1640
+#: shell/src/controller.rs:1659
 msgid "Turning on file transfer…"
 msgstr ""
 
-#: shell/src/controller.rs:1640
+#: shell/src/controller.rs:1659
 msgid "File transfer off"
 msgstr ""
 
-#: shell/src/controller.rs:1647
+#: shell/src/controller.rs:1666
 msgid "File transfer on: the computer sees the phone"
 msgstr ""
 
-#: shell/src/controller.rs:1647
+#: shell/src/controller.rs:1666
 msgid "File transfer could not start. Try the cable again"
 msgstr ""
 
-#: shell/src/controller.rs:1852 shell/src/controller.rs:1852
+#: shell/src/controller.rs:1871 shell/src/controller.rs:1871
 msgid "Battery Saver on: battery at %1%"
 msgstr ""
 
-#: shell/src/controller.rs:1855 shell/src/controller.rs:1855
+#: shell/src/controller.rs:1874 shell/src/controller.rs:1874
 msgid "Charging: Battery Saver off"
 msgstr "Töltés: akkumulátorkímélő mód kikapcsolva"
 
-#: shell/src/controller.rs:1897 shell/src/controller.rs:1897
+#: shell/src/controller.rs:1916 shell/src/controller.rs:1916
 msgid "Battery low"
 msgstr ""
 
-#: shell/src/controller.rs:1897 shell/src/controller.rs:1897
+#: shell/src/controller.rs:1916 shell/src/controller.rs:1916
 msgid "%1% left. Connect the charger."
 msgstr ""
 
-#: shell/src/controller.rs:2491
+#: shell/src/controller.rs:2510
 msgid "All day"
 msgstr ""
 
-#: shell/src/controller.rs:2501 shell/src/ctl_clock.rs:310
+#: shell/src/controller.rs:2520 shell/src/ctl_clock.rs:310
 msgid "Tomorrow"
 msgstr ""
 
-#: shell/src/controller.rs:2524
+#: shell/src/controller.rs:2543
 msgid "No reminder"
 msgstr ""
 
-#: shell/src/controller.rs:2525
+#: shell/src/controller.rs:2544
 msgid "%1 min before"
 msgstr ""
 
-#: shell/src/controller.rs:2526
+#: shell/src/controller.rs:2545
 msgid "1 hour before"
 msgstr ""
 
-#: shell/src/controller.rs:2527
+#: shell/src/controller.rs:2546
 msgid "%1 hours before"
 msgstr ""
 
-#: shell/src/controller.rs:2743 shell/src/controller.rs:2762 shell/src/controller.rs:2801
+#: shell/src/controller.rs:2762 shell/src/controller.rs:2781 shell/src/controller.rs:2820
 msgid "You're up to date"
 msgstr "A rendszer naprakész"
 
-#: shell/src/controller.rs:2772 shell/src/controller.rs:2772
+#: shell/src/controller.rs:2791 shell/src/controller.rs:2791
 msgid "Update ready. Open the Store to install it"
 msgstr ""
 
-#: shell/src/controller.rs:2775 shell/src/controller.rs:2775
+#: shell/src/controller.rs:2794 shell/src/controller.rs:2794
 msgid "%1 app updates"
 msgstr ""
 
-#: shell/src/controller.rs:2789 shell/src/controller.rs:2789
+#: shell/src/controller.rs:2808 shell/src/controller.rs:2808
 msgid "Cheip OS %1 is ready to install"
 msgstr ""
 
-#: shell/src/controller.rs:2803
+#: shell/src/controller.rs:2822
 msgid "Server unreachable"
 msgstr "A kiszolgáló nem érhető el"
 
-#: shell/src/controller.rs:2827 shell/src/controller.rs:2894
+#: shell/src/controller.rs:2846 shell/src/controller.rs:2913
 msgid "Installed, restart to finish"
 msgstr "Telepítve, indítsd újra a befejezéshez"
 
-#: shell/src/controller.rs:2830 shell/src/ctl_browser.rs:220 shell/src/ctl_browser.rs:220
+#: shell/src/controller.rs:2849 shell/src/ctl_browser.rs:220 shell/src/ctl_browser.rs:220
 msgid "Downloading…"
 msgstr "Letöltés…"
 
-#: shell/src/controller.rs:2881 shell/src/controller.rs:2881
+#: shell/src/controller.rs:2900 shell/src/controller.rs:2900
 msgid "Apps updated. The screen comes back in a moment"
 msgstr "Alkalmazások frissítve. A képernyő hamarosan visszatér."
 
-#: shell/src/controller.rs:2896
+#: shell/src/controller.rs:2915
 msgid "Install failed, try again"
 msgstr "A telepítés nem sikerült, próbáld újra"
 
-#: shell/src/controller.rs:3052 shell/src/controller.rs:3052
+#: shell/src/controller.rs:3071 shell/src/controller.rs:3071
 msgid "The screen comes back in a moment with the new size"
 msgstr "A képernyő hamarosan visszatér az új mérettel"
 
-#: shell/src/controller.rs:3230
+#: shell/src/controller.rs:3249
 msgid "Date and time set"
 msgstr ""
 
-#: shell/src/controller.rs:3230
+#: shell/src/controller.rs:3249
 msgid "Could not set the time"
 msgstr ""
 
-#: shell/src/controller.rs:3368
+#: shell/src/controller.rs:3387
 msgid "Tap Check to look for updates"
 msgstr "Koppints az Ellenőrzésre a frissítésekhez"
 
-#: shell/src/controller.rs:3550 shell/src/controller.rs:3550
+#: shell/src/controller.rs:3569 shell/src/controller.rs:3569
 msgid "Could not change it"
 msgstr "Nem sikerült módosítani"
 
-#: shell/src/controller.rs:3558 shell/src/controller.rs:3558
+#: shell/src/controller.rs:3577 shell/src/controller.rs:3577
 msgid "Android is not part of this system image"
 msgstr "Az Android nem része ennek a rendszerképnek"
 
-#: shell/src/controller.rs:3563 shell/src/controller.rs:3563
+#: shell/src/controller.rs:3582 shell/src/controller.rs:3582
 msgid "Android is busy, wait a moment"
 msgstr "Az Android foglalt, várj egy kicsit"
 
-#: shell/src/controller.rs:3569 shell/src/controller.rs:3569
+#: shell/src/controller.rs:3588 shell/src/controller.rs:3588
 msgid "Downloading Android, about 1.1 GB. Follow it in the notifications"
 msgstr ""
 
-#: shell/src/controller.rs:3571 shell/src/controller.rs:3571
+#: shell/src/controller.rs:3590 shell/src/controller.rs:3590
 msgid "Downloading Android, about 600 MB. Follow it in the notifications"
 msgstr ""
 
-#: shell/src/controller.rs:3582 shell/src/controller.rs:3582
+#: shell/src/controller.rs:3601 shell/src/controller.rs:3601
 msgid "Starting Android"
 msgstr "Android indítása"
 
-#: shell/src/controller.rs:3583 shell/src/controller.rs:3583 shell/src/controller.rs:3600
+#: shell/src/controller.rs:3602 shell/src/controller.rs:3602 shell/src/controller.rs:3619
 msgid "Starting…"
 msgstr ""
 
-#: shell/src/controller.rs:3605
+#: shell/src/controller.rs:3624
 msgid "Android is ready"
 msgstr ""
 
-#: shell/src/controller.rs:3607 shell/src/controller.rs:3607 shell/src/ctl_wl.rs:286
+#: shell/src/controller.rs:3626 shell/src/controller.rs:3626 shell/src/ctl_wl.rs:286
 msgid "Android did not start. Try again, or restart the phone"
 msgstr ""
 
-#: shell/src/controller.rs:3608 shell/src/ctl_wl.rs:287 shell/src/ctl_wl.rs:287
+#: shell/src/controller.rs:3627 shell/src/ctl_wl.rs:287 shell/src/ctl_wl.rs:287
 msgid "Android did not start"
 msgstr ""
 
-#: shell/src/controller.rs:3613
+#: shell/src/controller.rs:3632
 msgid "Android suspended"
 msgstr ""
 
-#: shell/src/controller.rs:3879 shell/src/controller.rs:3879
+#: shell/src/controller.rs:3898 shell/src/controller.rs:3898
 msgid "Three at most: take one off first"
 msgstr "Legfeljebb három lehet. Előbb távolíts el egyet."
 
-#: shell/src/controller.rs:3931 shell/src/controller.rs:3931
+#: shell/src/controller.rs:3950 shell/src/controller.rs:3950
 msgid "Add the app from the Store first"
 msgstr "Először telepítsd az alkalmazást az Áruházból"
 
-#: shell/src/controller.rs:4095 shell/src/ctl_settings.rs:1992
+#: shell/src/controller.rs:4114 shell/src/ctl_settings.rs:1992
 msgid "linux."
 msgstr ""
 
-#: shell/src/controller.rs:4259 shell/src/controller.rs:4259
+#: shell/src/controller.rs:4278 shell/src/controller.rs:4278
 msgid "Give the event a title"
 msgstr "Adj címet az eseménynek"
 
-#: shell/src/controller.rs:4283 shell/src/controller.rs:4283
+#: shell/src/controller.rs:4302 shell/src/controller.rs:4302
 msgid "Event deleted"
 msgstr "Esemény törölve"
 
@@ -6286,19 +6286,19 @@ msgstr ""
 msgid "%1 is updated."
 msgstr ""
 
-#: shell/src/ctl_fm.rs:201
+#: shell/src/ctl_fm.rs:206
 msgid "FM audio path not found"
 msgstr ""
 
-#: shell/src/ctl_fm.rs:202
+#: shell/src/ctl_fm.rs:207
 msgid "FM radio did not start"
 msgstr ""
 
-#: shell/src/ctl_fm.rs:203
+#: shell/src/ctl_fm.rs:208
 msgid "No station found"
 msgstr ""
 
-#: shell/src/ctl_fm.rs:562 shell/src/ctl_fm.rs:562
+#: shell/src/ctl_fm.rs:586 shell/src/ctl_fm.rs:586
 msgid "Station saved to presets"
 msgstr ""
 
@@ -6814,7 +6814,7 @@ msgstr "Fejlesztői beállítások"
 msgid "Frame rate, test updates"
 msgstr "Képfrissítési gyakoriság, tesztfrissítések"
 
-#: shell/src/ctl_settings.rs:1067 shell/src/system.rs:1774
+#: shell/src/ctl_settings.rs:1067 shell/src/system.rs:1792
 msgid "Restart into Windows Phone"
 msgstr "Újraindítás Windows Phone rendszerbe"
 
@@ -7358,14 +7358,14 @@ msgstr ""
 msgid "%1 of %2 cores, up to %3"
 msgstr "%1/%2 mag, legfeljebb %3"
 
-#: shell/src/system.rs:1773
+#: shell/src/system.rs:1791
 msgid "restart the phone"
 msgstr "indítsd újra a telefont"
 
-#: shell/src/system.rs:1775
+#: shell/src/system.rs:1793
 msgid "headphones and a phone number"
 msgstr "fejhallgató és telefonszám"
 
-#: shell/src/system.rs:1776
+#: shell/src/system.rs:1794
 msgid "This phone has a 32-bit processor"
 msgstr "A telefon 32 bites processzorral rendelkezik"

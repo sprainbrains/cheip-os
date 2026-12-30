@@ -251,7 +251,10 @@ export global Sys {
     in-out property <float> media-volume: 0.6;
     // Output routing and per-output gain (T800 speaker / headphone jack)
     in property <bool> route-available: false;
+    // a plug is in the jack
     in property <bool> headphones: false;
+    // the active output channel is the headphone jack (false = speaker)
+    in property <bool> output-headphones: false;
     in-out property <float> speaker-volume: 1;
     in-out property <float> headphone-volume: 1;
     callback speaker-volume-changed(float);
@@ -926,7 +929,10 @@ export global Radio {
     in property <string> fm-error: "";
     in property <[string]> fm-presets;
     in property <int> fm-preset-cur: -1;
+    // play FM through the speaker too while headphones act as antenna
+    in-out property <bool> fm-speaker: false;
     callback fm-toggle();
+    callback fm-speaker-toggled(bool);
     callback fm-pause();
     callback fm-step(int);
     callback fm-seek(int);
