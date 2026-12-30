@@ -14,7 +14,7 @@ fn main() {
     }
     for (i, cam) in cams.iter().enumerate() {
         let n = Arc::new(AtomicU32::new(0));
-        let last: Arc<Mutex<Option<(u32, u32, Vec<u8>)>>> = Arc::new(Mutex::new(None));
+        let last: Arc<Mutex<Option<(u32, u32, Arc<Vec<u8>>)>>> = Arc::new(Mutex::new(None));
         let (n2, l2) = (n.clone(), last.clone());
         let t = Instant::now();
         match Preview::start(cam, cam.rotation, cam.front, None, move |w, h, d| {
@@ -31,7 +31,7 @@ fn main() {
                 print!("cam{i} preview: {frames} frames in {:.1} s", t.elapsed().as_secs_f32());
                 if let Some((w, h, d)) = last.lock().unwrap().take() {
                     print!(" last {w}x{h}");
-                    if let Some(img) = image::RgbaImage::from_raw(w, h, d) {
+                    if let Some(img) = image::RgbaImage::from_raw(w, h, d.as_ref().clone()) {
                         let _ = img.save(out.join(format!("camtest-prev{i}.png")));
                     }
                 }

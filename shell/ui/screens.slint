@@ -567,7 +567,7 @@ component MenuRow inherits Rectangle {
     background: ta.pressed ? Theme.state-pressed : transparent;
     opacity: root.enabled ? 1 : 0.38;
     Icon { x: 16px; d: root.icon; size: 22px; tint: root.danger ? Theme.error : Theme.on-surface-variant; }
-    Text { x: 52px; height: parent.height; text: root.label; color: root.danger ? Theme.error : Theme.on-surface; font-family: Theme.body; font-size: 15px; vertical-alignment: center; }
+    Text { x: 52px; width: parent.width - 68px; height: parent.height; text: root.label; color: root.danger ? Theme.error : Theme.on-surface; font-family: Theme.body; font-size: 15px; vertical-alignment: center; overflow: elide; }
     ta := TouchArea { enabled: root.enabled; clicked => { root.clicked(); } }
 }
 
@@ -866,6 +866,14 @@ export component HomeScreen inherits Rectangle {
     property <length> menu-x; property <length> menu-y;
     property <length> menu-anchor-y;
     property <length> menu-h: 44px + (root.menu-app.folder ? 2 : (root.menu-dock ? 2 : 3) + (root.menu-app.removable ? 1 : 0)) * 48px;
+    // The popup is as wide as its longest item, never narrower than 224px.
+    // These hidden labels use the same fonts as the menu and MenuRow.
+    property <length> menu-w: min(root.width - 24px, max(224px,
+        max(
+            max(max(mw-edit.preferred-width, mw-del.preferred-width), max(mw-add.preferred-width, mw-full.preferred-width)),
+            max(max(mw-rem.preferred-width, mw-info.preferred-width), mw-uninst.preferred-width)
+        ) + 68px,
+        mw-title.preferred-width + 32px));
 
     // Pages of apps, swiped sideways like Android
     // at most four rows: a calm home, more apps go on the next page
@@ -957,7 +965,7 @@ export component HomeScreen inherits Rectangle {
         root.menu-dock = dock;
         root.menu-app = a;
         root.menu-anchor-y = ay;
-        root.menu-x = max(12px, min(root.width - 236px, ax + root.icon / 2 - 112px));
+        root.menu-x = max(12px, min(root.width - root.menu-w - 12px, ax + root.icon / 2 - root.menu-w / 2));
         root.menu-y = ay > root.height * 0.55 ? ay - 12px - root.menu-h : ay + root.icon + 12px;
     }
     function close-menu() { root.menu-index = -1; }
@@ -1778,8 +1786,20 @@ export component HomeScreen inherits Rectangle {
     menu := Rectangle {
         z: 31;
         x: root.menu-x; y: root.menu-y;
-        width: 224px; height: root.menu-h;
+        width: root.menu-w; height: root.menu-h;
         border-radius: 24px; background: Theme.container;
+        // invisible text metrics for the menu width
+        mw-title := Text {
+            visible: false; text: "  " + root.menu-app.name; color: transparent;
+            font-family: Theme.body; font-size: 13px; font-weight: 600;
+        }
+        mw-edit := Text { visible: false; text: @tr("Edit home screen"); color: transparent; font-family: Theme.body; font-size: 15px; }
+        mw-del := Text { visible: false; text: @tr("Delete folder"); color: transparent; font-family: Theme.body; font-size: 15px; }
+        mw-add := Text { visible: false; text: Shell.dock-full ? @tr("Dock is full") : @tr("Add to dock"); color: transparent; font-family: Theme.body; font-size: 15px; }
+        mw-full := Text { visible: false; text: @tr("Dock is full"); color: transparent; font-family: Theme.body; font-size: 15px; }
+        mw-rem := Text { visible: false; text: @tr("Remove from dock"); color: transparent; font-family: Theme.body; font-size: 15px; }
+        mw-info := Text { visible: false; text: @tr("App info"); color: transparent; font-family: Theme.body; font-size: 15px; }
+        mw-uninst := Text { visible: false; text: @tr("Uninstall"); color: transparent; font-family: Theme.body; font-size: 15px; }
         drop-shadow-blur: (Theme.lite || Theme.flat) ? 0px : 16px; drop-shadow-offset-y: 4px; drop-shadow-color: #00000040;
         opacity: root.menu-index >= 0 ? 1 : 0;
         visible: self.opacity > 0.01;
@@ -1792,7 +1812,7 @@ export component HomeScreen inherits Rectangle {
             VerticalLayout {
                 padding-top: 8px; padding-bottom: 8px;
                 Text {
-                    height: 28px;
+                    height: 28px; width: parent.width; overflow: elide;
                     text: "  " + root.menu-app.name; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px; font-weight: 600;
                     vertical-alignment: center;
                 }

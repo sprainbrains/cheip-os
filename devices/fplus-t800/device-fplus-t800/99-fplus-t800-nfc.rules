@@ -1,0 +1,5 @@
+# Fplus T800 NFC (PN553 on i2c-3) and MT6631 FM receiver: the shell
+# (group video) drives the PN553 GPIOs/NCI bus and opens /dev/fm directly.
+KERNEL=="i2c-3", SUBSYSTEM=="i2c-dev", MODE="0660", GROUP="video"
+KERNEL=="gpiochip0", MODE="0660", GROUP="video"
+KERNEL=="fm", MODE="0660", GROUP="video"

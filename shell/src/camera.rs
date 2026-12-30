@@ -32,6 +32,63 @@ pub fn zoom() -> u32 {
     ZOOM_PCT.load(Ordering::Relaxed)
 }
 
+
+/// Rear camera VCM (DW9714 at 0x0c on the IMX214 I2C bus). `u32::MAX`
+/// means continuous auto focus; any other value is a manual lens position
+/// 0..1023. `FOCUS_GEN` wakes the running preview when the mode changes.
+static FOCUS_MANUAL: AtomicU32 = AtomicU32::new(u32::MAX);
+static FOCUS_GEN: AtomicU32 = AtomicU32::new(0);
+
+pub fn focus_manual() -> Option<u32> {
+    match FOCUS_MANUAL.load(Ordering::Relaxed) {
+        u32::MAX => None,
+        p => Some(p.min(1023)),
+    }
+}
+
+pub fn set_focus_manual(pos: Option<u32>) {
+    FOCUS_MANUAL.store(pos.map(|p| p.min(1023)).unwrap_or(u32::MAX), Ordering::Relaxed);
+    FOCUS_GEN.fetch_add(1, Ordering::Relaxed);
+}
+
+/// Ask a running camera preview to run a fresh contrast autofocus sweep.
+pub fn autofocus_request() {
+    FOCUS_MANUAL.store(u32::MAX, Ordering::Relaxed);
+    FOCUS_GEN.fetch_add(1, Ordering::Relaxed);
+}
+
+pub fn focus_available(cam: &CamInfo) -> bool {
+    // The rear IMX214 module has a DW9714 VCM; the front OV8858 is fixed.
+    !cam.front
+}
+
+/// Move the rear VCM. DW9714 takes a 16-bit big-endian code (position << 4).
+#[cfg(feature = "native")]
+pub(crate) fn focus_apply(cam: &CamInfo, pos: u32) {
+    use std::os::fd::AsRawFd;
+    if !focus_available(cam) {
+        return;
+    }
+    let dev = std::env::var("CHEIP_CAMERA_AF_I2C").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| "/dev/i2c-14".into());
+    let addr = std::env::var("CHEIP_CAMERA_AF_ADDR")
+        .ok()
+        .and_then(|v| {
+            let v = v.trim();
+            if let Some(h) = v.strip_prefix("0x") { u16::from_str_radix(h, 16).ok() } else { v.parse().ok() }
+        })
+        .unwrap_or(0x0c);
+    let Ok(mut f) = std::fs::OpenOptions::new().read(true).write(true).open(&dev) else { return };
+    if unsafe { libc::ioctl(f.as_raw_fd(), 0x0706 as _, addr as libc::c_long) } != 0 {
+        return;
+    }
+    use std::io::Write;
+    let code = (pos.min(1023) << 4) as u16;
+    let _ = f.write_all(&[(code >> 8) as u8, code as u8]);
+}
+
+#[cfg(not(feature = "native"))]
+pub(crate) fn focus_apply(_cam: &CamInfo, _pos: u32) {}
+
 /// Camera colour/gamma/ISO tuning, edited in the Camera tuning app. The
 /// defaults match the old fixed pipeline (neutral colour, gamma 2.2, auto ISO).
 /// Saved values are stored in the shell preferences and loaded at start-up.
@@ -595,10 +652,182 @@ mod real {
         Some((w, h, map[..len].to_vec()))
     }
 
+    /// Contrast-detection autofocus for the rear DW9714 VCM. A coarse sweep
+    /// over the lens range is followed by a fine sweep around the best point;
+    /// idle auto mode refocuses when contrast drops for about one second.
+    struct Focuser {
+        front: bool,
+        started: bool,
+        gen: u32,
+        manual_seen: Option<u32>,
+        phase: u8, // 0 idle, 1 coarse, 2 fine
+        pos: i32,
+        step: i32,
+        end: i32,
+        settle: u8,
+        best_pos: i32,
+        best_score: u64,
+        peak_score: u64,
+        idle: u32,
+        idle_skip: u32,
+    }
+
+    impl Focuser {
+        fn new(cam: &super::CamInfo) -> Self {
+            Self {
+                front: !super::focus_available(cam),
+                started: false,
+                gen: u32::MAX,
+                manual_seen: None,
+                phase: 0,
+                pos: 0,
+                step: 0,
+                end: 0,
+                settle: 0,
+                best_pos: 0,
+                best_score: 0,
+                peak_score: 0,
+                idle: 0,
+                idle_skip: 0,
+            }
+        }
+
+        fn start_sweep(&mut self, cam: &super::CamInfo) {
+            self.phase = 1;
+            self.pos = 0;
+            self.step = 96;
+            self.end = 1023;
+            self.settle = 1;
+            self.best_pos = 0;
+            self.best_score = 0;
+            self.peak_score = 0;
+            self.idle = 0;
+            super::focus_apply(cam, 0);
+        }
+
+        fn update(&mut self, cam: &super::CamInfo, raw: &[u8], w: u32, h: u32, pat: BayerPattern) {
+            if self.front {
+                return;
+            }
+            let gen = super::FOCUS_GEN.load(Ordering::Relaxed);
+            if let Some(manual) = super::focus_manual() {
+                if !self.started || self.gen != gen || self.manual_seen != Some(manual) {
+                    self.started = true;
+                    self.gen = gen;
+                    self.manual_seen = Some(manual);
+                    self.phase = 0;
+                    self.pos = manual as i32;
+                    super::focus_apply(cam, manual);
+                }
+                return;
+            }
+            if !self.started || self.gen != gen || self.manual_seen.is_some() {
+                self.started = true;
+                self.gen = gen;
+                self.manual_seen = None;
+                self.start_sweep(cam);
+                return;
+            }
+            if self.settle > 0 {
+                self.settle -= 1;
+                return;
+            }
+            if self.phase == 0 {
+                // Blur detection does not need every frame; checking every
+                // fourth frame keeps the idle cost near zero.
+                self.idle_skip = (self.idle_skip + 1) % 4;
+                if self.idle_skip != 0 {
+                    return;
+                }
+            }
+            let score = raw_sharpness(raw, w, h);
+            if self.phase == 0 {
+                if score > self.peak_score {
+                    self.peak_score = score;
+                }
+                if self.peak_score > 0 && score * 100 < self.peak_score * 45 {
+                    self.idle += 1;
+                    if self.idle > 15 {
+                        self.start_sweep(cam);
+                    }
+                } else {
+                    self.idle = 0;
+                }
+                return;
+            }
+            if score > self.best_score {
+                self.best_score = score;
+                self.best_pos = self.pos;
+            }
+            if self.phase == 1 {
+                let next = self.pos + self.step;
+                if next <= self.end {
+                    self.pos = next;
+                    self.settle = 1;
+                    super::focus_apply(cam, next as u32);
+                    return;
+                }
+                self.phase = 2;
+                self.step = 24;
+                self.pos = (self.best_pos - 48).max(0);
+                self.end = (self.best_pos + 48).min(1023);
+                self.settle = 1;
+                super::focus_apply(cam, self.pos as u32);
+                return;
+            }
+            let next = self.pos + self.step;
+            if next <= self.end {
+                self.pos = next;
+                self.settle = 1;
+                super::focus_apply(cam, next as u32);
+                return;
+            }
+            self.peak_score = self.best_score;
+            self.idle = 0;
+            self.phase = 0;
+            self.pos = self.best_pos;
+            super::focus_apply(cam, self.best_pos as u32);
+        }
+    }
+
+    #[inline]
+    fn raw_sharpness(raw: &[u8], w: u32, h: u32) -> u64 {
+        let ws = w as usize;
+        let hs = h as usize;
+        if ws < 8 || hs < 8 || raw.len() < ws * hs * 2 {
+            return 0;
+        }
+        let x0 = ws / 4;
+        let x1 = ws * 3 / 4;
+        let y0 = hs / 4;
+        let y1 = hs * 3 / 4;
+        let mut sum = 0u64;
+        let mut y = y0;
+        while y < y1 {
+            let row = y * ws;
+            let mut x = x0;
+            while x + 1 < x1 {
+                let i = row + x;
+                let a = unsafe { *(raw.as_ptr().add(i * 2) as *const u16) };
+                let b = unsafe { *(raw.as_ptr().add((i + 1) * 2) as *const u16) };
+                let d = (a & 0x3ff) as i32 - (b & 0x3ff) as i32;
+                sum += d.unsigned_abs() as u64;
+                x += 4;
+            }
+            y += 4;
+        }
+        sum
+    }
+
     fn raw_appsink<F>(pat: BayerPattern, w: u32, h: u32, on_bayer: F) -> gst_app::AppSink
     where
-        F: Fn(u32, u32, Vec<u8>) + Send + Sync + 'static,
+        F: Fn(u32, u32, &[u8]) + Send + Sync + 'static,
     {
+        // The V4L2 mmap buffers are DMA-coherent (uncached on this SoC):
+        // strided reads from them are very slow. Copy each frame once with
+        // the optimised sequential memcpy into a reuseable cached buffer,
+        // then demosaic/rotate from there.
+        let frame_buf = Mutex::new(Vec::<u8>::new());
         let sink = gst_app::AppSink::builder()
             .caps(&bayer_caps(pat, w, h))
             .max_buffers(1)
@@ -609,8 +838,21 @@ mod real {
             gst_app::AppSinkCallbacks::builder()
                 .new_sample(move |s| {
                     let sample = s.pull_sample().map_err(|_| gst::FlowError::Eos)?;
-                    if let Some((fw, fh, data)) = sample_bayer(&sample) {
-                        on_bayer(fw, fh, data);
+                    let caps = sample.caps().ok_or(gst::FlowError::Eos)?;
+                    let st = caps.structure(0).ok_or(gst::FlowError::Eos)?;
+                    let fw = st.get::<i32>("width").map_err(|_| gst::FlowError::Eos)? as u32;
+                    let fh = st.get::<i32>("height").map_err(|_| gst::FlowError::Eos)? as u32;
+                    let buf = sample.buffer().ok_or(gst::FlowError::Eos)?;
+                    let map = buf.map_readable().map_err(|_| gst::FlowError::Eos)?;
+                    let len = fw as usize * fh as usize * 2;
+                    if fw >= 2 && fh >= 2 && map.len() >= len {
+                        let mut cached = frame_buf.lock().unwrap_or_else(|e| e.into_inner());
+                        if cached.len() != len {
+                            cached.resize(len, 0);
+                        }
+                        cached.copy_from_slice(&map[..len]);
+                        drop(map);
+                        on_bayer(fw, fh, &cached);
                     }
                     Ok(gst::FlowSuccess::Ok)
                 })
@@ -683,10 +925,107 @@ mod real {
         }
     }
 
+    /// Precomputed per-channel linear tables for the half-resolution
+    /// preview. Values are post-black-level, post-gain and post-WB in 0..65535;
+    /// the gamma table maps 0..1023 back to 8-bit display values.
+    struct HalfLuts {
+        r: [u16; 1024],
+        g: [u16; 1024],
+        b: [u16; 1024],
+        gamma: [u8; 1024],
+        needs_sat: bool,
+        sat_k: i32,
+    }
+
+    impl HalfLuts {
+        fn new(black: f32, front: bool, wbr: f32, wbb: f32, t: &Tuning) -> Self {
+            let warm = ((t.temperature - 50.0) / 50.0).clamp(-1.0, 1.0);
+            let tint = ((t.tint - 50.0) / 50.0).clamp(-1.0, 1.0);
+            let tr = (1.0_f32 + warm * 0.35).clamp(0.5, 2.0);
+            let tg = (1.0_f32 - tint * 0.35).clamp(0.5, 2.0);
+            let tb = (1.0_f32 - warm * 0.35).clamp(0.5, 2.0);
+            let gain_r = tr * if front { wbr } else { 1.0 };
+            let gain_b = tb * if front { wbb } else { 1.0 };
+            let inv = 1.0_f32 / (1023.0 - black);
+            let mut r = [0u16; 1024];
+            let mut g = [0u16; 1024];
+            let mut b = [0u16; 1024];
+            for i in 0..1024 {
+                let v = ((i as f32 - black) * inv).clamp(0.0, 1.0);
+                r[i] = ((v * gain_r).clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
+                g[i] = ((v * tg).clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
+                b[i] = ((v * gain_b).clamp(0.0, 1.0) * 65535.0 + 0.5) as u16;
+            }
+            let inv_gamma = 1.0 / t.gamma.clamp(0.5, 3.5);
+            let mut gamma = [0u8; 1024];
+            for (i, out) in gamma.iter_mut().enumerate() {
+                *out = (((i as f32 / 1023.0).powf(inv_gamma) * 255.0 + 0.5) as u8).min(255);
+            }
+            let sat = (t.saturation / 100.0).clamp(0.0, 2.0);
+            Self { r, g, b, gamma, needs_sat: (sat - 1.0).abs() > 0.001, sat_k: ((sat - 1.0) * 256.0) as i32 }
+        }
+
+        #[inline(always)]
+        fn enc(&self, v: i32) -> u8 {
+            let v = v.clamp(0, 65535) as usize;
+            unsafe { *self.gamma.get_unchecked(v >> 6) }
+        }
+
+        #[inline(always)]
+        fn rgb(&self, r: u16, g: u16, b: u16) -> [u8; 3] {
+            let (mut ri, mut gi, mut bi) = (r as i32, g as i32, b as i32);
+            if self.needs_sat {
+                let lum = (77 * ri + 150 * gi + 29 * bi) >> 8;
+                let k = self.sat_k;
+                ri = (ri + (((ri - lum) * k) >> 8)).clamp(0, 65535);
+                gi = (gi + (((gi - lum) * k) >> 8)).clamp(0, 65535);
+                bi = (bi + (((bi - lum) * k) >> 8)).clamp(0, 65535);
+            }
+            [self.enc(ri), self.enc(gi), self.enc(bi)]
+        }
+    }
+
+    fn collect_half_stats(raw: &[u8], ws: usize, ow: usize, oh: usize, pat: BayerPattern, st: &AeStats) {
+        let (mut sr, mut sg, mut sb, mut sn) = (0u64, 0u64, 0u64, 0u64);
+        let black = 64.0f32;
+        let inv = 1.0 / (1023.0 - black);
+        let row_step = if oh >= 32 { 8 } else { 1 };
+        let col_step = if ow >= 32 { 8 } else { 1 };
+        let mut y = 0;
+        while y < oh {
+            let row = y * 2 * ws;
+            let next = row + ws;
+            let mut x = 0;
+            while x < ow {
+                let i = row + x * 2;
+                let v00 = ((raw_idx(raw, i) as f32 - black) * inv).clamp(0.0, 1.0);
+                let v01 = ((raw_idx(raw, i + 1) as f32 - black) * inv).clamp(0.0, 1.0);
+                let v10 = ((raw_idx(raw, next + x * 2) as f32 - black) * inv).clamp(0.0, 1.0);
+                let v11 = ((raw_idx(raw, next + x * 2 + 1) as f32 - black) * inv).clamp(0.0, 1.0);
+                let (r, g1, g2, b) = match pat {
+                    BayerPattern::Rggb => (v00, v01, v10, v11),
+                    BayerPattern::Grbg => (v01, v00, v11, v10),
+                    BayerPattern::Gbrg => (v10, v00, v11, v01),
+                    BayerPattern::Bggr => (v11, v01, v10, v00),
+                };
+                let g = (g1 + g2) * 0.5;
+                sr += (r.clamp(0.0, 1.0) * 255.0) as u64;
+                sg += (g.clamp(0.0, 1.0) * 255.0) as u64;
+                sb += (b.clamp(0.0, 1.0) * 255.0) as u64;
+                sn += 1;
+                x += col_step;
+            }
+            y += row_step;
+        }
+        if sn > 0 {
+            st.add_sums(sr, sg, sb, sn);
+        }
+    }
+
     /// Fast preview demosaic at half resolution: every 2x2 sensor cell
-    /// (one R, two G, one B) becomes one RGB pixel. This keeps the whole
-    /// sensor field of view at ~26-27 fps on the T800 without a costly
-    /// full-size bayer2rgb pass.
+    /// (one R, two G, one B) becomes one RGB pixel. The per-channel linear
+    /// tables are built once per frame, then all rows are processed in
+    /// parallel so the T800 preview keeps up with the sensor.
     fn process_bayer_half(
         raw: &[u8],
         w: u32,
@@ -702,55 +1041,262 @@ mod real {
             return None;
         }
         let (ow, oh) = (w / 2, h / 2);
+        if ow == 0 || oh == 0 {
+            return None;
+        }
         let mut out = vec![0u8; ow as usize * oh as usize * 4];
         let black = if front { 16.0 } else { 64.0 };
-        let lin = lin_lut(black);
-        let (wbr, wbb) = if front {
-            front_wb()
-        } else {
-            (1.0, 1.0)
-        };
-        let grade = Grade::new(t);
-        let (mut sr, mut sg, mut sb, mut sn) = (0u64, 0u64, 0u64, 0u64);
-        for oy in 0..oh as usize {
-            let y = oy * 2;
-            let row = y * ws;
-            let next = row + ws;
-            let o_row = oy * ow as usize * 4;
-            for ox in 0..ow as usize {
-                let x = ox * 2;
-                let i = row + x;
-                let v00 = lin[raw_idx(raw, i)];
-                let v01 = lin[raw_idx(raw, i + 1)];
-                let v10 = lin[raw_idx(raw, next + x)];
-                let v11 = lin[raw_idx(raw, next + x + 1)];
-                let (r, g1, g2, b) = match pat {
-                    BayerPattern::Rggb => (v00, v01, v10, v11),
-                    BayerPattern::Grbg => (v01, v00, v11, v10),
-                    BayerPattern::Gbrg => (v10, v00, v11, v01),
-                    BayerPattern::Bggr => (v11, v01, v10, v00),
-                };
-                let r = if front { r * wbr } else { r };
-                let b = if front { b * wbb } else { b };
-                let g = (g1 + g2) * 0.5;
-                if let Some(st) = stats {
-                    sr += (r.clamp(0.0, 1.0) * 255.0) as u64;
-                    sg += (g.clamp(0.0, 1.0) * 255.0) as u64;
-                    sb += (b.clamp(0.0, 1.0) * 255.0) as u64;
-                    sn += 1;
-                }
-                let rgb = grade.pixel(r, g, b);
-                let o = o_row + ox * 4;
-                out[o] = rgb[0];
-                out[o + 1] = rgb[1];
-                out[o + 2] = rgb[2];
-                out[o + 3] = 255;
+        let (wbr, wbb) = if front { front_wb() } else { (1.0, 1.0) };
+        let luts = HalfLuts::new(black, front, wbr, wbb, t);
+        let ow_s = ow as usize;
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4).min(oh as usize).max(1);
+        let rows_per = (oh as usize + threads - 1) / threads;
+        let row_bytes = ow_s * 4;
+        let raw_ref = raw;
+        let luts_ref = &luts;
+        std::thread::scope(|scope| {
+            for (band, chunk) in out.chunks_mut(rows_per * row_bytes).enumerate() {
+                let y0 = band * rows_per;
+                scope.spawn(move || {
+                    let rows = chunk.len() / row_bytes;
+                    for local_y in 0..rows {
+                        let oy = y0 + local_y;
+                        let y = oy * 2;
+                        let row = y * ws;
+                        let next = row + ws;
+                        let o_row = local_y * row_bytes;
+                        let mut o = o_row;
+                        for ox in 0..ow_s {
+                            let x = ox * 2;
+                            let i = row + x;
+                            let r00 = raw_idx(raw_ref, i);
+                            let r01 = raw_idx(raw_ref, i + 1);
+                            let r10 = raw_idx(raw_ref, next + x);
+                            let r11 = raw_idx(raw_ref, next + x + 1);
+                            let (rr, g1, g2, bb) = match pat {
+                                BayerPattern::Rggb => (r00, r01, r10, r11),
+                                BayerPattern::Grbg => (r01, r00, r11, r10),
+                                BayerPattern::Gbrg => (r10, r00, r11, r01),
+                                BayerPattern::Bggr => (r11, r01, r10, r00),
+                            };
+                            let r = unsafe { *luts_ref.r.get_unchecked(rr) };
+                            let ga = unsafe { *luts_ref.g.get_unchecked(g1) } as u32;
+                            let gb = unsafe { *luts_ref.g.get_unchecked(g2) } as u32;
+                            let g = ((ga + gb + 1) >> 1) as u16;
+                            let b = unsafe { *luts_ref.b.get_unchecked(bb) };
+                            let rgb = luts_ref.rgb(r, g, b);
+                            unsafe {
+                                *chunk.get_unchecked_mut(o) = rgb[0];
+                                *chunk.get_unchecked_mut(o + 1) = rgb[1];
+                                *chunk.get_unchecked_mut(o + 2) = rgb[2];
+                                *chunk.get_unchecked_mut(o + 3) = 255;
+                            }
+                            o += 4;
+                        }
+                    }
+                });
             }
-        }
+        });
         if let Some(st) = stats {
-            st.add_sums(sr, sg, sb, sn);
+            collect_half_stats(raw, ws, ow_s, oh as usize, pat, st);
         }
         Some((ow, oh, out))
+    }
+
+    fn saturation_neutral(t: &Tuning) -> bool {
+        let sat = (t.saturation / 100.0).clamp(0.0, 2.0);
+        (sat - 1.0).abs() <= 0.001
+    }
+
+    /// Per-channel 8-bit tables for neutral saturation: black level, white
+    /// balance, tuning gains and display gamma collapse into one lookup.
+    struct FastLuts {
+        r: [u8; 1024],
+        g: [u8; 1024],
+        b: [u8; 1024],
+    }
+
+    impl FastLuts {
+        fn new(black: f32, front: bool, wbr: f32, wbb: f32, t: &Tuning) -> Self {
+            let warm = ((t.temperature - 50.0) / 50.0).clamp(-1.0, 1.0);
+            let tint = ((t.tint - 50.0) / 50.0).clamp(-1.0, 1.0);
+            let tr = (1.0_f32 + warm * 0.35).clamp(0.5, 2.0);
+            let tg = (1.0_f32 - tint * 0.35).clamp(0.5, 2.0);
+            let tb = (1.0_f32 - warm * 0.35).clamp(0.5, 2.0);
+            let gain_r = tr * if front { wbr } else { 1.0 };
+            let gain_b = tb * if front { wbb } else { 1.0 };
+            let inv = 1.0_f32 / (1023.0 - black);
+            let inv_gamma = 1.0_f32 / t.gamma.clamp(0.5, 3.5);
+            let mut gamma = [0u8; 1024];
+            for (i, out) in gamma.iter_mut().enumerate() {
+                *out = ((((i as f32 / 1023.0).powf(inv_gamma)) * 255.0) + 0.5) as u8;
+            }
+            let mut r = [0u8; 1024];
+            let mut g = [0u8; 1024];
+            let mut b = [0u8; 1024];
+            for i in 0..1024 {
+                let v = ((i as f32 - black) * inv).clamp(0.0, 1.0);
+                let rq = ((v * gain_r).clamp(0.0, 1.0) * 65535.0 + 0.5) as usize;
+                let gq = ((v * tg).clamp(0.0, 1.0) * 65535.0 + 0.5) as usize;
+                let bq = ((v * gain_b).clamp(0.0, 1.0) * 65535.0 + 0.5) as usize;
+                r[i] = gamma[(rq >> 6).min(1023)];
+                g[i] = gamma[(gq >> 6).min(1023)];
+                b[i] = gamma[(bq >> 6).min(1023)];
+            }
+            Self { r, g, b }
+        }
+    }
+
+    #[inline(always)]
+    fn map_source(ox: usize, oy: usize, ow: usize, oh: usize, rot: u32, mirror: bool) -> (isize, isize) {
+        let dw = if rot == 90 || rot == 270 { oh } else { ow };
+        let ux = if mirror { dw - 1 - ox } else { ox };
+        match rot {
+            90 => (oy as isize, (oh - 1 - ux) as isize),
+            180 => ((ow - 1 - ux) as isize, (oh - 1 - oy) as isize),
+            270 => ((ow - 1 - oy) as isize, ux as isize),
+            _ => (ux as isize, oy as isize),
+        }
+    }
+
+    /// Half-resolution demosaic plus rotation (and optional mirror) in one
+    /// pass. Output rows are split into bands across threads and written in
+    /// contiguous tiles, so the expensive extra RGBA turn pass disappears.
+    fn process_bayer_fast_turned(
+        raw: &[u8],
+        w: u32,
+        h: u32,
+        pat: BayerPattern,
+        front: bool,
+        t: &Tuning,
+        rot: u32,
+        mirror: bool,
+    ) -> Option<(u32, u32, Vec<u8>)> {
+        let ws = w as usize;
+        let ow = (w / 2) as usize;
+        let oh = (h / 2) as usize;
+        if ow == 0 || oh == 0 {
+            return None;
+        }
+        let rot = match rot % 360 {
+            90 => 90,
+            180 => 180,
+            270 => 270,
+            _ => 0,
+        };
+        let (dw, dh) = if rot == 90 || rot == 270 { (oh, ow) } else { (ow, oh) };
+        let mut out = vec![0u8; dw * dh * 4];
+        let black = if front { 16.0 } else { 64.0 };
+        let (wbr, wbb) = if front { front_wb() } else { (1.0, 1.0) };
+        let luts = FastLuts::new(black, front, wbr, wbb, t);
+        // Source step for one output pixel to the right (affine transform).
+        let (sx0, sy0) = map_source(0, 0, ow, oh, rot, mirror);
+        let (sx1, sy1) = map_source(1, 0, ow, oh, rot, mirror);
+        let step = (sx1 - sx0) * 2 + (sy1 - sy0) * 2 * ws as isize;
+        let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(4).min(dh).max(1);
+        let rows_per = ((dh + threads - 1) / threads + 15) / 16 * 16;
+        let row_bytes = dw * 4;
+        let luts_ref = &luts;
+        std::thread::scope(|scope| {
+            for (band, chunk) in out.chunks_mut(rows_per * row_bytes).enumerate() {
+                let y0 = band * rows_per;
+                scope.spawn(move || {
+                    let raw_ptr = raw.as_ptr();
+                    let rows = chunk.len() / row_bytes;
+                    const BY: usize = 16;
+                    const BX: usize = 64;
+                    for by in (0..rows).step_by(BY) {
+                        let by_end = (by + BY).min(rows);
+                        for bx in (0..dw).step_by(BX) {
+                            let bx_end = (bx + BX).min(dw);
+                            for ly in by..by_end {
+                                let oy = y0 + ly;
+                                let (sx, sy) = map_source(bx, oy, ow, oh, rot, mirror);
+                                let mut off = sy * 2 * ws as isize + sx * 2;
+                                let dbase = ly * row_bytes + bx * 4;
+                                for lx in 0..(bx_end - bx) {
+                                    let p0 = off as usize * 2;
+                                    let p1 = (off + ws as isize) as usize * 2;
+                                    let w0 = unsafe { (raw_ptr.add(p0) as *const u32).read_unaligned() };
+                                    let w1 = unsafe { (raw_ptr.add(p1) as *const u32).read_unaligned() };
+                                    let (rr, g1, g2, bb) = match pat {
+                                        BayerPattern::Rggb => ((w0 & 0x3ff) as usize, ((w0 >> 16) & 0x3ff) as usize, (w1 & 0x3ff) as usize, ((w1 >> 16) & 0x3ff) as usize),
+                                        BayerPattern::Grbg => (((w0 >> 16) & 0x3ff) as usize, (w0 & 0x3ff) as usize, ((w1 >> 16) & 0x3ff) as usize, (w1 & 0x3ff) as usize),
+                                        BayerPattern::Gbrg => ((w1 & 0x3ff) as usize, (w0 & 0x3ff) as usize, ((w1 >> 16) & 0x3ff) as usize, ((w0 >> 16) & 0x3ff) as usize),
+                                        BayerPattern::Bggr => (((w1 >> 16) & 0x3ff) as usize, ((w0 >> 16) & 0x3ff) as usize, (w1 & 0x3ff) as usize, (w0 & 0x3ff) as usize),
+                                    };
+                                    let r = unsafe { *luts_ref.r.get_unchecked(rr) };
+                                    let ga = unsafe { *luts_ref.g.get_unchecked(g1) } as u32;
+                                    let gb = unsafe { *luts_ref.g.get_unchecked(g2) } as u32;
+                                    let b = unsafe { *luts_ref.b.get_unchecked(bb) };
+                                    let d = dbase + lx * 4;
+                                    unsafe {
+                                        *chunk.get_unchecked_mut(d) = r;
+                                        *chunk.get_unchecked_mut(d + 1) = ((ga + gb + 1) >> 1) as u8;
+                                        *chunk.get_unchecked_mut(d + 2) = b;
+                                        *chunk.get_unchecked_mut(d + 3) = 255;
+                                    }
+                                    off += step;
+                                }
+                            }
+                        }
+                    }
+                });
+            }
+        });
+        Some((dw as u32, dh as u32, out))
+    }
+
+    fn mirror_rgba(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
+        let w = w as usize;
+        let h = h as usize;
+        let mut out = vec![0u8; w * h * 4];
+        if rgba.len() < w * h * 4 {
+            return out;
+        }
+        for y in 0..h {
+            let row = y * w * 4;
+            for x in 0..w {
+                let s = row + (w - 1 - x) * 4;
+                let d = row + x * 4;
+                unsafe {
+                    let v = (rgba.as_ptr().add(s) as *const u32).read_unaligned();
+                    (out.as_mut_ptr().add(d) as *mut u32).write_unaligned(v);
+                }
+            }
+        }
+        out
+    }
+
+    /// Preview decode used by the raw Bayer path, rotating while demosaicing.
+    /// Returns the image already in the requested orientation.
+    fn process_bayer_half_turned(
+        raw: &[u8],
+        w: u32,
+        h: u32,
+        pat: BayerPattern,
+        front: bool,
+        t: &Tuning,
+        stats: Option<&AeStats>,
+        rot: u32,
+        mirror: bool,
+    ) -> Option<(u32, u32, Vec<u8>)> {
+        let ws = w as usize;
+        let hs = h as usize;
+        if ws < 2 || hs < 2 || raw.len() < ws * hs * 2 {
+            return None;
+        }
+        if saturation_neutral(t) {
+            let res = process_bayer_fast_turned(raw, w, h, pat, front, t, rot, mirror)?;
+            if let Some(st) = stats {
+                collect_half_stats(raw, ws, (w / 2) as usize, (h / 2) as usize, pat, st);
+            }
+            Some(res)
+        } else {
+            let (ow, oh, data) = process_bayer_half(raw, w, h, pat, front, t, stats)?;
+            let (w2, h2, d2) = turn(ow, oh, data, rot, mirror);
+            Some((w2, h2, d2))
+        }
     }
 
     /// Full-resolution bilinear demosaic for photos, with the same colour
@@ -1204,7 +1750,14 @@ mod real {
         Some((Ae { stop, handle: Some(handle) }, stats))
     }
 
-    type RecSender = Arc<Mutex<Option<std::sync::mpsc::SyncSender<Vec<u8>>>>>;
+    type RecSender = Arc<Mutex<Option<std::sync::mpsc::SyncSender<Arc<Vec<u8>>>>>>;
+
+    struct RawFrame(Arc<Vec<u8>>);
+    impl AsRef<[u8]> for RawFrame {
+        fn as_ref(&self) -> &[u8] {
+            self.0.as_slice()
+        }
+    }
 
     struct RawRec {
         pipe: gst::Pipeline,
@@ -1241,9 +1794,9 @@ mod real {
         }
     }
 
-    /// Recording of the decoded, display-corrected RGBA frames from the raw
-    /// Bayer preview pipeline: the video branch takes frames through appsrc
-    /// so it gets the same gamma and white balance as the viewfinder.
+    /// Recording of the decoded, already upright RGBA frames from the raw
+    /// Bayer preview pipeline (shared with the viewfinder by Arc, so the
+    /// callback does not copy the frame). Video is never mirrored.
     fn start_raw_recorder(r: &super::Rec, w: u32, h: u32) -> Result<RawRec, String> {
         let pipe = gst::Pipeline::new();
         let caps = gst::Caps::builder("video/x-raw").field("format", "RGBA").field("width", w as i32).field("height", h as i32).build();
@@ -1260,8 +1813,6 @@ mod real {
         }
         let i420 = make("capsfilter")?;
         i420.set_property("caps", gst::Caps::builder("video/x-raw").field("format", "I420").build());
-        let vflip = make("videoflip")?;
-        vflip.set_property_from_str("method", flip_method(r.rot, false));
         let q2 = make("queue")?;
         q2.set_property("max-size-time", 2_000_000_000u64);
         q2.set_property("max-size-buffers", 0u32);
@@ -1292,8 +1843,8 @@ mod real {
         let mux = make("mp4mux")?;
         let file = make("filesink")?;
         file.set_property("location", r.path.to_string_lossy().to_string());
-        pipe.add_many([src_el.upcast_ref::<gst::Element>(), &q1, &conv, &i420, &vflip, &q2, &enc, &parse, &mux, &file]).map_err(|e| e.to_string())?;
-        gst::Element::link_many([src_el.upcast_ref::<gst::Element>(), &q1, &conv, &i420, &vflip, &q2, &enc, &parse, &mux]).map_err(|e| e.to_string())?;
+        pipe.add_many([src_el.upcast_ref::<gst::Element>(), &q1, &conv, &i420, &q2, &enc, &parse, &mux, &file]).map_err(|e| e.to_string())?;
+        gst::Element::link_many([src_el.upcast_ref::<gst::Element>(), &q1, &conv, &i420, &q2, &enc, &parse, &mux]).map_err(|e| e.to_string())?;
         mux.link(&file).map_err(|e| e.to_string())?;
         if r.audio {
             let asrc = make("alsasrc")?;
@@ -1307,12 +1858,12 @@ mod real {
             gst::Element::link_many([&asrc, &aconv, &ares, &acaps, &aq, &aenc, &mux]).map_err(|e| e.to_string())?;
         }
         pipe.set_state(gst::State::Playing).map_err(|e| format!("recording did not start: {e}"))?;
-        let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(2);
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Arc<Vec<u8>>>(2);
         let start = Instant::now();
         let thread = std::thread::spawn(move || {
             while let Ok(data) = rx.recv() {
                 let pts = start.elapsed().as_nanos().min(u64::MAX as u128) as u64;
-                let mut buf = gst::Buffer::from_slice(data);
+                let mut buf = gst::Buffer::from_slice(RawFrame(data));
                 if let Some(b) = buf.get_mut() {
                     b.set_pts(gst::ClockTime::from_nseconds(pts));
                     b.set_duration(gst::ClockTime::from_mseconds(33));
@@ -1375,8 +1926,9 @@ mod real {
         /// gets its own turned (never mirrored) copy of the frames
         pub fn start<F>(cam: &CamInfo, rot: u32, mirror: bool, rec: Option<Rec>, on_frame: F) -> Result<Self, String>
         where
-            F: Fn(u32, u32, Vec<u8>) + Send + Sync + 'static,
+            F: Fn(u32, u32, std::sync::Arc<Vec<u8>>) + Send + Sync + 'static,
         {
+            let rot = rot % 360;
             if !media::gst_ready() {
                 return Err("GStreamer not available".into());
             }
@@ -1395,23 +1947,43 @@ mod real {
                 let mut raw_rec = None;
                 let mut rec_tx: Option<RecSender> = None;
                 if recording {
-                    let rr = start_raw_recorder(rec.as_ref().unwrap(), ow, oh)?;
+                    let (rec_w, rec_h) = if rot == 90 || rot == 270 { (oh, ow) } else { (ow, oh) };
+                    let rr = start_raw_recorder(rec.as_ref().unwrap(), rec_w, rec_h)?;
                     rec_tx = Some(rr.tx.clone());
                     raw_rec = Some(rr);
                 }
                 let front = cam.front;
+                let focus_cam = cam.clone();
+                let focuser = Arc::new(Mutex::new(Focuser::new(&focus_cam)));
                 let sink = raw_appsink(pat, mw, mh, move |w, h, raw| {
+                    if let Ok(mut f) = focuser.lock() {
+                        f.update(&focus_cam, raw, w, h, pat);
+                    }
                     let t = super::tuning();
-                    let Some((ow, oh, mut data)) = process_bayer_half(&raw, w, h, pat, front, &t, ae_stats.as_deref()) else { return };
+                    // While recording the frame stays unmirrored for the file;
+                    // the preview mirrors a copy only for the front camera.
+                    let preview_mirror = mirror && !recording;
+                    let Some((fw, fh, frame)) =
+                        process_bayer_half_turned(raw, w, h, pat, front, &t, ae_stats.as_deref(), rot, preview_mirror)
+                    else {
+                        return;
+                    };
+                    let frame = Arc::new(frame);
                     if let Some(tx) = &rec_tx {
                         if let Ok(g) = tx.lock() {
                             if let Some(ch) = g.as_ref() {
-                                let _ = ch.try_send(data.clone());
+                                let _ = ch.try_send(frame.clone());
                             }
                         }
                     }
-                    let (w, h, data) = turn(ow, oh, data, rot, mirror);
-                    let (zw, zh, zdata) = super::apply_zoom_rgba(w, h, data, super::zoom());
+                    let preview = if recording && mirror { Arc::new(mirror_rgba(fw, fh, &frame)) } else { frame };
+                    let zoom = super::zoom();
+                    let (zw, zh, zdata) = if zoom > 100 {
+                        let (a, b, c) = super::apply_zoom_rgba(fw, fh, (*preview).clone(), zoom);
+                        (a, b, Arc::new(c))
+                    } else {
+                        (fw, fh, preview)
+                    };
                     on_frame(zw, zh, zdata)
                 });
                 let src = raw_source(cam, pat, mw, mh)?;
@@ -1432,7 +2004,7 @@ mod real {
             let sink = appsink(move |w, h, data| {
                 let (w, h, data) = turn(w, h, data, rot, mirror);
                 let (zw, zh, zdata) = super::apply_zoom_rgba(w, h, data, super::zoom());
-                on_frame(zw, zh, zdata)
+                on_frame(zw, zh, Arc::new(zdata))
             });
             pipe.add_many([&src, &caps, sink.upcast_ref()]).map_err(|e| e.to_string())?;
             if let Some(r) = rec {

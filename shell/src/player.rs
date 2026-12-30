@@ -13,9 +13,13 @@ pub enum Event {
 }
 
 #[cfg(feature = "native")]
-pub use real::{set_media_gain, Player};
+pub use real::{media_gain, set_media_gain, track_volume, Player};
 #[cfg(not(feature = "native"))]
 pub fn set_media_gain(_g: f32) {}
+#[cfg(not(feature = "native"))]
+pub fn media_gain() -> f64 { 1.0 }
+#[cfg(not(feature = "native"))]
+pub fn track_volume(_element: &()) {}
 #[cfg(not(feature = "native"))]
 pub use stub::Player;
 
@@ -111,6 +115,18 @@ static PLAYBINS: std::sync::Mutex<Vec<gst::glib::WeakRef<gst::Element>>> = std::
 
 fn gain() -> f64 {
     f32::from_bits(GAIN.load(std::sync::atomic::Ordering::Relaxed)) as f64
+}
+
+/// Current media volume multiplier (0..1), for pipelines with their own volume element.
+pub fn media_gain() -> f64 {
+    gain()
+}
+
+/// Register an extra element with a `volume` property (the FM capture chain's
+/// `volume` element) so it follows the shell's media volume like every player.
+pub fn track_volume(element: &gst::Element) {
+    element.set_property("volume", gain());
+    PLAYBINS.lock().unwrap_or_else(|e| e.into_inner()).push(element.downgrade());
 }
 
 pub fn set_media_gain(g: f32) {

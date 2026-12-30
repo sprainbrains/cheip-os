@@ -157,7 +157,7 @@ pub const SYSTEM_APPS: [(&str, &str, bool); 23] = [
     ("tower", "Tower", false),
     ("weather", "Weather", false),
     ("music", "Music", false),
-    ("radio", "Radio & Podcasts", false),
+    ("radio", "Radio & stations", false),
     ("mail", "Mail", false),
     ("novagram", "Novagram", false),
     ("maps", "Maps", false),
@@ -304,6 +304,7 @@ pub fn glyph(ui: &AppWindow, id: &str) -> SharedString {
         "android" => i.get_android_f(),
         "alarm" => i.get_alarm_f(),
         "gps" => i.get_location_f(),
+        "nfc" => i.get_nfc_f(),
         _ => i.get_android_f(),
     }
 }
@@ -335,6 +336,7 @@ impl State {
                 Toggle { id: "alarm", label: "Alarm", on: false },
                 Toggle { id: "android", label: "Android", on: false },
                 Toggle { id: "gps", label: "Location", on: false },
+                Toggle { id: "nfc", label: "NFC", on: live && crate::nfc::available() },
             ],
             recents: Vec::new(),
             search: String::new(),
@@ -3452,6 +3454,12 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             set_saver(&ui, on);
             return;
         }
+        if id.as_str() == "nfc" {
+            let on = !s.toggle_on("nfc");
+            drop(s);
+            crate::ctl_nfc::set_enabled(on);
+            return;
+        }
         if let Some(t) = s.toggles.iter_mut().find(|t| t.id == id.as_str()) {
             t.on = !t.on;
             if live {
@@ -3481,7 +3489,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
             }
         }
         // Do Not Disturb, Bluetooth, mobile data, airplane: as you left them
-        if matches!(id.as_str(), "dnd" | "bt" | "dati" | "airplane" | "gps") {
+        if matches!(id.as_str(), "dnd" | "bt" | "dati" | "airplane" | "gps" | "nfc") {
             let on = s.toggle_on(id.as_str());
             s.store.data.prefs.insert(format!("t_{}", id.as_str()), if on { "1" } else { "0" }.into());
             s.store.save();
@@ -4541,7 +4549,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
                 sys::set_brightness(b);
             }
         }
-        let saved: Vec<(String, bool)> = ["dnd", "bt", "dati", "airplane", "gps"]
+        let saved: Vec<(String, bool)> = ["dnd", "bt", "dati", "airplane", "gps", "nfc"]
             .iter()
             .filter_map(|t| s.store.data.prefs.get(&format!("t_{t}")).map(|v| (t.to_string(), v == "1")))
             .collect();
@@ -4587,6 +4595,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         }
         let _ = size; // display size option removed: the default scale stays
     }
+    crate::ctl_nfc::wire(ui, &st);
     st
 }
 

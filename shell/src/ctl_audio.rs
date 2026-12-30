@@ -41,6 +41,7 @@ enum Now {
     Track(usize),
     Station(usize),
     Episode(usize),
+    Fm,
 }
 
 thread_local! {
@@ -122,6 +123,9 @@ fn img(p: &Option<PathBuf>) -> (Image, bool) {
 // ---------------------------------------------------------------- now playing
 
 fn play_uri(ui: &AppWindow, what: Now, uri: &str, local: Option<&Path>) {
+    if !matches!(what, Now::Fm) && NOW.with(|n| matches!(*n.borrow(), Some(Now::Fm))) {
+        crate::ctl_fm::set_power(false);
+    }
     let ok = PLAYER.with(|p| {
         let mut p = p.borrow_mut();
         if p.is_none() {
@@ -192,6 +196,10 @@ fn push_now(ui: &AppWindow) {
             let x = e.get(i).cloned().unwrap_or(Episode { title: String::new(), sub: String::new(), url: String::new() });
             (x.title, x.sub, None, false, crate::i18n::tr("Podcast"))
         }),
+        Now::Fm => {
+            let n = crate::ctl_fm::now();
+            (crate::ctl_fm::station_title(&n), crate::ctl_fm::station_sub(&n), None, true, crate::i18n::tr("FM radio"))
+        }
     };
     a.set_title(title.into());
     a.set_sub(sub.into());
@@ -205,6 +213,9 @@ fn push_now(ui: &AppWindow) {
 fn tick(ui: &AppWindow) {
     let a = ui.global::<Audio>();
     if !a.get_active() {
+        return;
+    }
+    if NOW.with(|n| matches!(*n.borrow(), Some(Now::Fm))) {
         return;
     }
     let (pos, dur, ev) = PLAYER.with(|p| {
@@ -252,6 +263,9 @@ fn next(ui: &AppWindow, step: i32) {
             }
         }
         Now::Station(_) => {}
+        Now::Fm => {
+            crate::ctl_fm::seek(step);
+        }
     }
 }
 
@@ -516,6 +530,10 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
     let a = ui.global::<Audio>();
     a.on_toggle(|| {
         let Some(ui) = controller::ui_handle() else { return };
+        if NOW.with(|n| matches!(*n.borrow(), Some(Now::Fm))) {
+            crate::ctl_fm::toggle_playing();
+            return;
+        }
         let on = PLAYER.with(|p| {
             let mut p = p.borrow_mut();
             let Some(p) = p.as_mut() else { return false };
@@ -527,11 +545,19 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
     });
     a.on_next(|| {
         if let Some(ui) = controller::ui_handle() {
+            if NOW.with(|n| matches!(*n.borrow(), Some(Now::Fm))) {
+                crate::ctl_fm::seek(1);
+                return;
+            }
             next(&ui, 1);
         }
     });
     a.on_prev(|| {
         if let Some(ui) = controller::ui_handle() {
+            if NOW.with(|n| matches!(*n.borrow(), Some(Now::Fm))) {
+                crate::ctl_fm::seek(-1);
+                return;
+            }
             // more than 4 s in: back to the start of the same one
             let pos = PLAYER.with(|p| p.borrow().as_ref().map(|p| p.position()).unwrap_or(0));
             if pos > 4 {
@@ -546,6 +572,9 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
         }
     });
     a.on_seek(|f| {
+        if NOW.with(|n| matches!(*n.borrow(), Some(Now::Fm))) {
+            return;
+        }
         PLAYER.with(|p| {
             if let Some(p) = p.borrow().as_ref() {
                 p.seek_fraction(f);
@@ -554,6 +583,10 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
     });
     a.on_stop(|| {
         let Some(ui) = controller::ui_handle() else { return };
+        if NOW.with(|n| matches!(*n.borrow(), Some(Now::Fm))) {
+            crate::ctl_fm::set_power(false);
+            return;
+        }
         PLAYER.with(|p| {
             if let Some(p) = p.borrow_mut().as_mut() {
                 p.stop();
@@ -596,10 +629,10 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
         let tab = ui.global::<Radio>().get_tab();
         // an error belongs to the tab it came from
         ui.global::<Radio>().set_error("".into());
-        if tab == 0 && STATIONS.with(|s| s.borrow().is_empty()) {
+        if tab == 1 && STATIONS.with(|s| s.borrow().is_empty()) {
             load_stations(None);
         }
-        if tab == 1 && PODS.with(|s| s.borrow().is_empty()) {
+        if tab == 2 && PODS.with(|s| s.borrow().is_empty()) {
             load_pods(None);
         }
     });
@@ -607,10 +640,10 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
         let Some(ui) = controller::ui_handle() else { return };
         let q = q.trim().to_string();
         let q = (!q.is_empty()).then_some(q);
-        if ui.global::<Radio>().get_tab() == 0 {
-            load_stations(q);
-        } else {
-            load_pods(q);
+        match ui.global::<Radio>().get_tab() {
+            1 => load_stations(q),
+            2 => load_pods(q),
+            _ => {}
         }
     });
     r.on_play_station(|i| {
@@ -624,6 +657,7 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
         let Some(e) = EPISODES.with(|e| e.borrow().get(i as usize).cloned()) else { return };
         play_uri(&ui, Now::Episode(i as usize), &e.url, None);
     });
+    crate::ctl_fm::wire(ui, _st);
     // the music list once at start (in the background), progress twice a second
     scan_music(ui);
     let t = slint::Timer::default();
@@ -633,6 +667,52 @@ pub fn wire(ui: &AppWindow, _st: &Shared) {
         }
     });
     std::mem::forget(t);
+}
+
+/// Called on the UI thread when the classic FM receiver turns on.
+pub fn fm_started(ui: &AppWindow) {
+    PLAYER.with(|p| {
+        if let Some(p) = p.borrow_mut().as_mut() {
+            p.stop();
+        }
+    });
+    NOW.with(|n| *n.borrow_mut() = Some(Now::Fm));
+    let a = ui.global::<Audio>();
+    a.set_active(true);
+    a.set_playing(crate::ctl_fm::now().playing);
+    a.set_buffering(false);
+    a.set_progress(0.0);
+    a.set_pos("".into());
+    a.set_dur("".into());
+    push_now(ui);
+    push_lists(ui);
+}
+
+/// Called when FM switches off (or the user stops it from Now Playing).
+pub fn fm_stopped(ui: &AppWindow) {
+    if !NOW.with(|n| matches!(*n.borrow(), Some(Now::Fm))) {
+        return;
+    }
+    NOW.with(|n| *n.borrow_mut() = None);
+    let a = ui.global::<Audio>();
+    a.set_active(false);
+    a.set_playing(false);
+    a.set_full(false);
+    a.set_buffering(false);
+    push_lists(ui);
+}
+
+/// Called on RDS/seek/tune/play-pause updates while FM is playing.
+pub fn fm_changed(ui: &AppWindow) {
+    if !NOW.with(|n| matches!(*n.borrow(), Some(Now::Fm))) {
+        return;
+    }
+    let n = crate::ctl_fm::now();
+    let a = ui.global::<Audio>();
+    a.set_active(true);
+    a.set_playing(n.playing);
+    a.set_buffering(false);
+    push_now(ui);
 }
 
 /// Sample rows for the screenshots

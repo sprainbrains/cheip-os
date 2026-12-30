@@ -5,6 +5,7 @@
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::camera::{self, CamInfo, Preview, Rec, Still, Tuning};
@@ -43,7 +44,7 @@ fn image(w: u32, h: u32, data: &[u8]) -> Image {
     Image::from_rgba8(SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(data, w, h))
 }
 
-fn on_frame(w: u32, h: u32, data: Vec<u8>) {
+fn on_frame(w: u32, h: u32, data: Arc<Vec<u8>>) {
     if PENDING.swap(true, Ordering::AcqRel) {
         return;
     }
@@ -51,7 +52,7 @@ fn on_frame(w: u32, h: u32, data: Vec<u8>) {
         PENDING.store(false, Ordering::Release);
         if let Some(ui) = ui_handle() {
             let c = ui.global::<Cam>();
-            c.set_frame(image(w, h, &data));
+            c.set_frame(image(w, h, data.as_slice()));
             c.set_live(true);
         }
     });
@@ -89,6 +90,17 @@ fn push_labels(ui: &AppWindow, s: &St) {
     }
     c.set_can_flip(s.cams.iter().any(|c| c.front) && rears > 0);
     c.set_has_flash(!cam.front && camera::torch_led().is_some());
+    c.set_can_focus(camera::focus_available(cam));
+}
+
+fn focus_label(manual: bool, pos: u32) -> slint::SharedString {
+    if manual { format!("{pos}").into() } else { crate::i18n::tr("Auto").into() }
+}
+
+fn push_focus(c: &Cam, manual: bool, pos: u32) {
+    c.set_focus_manual(manual);
+    c.set_focus((pos.min(1023) as f32) / 1023.0);
+    c.set_focus_label(focus_label(manual, pos.min(1023)));
 }
 
 fn stop_preview(s: &mut St) {
@@ -542,6 +554,36 @@ pub fn wire(ui: &AppWindow, live: bool) {
     c.set_aspect(pref_i("cam_aspect").clamp(0, 1));
     c.set_grid(pref_i("cam_grid") == 1);
     c.set_level(pref_i("cam_level") == 1);
+    let focus_manual = pref_i("cam_focus_manual") == 1;
+    let focus_pos = pref_i_def("cam_focus_pos", 512).clamp(0, 1023) as u32;
+    push_focus(&c, focus_manual, focus_pos);
+    camera::set_focus_manual(if focus_manual { Some(focus_pos) } else { None });
+    c.on_focus_toggle(|| {
+        let Some(ui) = ui_handle() else { return };
+        let c = ui.global::<Cam>();
+        let manual = !c.get_focus_manual();
+        let pos = (c.get_focus() * 1023.0).round().clamp(0.0, 1023.0) as u32;
+        set_pref_i("cam_focus_manual", manual as i32);
+        if manual {
+            set_pref_i("cam_focus_pos", pos as i32);
+            camera::set_focus_manual(Some(pos));
+        } else {
+            camera::autofocus_request();
+        }
+        push_focus(&c, manual, pos);
+    });
+    c.on_focus_change(|v| {
+        let Some(ui) = ui_handle() else { return };
+        let c = ui.global::<Cam>();
+        if !c.get_can_focus() {
+            return;
+        }
+        let pos = (v.clamp(0.0, 1.0) * 1023.0).round() as u32;
+        set_pref_i("cam_focus_manual", 1);
+        set_pref_i("cam_focus_pos", pos as i32);
+        camera::set_focus_manual(Some(pos));
+        push_focus(&c, true, pos);
+    });
     c.on_timer_next(|| {
         let Some(ui) = ui_handle() else { return };
         let c = ui.global::<Cam>();

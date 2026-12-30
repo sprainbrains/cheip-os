@@ -87,6 +87,18 @@ else
 	dmesg | tail -n 40
 fi
 
+# MT6631 FM radio receiver: the driver binds /dev/fm and its DAPM capture
+# path feeds the Capture_FM PCM.  It needs WMT/CONSYS already powered on.
+if [ -f "/lib/modules/$KREL/updates/fmradio_drv.ko" ] || [ -f "/lib/modules/$KREL/updates/fm/fmradio_drv.ko" ]; then
+	modprobe fmradio_drv 2>&1 || echo "modprobe fmradio_drv failed"
+	i=0
+	while [ ! -c /dev/fm ] && [ "$i" -lt 10 ]; do
+		i=$((i + 1))
+		sleep 0.5
+	done
+	[ -c /dev/fm ] && echo "FM radio ready" || echo "/dev/fm did not appear"
+fi
+
 # Ambient light sensor (driver is out-of-tree, chip id 0x5A/0x5B).
 [ -f "/lib/modules/$KREL/updates/wifi/stk3338.ko" ] && modprobe stk3338 2>&1
 

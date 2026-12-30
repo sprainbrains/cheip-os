@@ -33,6 +33,12 @@ done
 cp "$DEV/kernel/t800-cam/Kbuild" "$K/t800-cam-Kbuild"
 cp "$DEV/kernel/t800-camrx/t800_camrx.c" "$K/t800_camrx.c"
 cp "$DEV/kernel/t800-camrx/Kbuild" "$K/t800-camrx-Kbuild"
+# Out-of-tree MT6631 FM radio module (GPLv2 vendor source, ported to 7.x).
+for f in "$DEV"/kernel/t800-fm/*; do
+	base=$(basename "$f")
+	[ "$base" = Makefile ] && base=t800-fm-Kbuild
+	cp "$f" "$K/$base"
+done
 # Standalone modemd sources are shipped in modemd/; flatten for abuild.
 for f in "$D"/modemd/*.c "$D"/modemd/*.h; do
 	cp "$f" "$D/$(basename "$f")"

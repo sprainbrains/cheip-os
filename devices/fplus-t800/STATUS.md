@@ -1,7 +1,8 @@
 # Fplus T800 (`fplus-t800`) port status
 
-Kernel: mainline **7.3.6-wifi1** with the T800 patches (25 patches in
-`kernel/`), consolidated DTS `mt6771-fplus-t800.dts` + `t800-camera.dtsi`.
+Kernel: mainline **7.3.6-wifi1** with the T800 patches (27 patches in
+`kernel/`), consolidated DTS `mt6771-fplus-t800.dts` + `t800-camera.dtsi` +
+`t800-modem.dtsi`; out-of-tree CONNSYS I2S FM capture and PN553 NFC userspace.
 
 | Component | Model | Status | Notes |
 |---|---|---|---|
@@ -12,6 +13,8 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (25 patches in
 | Audio | MT6771 AFE + MT6358 codec, GPIO160 speaker amp | Works | `mt6771-mt6358` machine driver; route set at boot; amp gated to playback; analog mic on AIN0. Volume uses the MT6358 `Headphone` volume control (the `Speaker` control is only a pswitch; the speaker amp is fed from Headphone L/R Ext Spk Amp), so the media/ring sliders and volume keys change the actual level. Jack detection is not enabled. |
 | Wi-Fi | MT6631 CONSYS (vendor WMT) | Works (with blobs) | `mtk_btif_drv` → `wmt_drv` → `wlan_drv_gen3`; `fplus-t800-connectivity` loads WLAN after the WMT ROM patch and creates `wlan0`; NetworkManager connects automatically and scans work. The bundled `t1100_bt.ko` is patched so `t1100_bt_close()` no longer calls `mtk_wcn_wmt_func_off`: with Bluetooth off (the default) WMT no longer powers down CONSYS and kills Wi-Fi. Needs `fplus-t800-firmware`. |
 | Bluetooth | MT6631 HCI over STP | Works (with blobs) | `fplus-t800-connectivity` loads `t1100_bt` only after `wlan0` exists and starts BlueZ; verified `hci0` and default controller `Powered: yes` / Audio Sink+Source. |
+| FM radio | MT6631 classic FM receiver (`/dev/fm`) + CONNSYS I2S/ASRC capture | Works | Out-of-tree GPLv2 vendor FM source built as `fmradio_drv.ko` by `linux-fplus-t800`; `fplus-t800-connectivity` loads it after WMT/CONSYS power-on. Kernel patch 0027 adds the CONNSYS I2S capture DAI, dedicated ASRC and `Capture_FM` (`hw:0,6`); `fplus-t800-audio` routes UL3 to CONNSYS I2S. Verified power-up/tune/RSSI/soft-mute/RDS ioctls, raw 48 kHz stereo PCM capture through `hw:0,6` and GStreamer playback through `audiosink` (the shell's Radio & stations FM page has tuning, seek, presets and RDS). Firmware (`mt6631_fm_v1_patch.bin`, `mt6631_fm_v1_coeff.bin`, `fm_cust.cfg`) comes from `fplus-t800-firmware`. |
+| NFC | PN553 NCI on `i2c-3` (`0x28`), GPIO VEN 178 / FW 166 / IRQ 8 | Works (userspace) | Kernel has no PN553 driver: `cheip-shell` speaks NCI 2.0 over `/dev/i2c-3` and `/dev/gpiochip0`, maps NFC-A, polls and decodes Type 2/Type 4 NDEF tags. Settings > NFC, quick toggle and tag cards; `99-fplus-t800-nfc.rules` grants group `video`. Verified CORE_RESET/CORE_INIT, RF_DISCOVER_MAP and RF_DISCOVER status `00` on hardware; NDEF content decoding requires a physical tag. |
 | Battery / charger | MT6358 gauge + MT6370 charger | Works | Gauge + fast-charge patches; `mt6370-battery` reports capacity/status, `mt6370-charger` online/charging (verified on device). |
 | Flashlight | MT6370 FLED (2 channels, joint torch/strobe) | Works | `CONFIG_LEDS_CLASS_FLASH=y` + `CONFIG_LEDS_MT6370_FLASH=y`; DTS `flashlight/led@0` (`led-sources = <0 1>`, 300 mA torch / 1.2 A strobe / 2.4 s timeout); `/sys/class/leds/white:flash`, writable by `cheip` (verified max brightness 23 and off). |
 | Sensors | STK3338 ALS, ICM42607 accel/gyro, MMC5603 compass on i2c-gpio | Works (with blobs for ALS) | IIO drivers; auto-rotate reads the mount matrix from the device-tree `invensense,mount-matrix` property too (fixes the 180° landscape flip) then `in_accel_*`. |
@@ -21,7 +24,7 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (25 patches in
 | Storage | Internal eMMC `userdata` (`p50`); microSD MSDC1 | Works | Rootfs is ext4 on internal `userdata`; `boot_a` (`p29`) holds `boot.img`. Stock GPT is unchanged. microSD works as removable storage. |
 | Suspend | deep `mem` / s2idle | Works | `t800-deep-suspend.ko` (SPM/SSPM/MCDI handshake + PSCI CPU_SUSPEND, loaded at boot via `fplus-t800-deep-suspend-load`) selects deep `mem`; falls back to `s2idle` without it. `fplus-t800-suspend` unbinds BTIF/magnetometer before sleep and restores them, re-initializes `mtu3` via `mtu3_reinit` and re-attaches the USB gadget after wake; `cheip-sleep` handles RTC alarms, screen-off state and auto-sleep guards (`no-sleep`, `sleep-plugged`, `sleep-with-ssh`). Verified 10/15/50 s deep sleeps, repeated cycles, `cheip-sleep`, USB/SSH, modem/LTE, shell, backlight and OVL IRQ state after resume. |
 | Headphone jack | MT6358 ACCDET | Not enabled | Jack detection (`t800-accdet`) and automatic speaker/headphone route are not built into this image. |
-| Camera | IMX214 (rear) + OV8858 (front) + CSI-RX | Works (both cameras) | Baked camera DTB (`t800-camera.dtsi`, sensors `orientation`/`rotation`, 9th `seninf` reg window), built-in `cam_mclk`/`t800_cam_pwr`/`t800_cam_gpio`, and autoloaded `t800_camrx`, `t800_cam`, `imx214`, `ov8858`, `ccs-pll`, `phy-mtk-mipi-csi-0-5` modules from `linux-fplus-t800`. `t800_cam` exposes two V4L2 nodes sharing CAM_A/TG: rear IMX214 1920x1080 `RG10` (`video0`) and front OV8858 1632x1224 `BG10` (`video1`), with SENINF route selection per active node. The shell takes the full raw Bayer frame and does a fast 2x2 demosaic at half resolution for preview (full field of view, no 720x540 crop) and a full-resolution bilinear demosaic for photos; black levels are 64 (IMX214) and 16 (OV8858), with software grey-world WB for the front sensor. AE runs over I2C (`i2c-14`/`i2c-15`); the Camera tuning app (`camcfg`) exposes colour temperature/tint, saturation, gamma and ISO with live preview and saved defaults. Cold boot, preview/still and deep-suspend resume verified; udev `video`/`v4l-subdev` permissions and an early `video4linux` uevent replay keep `/dev/v4l/by-path` links reliable. SMI LARB MMU bypass fixes zero frames. |
+| Camera | IMX214 (rear) + OV8858 (front) + CSI-RX | Works (both cameras) | Baked camera DTB (`t800-camera.dtsi`, sensors `orientation`/`rotation`, 9th `seninf` reg window), built-in `cam_mclk`/`t800_cam_pwr`/`t800_cam_gpio`, and autoloaded `t800_camrx`, `t800_cam`, `imx214`, `ov8858`, `ccs-pll`, `phy-mtk-mipi-csi-0-5` modules from `linux-fplus-t800`. `t800_cam` exposes two V4L2 nodes sharing CAM_A/TG: rear IMX214 1920x1080 `RG10` (`video0`) and front OV8858 1632x1224 `BG10` (`video1`), with SENINF route selection per active node. The shell takes the full raw Bayer frame and does a fast 2x2 demosaic at half resolution for preview (full field of view, no 720x540 crop) and a full-resolution bilinear demosaic for photos; demosaic, LUT colour/white-balance grading and display rotation run in one 4-thread pass. Rear IMX214 has a DW9714 VCM (`i2c-14`, `0x0c`): contrast autofocus and a manual focus slider; front OV8858 is fixed-focus (no AF node; its `0x21` I2C writes showed no optical response) and shows a fixed-focus note. Black levels are 64 (IMX214) and 16 (OV8858), with software grey-world WB for the front sensor. AE runs over I2C (`i2c-14`/`i2c-15`); the Camera tuning app (`camcfg`) exposes colour temperature/tint, saturation, gamma, ISO and focus with live preview and saved defaults. Cold boot, preview/still and deep-suspend resume verified; measured preview ~47 fps rear / ~30 fps front (sensor limit) and 540×960 H.264 video ~48.5 fps; udev `video`/`v4l-subdev` permissions and an early `video4linux` uevent replay keep `/dev/v4l/by-path` links reliable. SMI LARB MMU bypass fixes zero frames. |
 | Modem / LTE | MT6771 modem (CCCI) | Works (mainline 7.3.6) | `t800_ccci`/`t800_ccmni` kernel modules (ccmni0..ccmni7) + standalone `fplus-t800-modemd` (stock `ccci_fsd`/`ccci_mdinit` runtime). `md1:4`, SIM, LTE attach and mobile data over the modem-assigned CCMNI interface work after cold boot: `AT+EGTYPE=1`, `AT+EIFCONFIG=3`, `AT+EIAREG=1`, `AT+EDALLOW=1` and `AT+EIAAPN` before the radio cycle; the APN is taken from prefs or derived from the IMSI/provider table on first boot. `+EIF` selects the matching `ccmniN`, then `AT+EIF=<ifid>,"ifst","up",1`; verified ping/DNS/HTTP on LTE. Incoming/outgoing calls and two-way voice audio work (`+EAIC` approval, `+CLCCS`/`+CLCC` polling, `ATA` retries, number normalization, `Hostless_Speech` voice route) and SMS/MMS transport lives in modemd. Cheip shell shows operator/2G-3G-LTE/bars, Network mode chooser and APN/MMS settings; mode changes apply immediately via `AT+ERAT` + CFUN cycle (no reboot). A fatal MD exception (`ctrl MD_EX` / EE init) now sets `/sys/kernel/ccci/boot` to `md1:5`; the supervisor detects it and restarts the whole modem stack (daemons, CCCI module, modemd) automatically instead of requiring a reboot, and the shell re-establishes mobile data afterwards when `t_dati` is enabled. |
 | GPS | MT6631 GNSS + bionic `mnld` | Not working | Needs the Android bionic userspace from t800-linux/gps. |
 | Video decode | MTK VDEC | Not working | No mainline VDEC driver; software decode only. |
@@ -67,6 +70,35 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (25 patches in
   stock EMI/DRAM nodes, only LK-safe reserved-memory nodes, and relies
   on LK's `ramoops.mem_address=0x54410000` cmdline parameters.
 
+- FM radio boots without manual steps: after a reboot `fplus-t800-connectivity`
+  logs `FM radio ready` and `fmradio_drv` is bound; udev gives `/dev/fm`
+  group `video`; `fplus-t800-audio` leaves the UL3 CONNSYS I2S mixer route
+  on; `arecord -D hw:0,6` captured non-zero 48 kHz stereo PCM (RMS ~2.4k)
+  with no manual `amixer`/`insmod`. The FM test tool powered up/tuned at
+  104.0 MHz, set volume/RDS/RSSI/soft-mute, and a GStreamer `alsasrc` →
+  `autoaudiosink` pipeline left both playback (`pcm0p`) and `Capture_FM`
+  (`pcm6c`) `RUNNING`.
+- NFC PN553 NCI on `i2c-3`/`gpiochip0`: `CORE_RESET` response `40 00 01 00`,
+  `CORE_INIT` status `00`, `RF_DISCOVER_MAP` status `00`,
+  `RF_DISCOVER` status `00` verified on hardware; udev gives the shell
+  group `video` on all three device nodes. After reboot the final
+  `cheip-shell` starts with NFC enabled and no NCI re-init errors.
+- Rear focus: DW9714 VCM at `i2c-14 0x0c` acknowledges writes and reads
+  back the code; with the torch on the raw Bayer centre sharpness changed
+  by ~28% across the sweep (8.74M at position 0 to 6.80M at 960), so the
+  lens moves. Front OV8858 at `i2c-15` only acknowledges the sensor
+  (`0x36`) and `0x21`; five write formats and the sharpness sweep gave
+  <1% variation and the stock DT has no front AF node/pinctrl, confirming
+  fixed focus.
+- Camera throughput on the T800 (all 8 CPUs online): the raw DMA buffer is
+  copied once into cached memory with `memcpy`, then one 4-thread pass
+  produces the half-resolution LUT-graded RGB frame already rotated with
+  no separate turn. `camtest` measured rear preview 194 frames in 4.1 s
+  (~47 fps, sensor limit ~48.6 fps) and front preview 119 frames in 4.0 s
+  (~30 fps, sensor limit ~29.9 fps), 1920×1080/1632×1224 stills OK, and
+  540×960 H.264 video with and without AAC at 242 frames / 4.985 s
+  (~48.5 fps, `ffprobe`) with no dropped encoder frames.
+
 ## Build-verified parts
 
 - Deep suspend verified on the T800: `fplus-t800-suspend test` and
@@ -85,7 +117,7 @@ Kernel: mainline **7.3.6-wifi1** with the T800 patches (25 patches in
   `CHEIP_CAMERA_*` environment. Deep sleep (`mem`) with the camera stack
   loaded resumes USB/SSH and capture for both sensors (sensor stream +
   SENINF/ANA/CSI + CAMSYS/LARB are re-initialized in resume callbacks).
-- Kernel 7.3.6 + all 25 device patches builds with `Image` + modules + DTB;
+- Kernel 7.3.6 + all 27 device patches builds with `Image` + modules + DTB;
   the DTS is compiled and wrapped as a MediaTek DTBO image for LK.
 - `device-fplus-t800` package is checked by `tools/device_check.py` and
   built by pmbootstrap.

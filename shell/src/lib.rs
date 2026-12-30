@@ -84,6 +84,10 @@ pub mod ctl_weather;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod ctl_remote;
 pub mod ctl_audio;
+pub mod ctl_fm;
+pub mod ctl_nfc;
+pub mod fm;
+pub mod nfc;
 pub mod sensorproxy;
 pub mod system;
 pub mod update;

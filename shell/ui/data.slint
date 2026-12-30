@@ -549,6 +549,13 @@ export global Cam {
     callback tune-change(string, float);
     callback tune-save();
     callback tune-reset();
+    // Focus: rear IMX214 has autofocus and manual DW9714 VCM; front is fixed.
+    in property <bool> can-focus: false;
+    in-out property <bool> focus-manual: false;
+    in-out property <float> focus: 0.5;
+    in property <string> focus-label: "";
+    callback focus-toggle();
+    callback focus-change(float);
 }
 
 // TV remote, filled by ctl_remote.rs on devices that ship an infrared helper
@@ -898,7 +905,26 @@ export global Music {
     callback rescan();
 }
 export global Radio {
+    // 0 = classic FM receiver, 1 = internet radio stations, 2 = podcasts
     in-out property <int> tab: 0;
+    // Classic FM radio (MT6631 /dev/fm + Capture_FM PCM)
+    in property <bool> fm-available: false;
+    in property <bool> fm-on: false;
+    in property <bool> fm-playing: false;
+    in property <bool> fm-seeking: false;
+    in property <bool> fm-stereo: false;
+    in property <string> fm-freq-label: "100.0";
+    in property <string> fm-station: "";
+    in property <string> fm-text: "";
+    in property <string> fm-error: "";
+    in property <[string]> fm-presets;
+    in property <int> fm-preset-cur: -1;
+    callback fm-toggle();
+    callback fm-pause();
+    callback fm-step(int);
+    callback fm-seek(int);
+    callback fm-preset(int);
+    callback fm-save-preset();
     in property <[MediaRow]> stations;
     in property <[MediaRow]> pods;
     in property <[MediaRow]> episodes;
@@ -912,6 +938,21 @@ export global Radio {
     callback play-station(int);
     callback open-pod(int);
     callback play-episode(int);
+}
+
+export global Nfc {
+    in property <bool> available: false;
+    in-out property <bool> enabled: false;
+    // 0 off, 1 starting, 2 scanning, 4 unavailable
+    in property <int> state: 0;
+    in property <string> status: "";
+    in property <bool> has-tag: false;
+    in property <string> tag-title: "";
+    in property <string> tag-uid: "";
+    in property <string> tag-tech: "";
+    in property <string> tag-text: "";
+    callback set-enabled(bool);
+    callback clear();
 }
 
 export struct WebTab { title: string, url: string, host: string }

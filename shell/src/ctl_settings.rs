@@ -175,7 +175,7 @@ fn bt_tap(ui: &AppWindow, mac: &str) {
 }
 
 /// Pagine disegnate a mano nello .slint
-const CUSTOM: [&str; 10] = ["wifi", "sound", "battery", "storage", "android", "update", "appinfo", "style", "display", "keyboard"];
+const CUSTOM: [&str; 11] = ["wifi", "sound", "battery", "storage", "android", "update", "appinfo", "style", "display", "keyboard", "nfc"];
 
 fn row(kind: i32, key: &str, title: &str, sub: &str, glyph: SharedString, on: bool, value: f32) -> SRow {
     SRow { kind, key: key.into(), title: crate::i18n::tr(title).into(), subtitle: crate::i18n::tr(sub).into(), glyph, on, value }
@@ -858,6 +858,15 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                 }
                 v.push(act("act:btscan", if scanning { "Searching…" } else { "Pair new device" }, "Put the device in pairing mode first", i.get_search()));
             }
+            let nfc_on = t("nfc");
+            let nfc_sub = if !crate::nfc::available() {
+                "Not available on this device"
+            } else if nfc_on {
+                "On · Tap a tag"
+            } else {
+                "Off"
+            };
+            v.push(nav("nav:nfc", "NFC", nfc_sub, i.get_nfc_f()));
             v.push(h("USB"));
             v.push(sw("usb:files", "File transfer", "Your folders on the computer, over the cable", pb(st, "usb_files", false)));
             ("Connected devices".into(), v)
@@ -1371,7 +1380,7 @@ pub fn push_page(ui: &AppWindow, st: &State, page: &str) {
 /// Pages made of generated rows: their rows are searched one by one
 const GEN_PAGES: [&str; 16] = ["network", "apn", "devices", "apps", "notifications", "display", "nightlight", "security", "lockscreen", "location", "system", "gestures", "datetime", "reset", "developer", "about"];
 /// Hand-made pages: searched by title and these words
-const CUSTOM_INDEX: [(&str, &str, &str); 10] = [
+const CUSTOM_INDEX: [(&str, &str, &str); 11] = [
     ("wifi", "Wi-Fi", "internet wireless network password connect"),
     ("sound", "Sound & vibration", "volume ringtone ringer vibrate vibration silent mute sounds"),
     ("battery", "Battery", "charge charging level power percentage saver"),
@@ -1382,6 +1391,7 @@ const CUSTOM_INDEX: [(&str, &str, &str); 10] = [
     ("display", "Display & touch", "brightness adaptive screen timeout navigation buttons gestures hardware keys sleep rotate rotation night frame rate fps refresh hz smooth"),
     ("datetime", "Date & time", "clock time zone date hour"),
     ("keyboard", "Keyboard", "typing vibration popup keys input language layout english russian"),
+    ("nfc", "NFC", "nfc near field tag reader contactless card ndef"),
 ];
 
 fn search(ui: &AppWindow, st: &State, q: &str) -> Vec<SRow> {

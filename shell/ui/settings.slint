@@ -1,7 +1,7 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Kbd } from "keyboard.slint";
-import { Sys, Settings, Phone, Shell, Style, SRow, Swatch, Setup, StorageRow } from "data.slint";
+import { Sys, Settings, Phone, Shell, Style, SRow, Swatch, Setup, StorageRow, Nfc } from "data.slint";
 import { Icon, Icons, Shapes, StatusBar, RoundButton, PillButton, Card, Title, ListRow, Field, Switch, Slider, Segmented, AppIcon, CheipLoader } from "components.slint";
 import { LockAuth } from "screens.slint";
 
@@ -419,7 +419,7 @@ export component SettingsApp inherits Rectangle {
                     spacing: 2px;
                     Rectangle { height: 14px; }
                     MainRow { current: root.wide && root.entry == "network"; first: true; icon: Icons.wifi-f; hue: 0; label: @tr("Network & internet"); detail: !Sys.has-wifi ? @tr("No Wi-Fi hardware found") : (Sys.wifi-on ? @tr("Wi-Fi, mobile data") : @tr("Wi-Fi off")); clicked => { root.entry = "network"; Settings.open-page("network"); } }
-                    MainRow { current: root.wide && root.entry == "devices"; last: true; icon: Icons.devices; hue: 0; label: @tr("Connected devices"); detail: @tr("Bluetooth, USB file transfer"); clicked => { root.entry = "devices"; Settings.open-page("devices"); } }
+                    MainRow { current: root.wide && root.entry == "devices"; last: true; icon: Icons.devices; hue: 0; label: @tr("Connected devices"); detail: @tr("Bluetooth, NFC, USB file transfer"); clicked => { root.entry = "devices"; Settings.open-page("devices"); } }
                     Rectangle { height: 14px; }
                     MainRow { current: root.wide && root.entry == "apps"; first: true; icon: Icons.apps; hue: 1; label: @tr("Apps"); detail: @tr("Recent apps, all apps, Android"); clicked => { root.entry = "apps"; Settings.open-page("apps"); } }
                     MainRow { current: root.wide && root.entry == "notifications"; icon: Icons.bell-f; hue: 1; label: @tr("Notifications"); detail: @tr("Do Not Disturb"); clicked => { root.entry = "notifications"; Settings.open-page("notifications"); } }
@@ -478,6 +478,72 @@ export component SettingsApp inherits Rectangle {
                 item: r; first: parent.first; last: parent.last;
                 picked => { Settings.row-clicked(r.key); }
             }
+        }
+    }
+
+    if root.live == "nfc": Page {
+        key: "nfc"; rest: root.pane-x; away: root.width;
+        width: root.pane-w; pane: root.wide;
+        title: @tr("NFC");
+        GroupItem {
+            first: true; last: true; height: 76px; pressed: false;
+            Icon { x: 18px; y: 26px; d: Icons.nfc-f; size: 24px; tint: Nfc.enabled ? Theme.primary : Theme.on-surface-variant; }
+            VerticalLayout {
+                x: 58px; width: parent.width - 58px - 80px; height: parent.height; alignment: center; spacing: 2px;
+                Text { text: @tr("NFC"); color: Theme.on-surface; font-family: Theme.body; font-size: 17px; }
+                Text {
+                    text: !Nfc.available ? @tr("Not available on this device") : Nfc.enabled ? @tr("Tap a tag to read it") : @tr("Off");
+                    color: Theme.on-surface-variant; font-family: Theme.body; font-size: 14px; overflow: elide;
+                }
+            }
+            Switch { x: parent.width - 68px; y: 20px; enabled: Nfc.available; on: Nfc.enabled; toggled(v) => { Nfc.set-enabled(v); } }
+        }
+        Rectangle { height: 10px; background: transparent; }
+        GroupItem {
+            first: true; last: true; height: Nfc.has-tag ? 260px : 228px; pressed: false;
+            Rectangle {
+                x: (parent.width - 112px) / 2; y: 22px; width: 112px; height: 112px; border-radius: 56px;
+                background: Nfc.enabled ? Theme.primary-container : Theme.container-highest;
+                animate background { duration: 260ms; }
+                if Nfc.enabled && Nfc.state == 2: Rectangle {
+                    x: 0; y: 0; width: 112px; height: 112px; border-radius: 56px;
+                    border-width: 2px; border-color: Theme.primary;
+                    property <float> t: mod(animation-tick() / 1ms, 1800) / 1800;
+                    opacity: 1 - self.t;
+                    animate opacity { duration: 60ms; }
+                }
+                Icon { d: Icons.nfc-f; size: 48px; tint: Nfc.enabled ? Theme.on-primary-container : Theme.on-surface-variant.with-alpha(0.5); }
+            }
+            Text {
+                y: 150px; width: parent.width - 32px; horizontal-alignment: center;
+                text: Nfc.status;
+                color: Theme.on-surface; font-family: Theme.body; font-size: 16px; font-weight: 600; overflow: elide;
+            }
+            if Nfc.has-tag: Text {
+                y: 178px; width: parent.width - 48px; horizontal-alignment: center;
+                text: Nfc.tag-tech; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px; overflow: elide;
+            }
+            if Nfc.has-tag: Text {
+                y: 200px; width: parent.width - 48px; horizontal-alignment: center;
+                text: Nfc.tag-uid; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px; overflow: elide;
+            }
+        }
+        if Nfc.has-tag: GroupItem {
+            first: true; last: true; height: 64px + tx.preferred-height; pressed: false;
+            Text { x: 20px; y: 16px; width: parent.width - 40px; text: Nfc.tag-title; color: Theme.primary; font-family: Theme.body; font-size: 15px; font-weight: 600; }
+            tx := Text {
+                x: 20px; y: 44px; width: parent.width - 40px;
+                text: Nfc.tag-text; color: Theme.on-surface; font-family: Theme.body; font-size: 16px; wrap: word-wrap;
+            }
+        }
+        if Nfc.has-tag: HorizontalLayout {
+            height: 56px; alignment: end;
+            PillButton { label: @tr("Clear"); clicked => { Nfc.clear(); } }
+        }
+        if !Nfc.has-tag && Nfc.available: Text {
+            width: parent.width - 40px; horizontal-alignment: center;
+            text: @tr("NFC reads Type 2 and Type 4 NDEF tags: text, links and contactless cards.");
+            color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px; wrap: word-wrap;
         }
     }
 

@@ -4,7 +4,7 @@
 # device's build/prepare-aports.sh before checksum and build.
 pkgname=linux-fplus-t800
 pkgver=7.3.6
-pkgrel=3
+pkgrel=4
 pkgdesc="Mainline Linux for the Fplus T800 tablet (MT6771)"
 url="https://kernel.org"
 arch="aarch64"
@@ -41,6 +41,7 @@ source="https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz
 	0024-phy-mediatek-mipi-csi-rx-add-mt6771.patch
 	0025-misc-t800-camera-builtins.patch
 	0026-thermal-mediatek-reinit-banks-on-resume.patch
+	0027-asoc-mediatek-add-connsys-i2s-fm-capture.patch
 	mt6771-fplus-t800.dts
 	t800-modem.dtsi
 	t800-camera.dtsi
@@ -70,7 +71,39 @@ source="https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz
 	t800_cam.h
 	t800_camrx.c
 	t800-cam-Kbuild
-	t800-camrx-Kbuild"
+	t800-camrx-Kbuild
+	t800-fm-Kbuild
+	fm_cmd.c
+	fm_cmd.h
+	fm_config.c
+	fm_config.h
+	fm_dbg.h
+	fm_eint.c
+	fm_eint.h
+	fm_err.h
+	fm_interface.h
+	fm_ioctl.h
+	fm_link.c
+	fm_link.h
+	fm_main.c
+	fm_main.h
+	fm_module.c
+	fm_patch.c
+	fm_patch.h
+	fm_rds.h
+	fm_rds_parser.c
+	fm_stdlib.h
+	fm_typedef.h
+	fm_utils.c
+	fm_utils.h
+	mt6631_fm_lib.c
+	mt6631_fm_lib.h
+	mt6631_fm_rds.c
+	mt6631_fm_reg.h
+	mtk_wcn_cmb_stub.h
+	osal_typedef.h
+	stp_exp.h
+	wmt_exp.h"
 builddir="$srcdir/linux-$pkgver"
 
 prepare() {
@@ -98,6 +131,11 @@ prepare() {
 	mkdir -p "$srcdir/t800-camrx-src"
 	cp "$srcdir"/t800_camrx.c "$srcdir/t800-camrx-src/"
 	cp "$srcdir"/t800-camrx-Kbuild "$srcdir/t800-camrx-src/Kbuild"
+	mkdir -p "$srcdir/t800-fm-src"
+	for f in fm_*.c fm_*.h mt6631_*.c mt6631_*.h osal_typedef.h stp_exp.h wmt_exp.h mtk_wcn_cmb_stub.h; do
+		cp "$srcdir/$f" "$srcdir/t800-fm-src/"
+	done
+	cp "$srcdir"/t800-fm-Kbuild "$srcdir/t800-fm-src/Makefile"
 }
 
 build() {
@@ -112,6 +150,9 @@ build() {
 		M="$srcdir/t800-cam-src" CONFIG_FUNCTION_ALIGNMENT=0 modules
 	make -j"$(nproc)" ARCH="$_carch" CC="${CC:-gcc}" \
 		M="$srcdir/t800-camrx-src" CONFIG_FUNCTION_ALIGNMENT=0 modules
+	make -j"$(nproc)" ARCH="$_carch" CC="${CC:-gcc}" \
+		M="$srcdir/t800-fm-src" CONFIG_FUNCTION_ALIGNMENT=0 \
+		KBUILD_MODPOST_WARN=1 modules
 }
 
 package() {
@@ -142,6 +183,10 @@ package() {
 	make -C "$builddir" ARCH="$_carch" CC="${CC:-gcc}" \
 		M="$srcdir/t800-camrx-src" CONFIG_FUNCTION_ALIGNMENT=0 \
 		INSTALL_MOD_PATH="$pkgdir" INSTALL_MOD_STRIP=1 modules_install
+	make -C "$builddir" ARCH="$_carch" CC="${CC:-gcc}" \
+		M="$srcdir/t800-fm-src" CONFIG_FUNCTION_ALIGNMENT=0 \
+		INSTALL_MOD_DIR=updates INSTALL_MOD_PATH="$pkgdir" \
+		INSTALL_MOD_STRIP=1 modules_install
 	rm -f "$pkgdir"/lib/modules/*/build "$pkgdir"/lib/modules/*/source
 	install -Dm644 "$builddir"/include/config/kernel.release \
 		"$pkgdir"/usr/share/kernel/$_flavor/kernel.release
@@ -205,4 +250,37 @@ e026edc31189555df1b8b0130028b6eba6ad4c2cfcf81b2f23e73ad523fc0447bcb3bd6072edd082
 81412043a9f62fc367dee4f12813a7c2cd79383b6285bcdb9b32dcb85b3b32f498ae193d1e753419235d13628e6c1be6635f8178821fe3a93ba1de48a9366995  t800_camrx.c
 e4abc88cdee414265c79a75e38fdf9f02f625e4fd1b55caae78ca745c604f7e965c5afc6c147daa8e29ef11f3d8199ada53b32e54af0ce270e317ee4073e5e3a  t800-cam-Kbuild
 714866d6a4f7c31b17ac37c3d9dfde72e2c544b9f2ed89e54bdb13cdc7f1a48fa95ff298e2501ca78c1245fd1fc3468c32f39c3ca455fb8f59aa038e9c25567d  t800-camrx-Kbuild
+d068ea361373a3abf6306e71d1289e3d2d0a707512cfcc062f98ec251dae5fe2de4db0788750bde975564b0ae09f288b0ced74f24fe774a7940b163bbf759824  0027-asoc-mediatek-add-connsys-i2s-fm-capture.patch
+91818e086e97a218716cdfacc7f0e91397fedb1e21393809786b669e66fb19e4801451d8b94426d0617633bc6dab374e75cef9acaca056d2f8c4fc8c95c39d43  fm_cmd.c
+a3dd837881c74dbde275a899650a719d0f2d2f42210478d83c077c26a96c2916f7ea8b38fdabc7b96c7cd26e2c4416eaf98072a818465c8b4c4301045030c19d  fm_cmd.h
+822325204e87f48f288d73d52286664a34353ea2b026e2b33d383be33afc3a827260d58162d55328c60b21f6ab8bd281b95d1e2e9fe3f28b51fe038e72ccf9a7  fm_config.c
+e2d0aff1344c62527775f2778b37e0e9d33c4fe8f70132562ff2af833df88d515c7959ebef526d233f818857efc9118fd291f9ca5dda0b157a7f12be5ad5bbd8  fm_config.h
+0509ab3cc968b11984052cf577df176dee01d320d2bdcb95856c9ca5d06a22e495c9b7860c3522dd8e1eeeb5ea8d6108c52d24351a8015be3b9d79cfaf830973  fm_dbg.h
+41a8bf0bca4c80dd5f0bcd1131fd49d9707bbd382bb63de1f49d78e141eabec96ef3b79ca50125e4fff101c4bcd915bb7d1d2e18bc2898aba807348f554affa0  fm_eint.c
+b2b0aaa2a1295a046e2b0e0a97e510f5878372afab75e4957fccf9040926978f7376f1c23c3d062404ac78e53c8d40abc3ded5897444602bcfc15174af729632  fm_eint.h
+adf840d708d1de7a26606dfb31404c75c8e9339c874e961c6a0f68b26a05535ae1c10f842b2648f68978cf29f62ee5fe5c5a480d0501764d42f328c3c28273fd  fm_err.h
+cb927cc565b7a775103cf0c9f8fcd7f8702855dcc00d35c1fec617937a5bd90ee4d4c87b4d2d5bd8e2b2ba8e3cc3e49900c5526f8e9f5ce9507338884a866c52  fm_interface.h
+ebe54d1d7a773def54e28e15fd9b086be6eb31d6dae5faeaba55915b099bca3de75849a8dfb1a0e93d6c26deb1214c3e6820ac724960df8d115077169ec1fb6a  fm_ioctl.h
+c8c96857ea3c085cf22ed2fb5bfcad58d452d1bf5c5b88ff7a9a4ddbb0f0773db42998d56c73ca3eb4c48923cd9330a69347faf5c7a92d638555a044b3f984a8  fm_link.c
+d20a25b8e397e8baf9f2cac4d5626428bcacc3f84bd50e2ca327fb805bcd3af3f030f8d954e8a7191dd797719e76039d90467a23e663e30b384751113956d806  fm_link.h
+f124b200b73919c2cff98270d7aceee15c01bf3b29de829fa0c45d1bc71e16fa7c2164a375f624a6072fd2a7ca3513ae792ab4e9d6f48020cb910f8ccf79d02f  fm_main.c
+1351a20bdad58514542724d33081cf504a77df99edc9968e16ff8680d47166d7a45e66df4b2e9ac81caf809eff89b3bea956091c1a983e513477caf36ca217ca  fm_main.h
+9153b0580b99b99a2d9da69a7876435b436b3207046364f5895a360df134a77bbd58dcf24b6347c7c1f7a4db8b046dda70e5941c8c48366f76a0be1b35ebca13  fm_module.c
+375f2751c63597363a71cb20417c53595fbf5ae08622c072ca9448ce69011d33b816b27cd42823ac32d5b836faf850e9aa19be377b9e05cffd07339855f82a56  fm_patch.c
+934958d89a6f9efbfc8d4ba4ef55302e906aa28bb7904acd36b308c67793da5b050f9c0ce3d4e01e1c48ad86e2483cc008665a790079a9f3eb9b5f3839e99129  fm_patch.h
+8f4ea747378fa087f066968ffce66e16f583b19a4c3ca2a2d601067ae2ff37caff3e5544a4c4a39bc95a03625a8cbabf7234f495520bb2c2fb5e48fcdec57bc7  fm_rds.h
+11961f7fa37b9d46c94fee8054ed331ff86c6b94d80e9616143a2b47057421ab0078dd12af664f6a84fa2e3d33c0ab88474182953a1dd718b7763d123ed316a9  fm_rds_parser.c
+2679ff7f2bb92d940a965b6fd07528f1371773b4aa4c235e37466b8dd20425204bdb03d352bf3d11547a7cc7cb0e550df5b4670fb10e1cc602a43f17c9909b75  fm_stdlib.h
+7dba19fdb074068cf131b6c444043dab1dcf1c7796e8dbf7315b0ece626fdeab080bb6c3fe20141da59d600cd0de955f13ab75169c9669ce911131d3a5af5fbd  fm_typedef.h
+923fa457f5114dc9ffa24eebe873d55a9126a61652869a290a9ac365ba82d015401d6968a897dda259865b278484470e597ccfeddbd4b335167969b524d49216  fm_utils.c
+34da2b49ea5ce069dffb8fa0ed9dd4d4f62eb81f196cb13f96966c4ea1d5f43b1dcf18d46a0bb004e5472c58f10f7e74564a4bed7d06843c68ae45fab3bc4037  fm_utils.h
+122f3ab0bc69f20b4388cede3f1ca5683ec0963b8689d3f5c48781709a2e6d0b2249181c1523461c8c74bb713bc6b60d48b8df12ef19b5d5ccf331842da32e43  mt6631_fm_lib.c
+466b742e942a68a2ef126b31c9497c9549a2859a88b53d2afa95726881495388213c4597d374de7a3ec4588858d064bc36a4dc10f83b76ed073c62666cf127c3  mt6631_fm_lib.h
+722b95838110d8f6ea47ddab8152a3de96ea8a0938f6309e48334b2f51916d93352496556b8e91dc5c45f4156daf8f4a7c36492af9a4adbe28baa557c90f8028  mt6631_fm_rds.c
+1a8b3fcdd69d9bd24315c0eff1bccf00557e9f98b395ee59467ef9519abd5611640c98ff68d7cc547687891e48343fd1f833bd393c72d424678109bd91d87439  mt6631_fm_reg.h
+7e4f5648d9ae8b4b84931c0ea37c367ebd14acf1e23b6566da320622ccf67c945a36f88ccb369db7b3534432377a534aae59c34928438a74e94435dc1fb7b904  mtk_wcn_cmb_stub.h
+8f386fb7676a6d2407131cac0cc6514f92dd7ac0015fb8939a6e639c6c5806672e3dc86413b591c3ab4f03faecb8faffe7ab9ad3af22d8eb87ac6945aceaec15  osal_typedef.h
+1b4613004ac021c969bef94710c297da4db67b5a282e37b2ac10f0b7de73eb1c64a72ce8926199b4286ef22e80b2245d277603d22f7e879be6ec3e361a1f7090  stp_exp.h
+6eef254459ed5e0d66b7ae165e9692eb0315864fb6bb649c163a72ede62836ae4ccc82b427a449a1fefd4e413c316484587288dffc4dfef6acb1901e9a991e57  wmt_exp.h
+a3f88df2e48aa6869adaf7dff60fa7a220af8670618d8a1c9ff6ebbdd747587d33bf4680c20ef123c707359b1f235e4f25ff720e3d8ad0d664416d8c2f79bacd  t800-fm-Kbuild
 "

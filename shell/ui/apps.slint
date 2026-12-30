@@ -698,6 +698,11 @@ export component CameraApp inherits Rectangle {
         icon: Icons.apps; lit: Cam.grid;
         clicked => { Cam.grid-toggle(); }
     }
+    if !Cam.recording && Cam.can-focus: CamChip {
+        x: root.land ? 10px : 10px + (root.f + 3) * root.step; y: root.land ? 32px + (root.f + 3) * root.step : 32px;
+        label: Cam.focus-manual ? "MF" : "AF"; lit: Cam.focus-manual;
+        clicked => { Cam.focus-toggle(); }
+    }
     if !Shell.lock-camera: AppGear { x: root.land ? root.cx - 22px : root.width - 54px; y: 32px; app: "camera"; tint: #fff; }
 
     // room for the picture
@@ -930,6 +935,28 @@ export component CamTuneApp inherits Rectangle {
                 val <=> Cam.tune-iso;
                 key: "iso";
                 changed(k, v) => { Cam.tune-change(k, v); }
+            }
+            if Cam.can-focus: HorizontalLayout {
+                height: 44px; spacing: 10px; alignment: start;
+                Text { text: @tr("Focus mode"); color: Theme.on-surface; font-family: Theme.body; font-size: 15px; font-weight: 600; vertical-alignment: center; }
+                PillButton {
+                    label: Cam.focus-manual ? @tr("Manual") : @tr("Auto");
+                    solid: Cam.focus-manual;
+                    clicked => { Cam.focus-toggle(); }
+                }
+            }
+            if Cam.can-focus: TuneRow {
+                label: @tr("Focus (near / far)");
+                value: Cam.focus-label;
+                val <=> Cam.focus;
+                key: "focus";
+                changed(k, v) => { Cam.focus-change(v); }
+            }
+            if Cam.front && !Cam.can-focus: Text {
+                width: parent.width; height: 22px;
+                text: @tr("Front camera has fixed focus");
+                color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px;
+                horizontal-alignment: center; vertical-alignment: center;
             }
             HorizontalLayout {
                 height: 52px; spacing: 10px; alignment: center;

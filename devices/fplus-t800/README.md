@@ -47,7 +47,7 @@ The web installer steps are in [`install.json`](install.json).
 
 ## What's here
 
-- [`kernel/`](kernel): the 25 T800 kernel patches (panfrost OPP/IRQ fix,
+- [`kernel/`](kernel): the 27 T800 kernel patches (panfrost OPP/IRQ fix,
   Silead gslX680 bring-up, MT6771/MT6358 audio including the Hostless_Speech
   modem voice path and its PCM-pointer guard, cpufreq, thermal zones,
   MT6370 gauge/charger, xHCI IPPC, `phy-mtk-tphy` force-device-mode for
@@ -80,8 +80,20 @@ The web installer steps are in [`install.json`](install.json).
   `linux-fplus-t800` also builds/installs `t800_cam`/`t800_camrx`, so the
   rear IMX214 and front OV8858 V4L2 capture nodes appear automatically on
   boot with no runtime overlays or Python scripts. The shell preview uses
-  the full Bayer frame with a fast 2x2 demosaic (no 720x540 crop) and the
-  Camera tuning app (`camcfg`) stores colour/gamma/ISO defaults in prefs.
+  the full Bayer frame with a fast 2x2 demosaic and LUT colour grade; the
+  uncached DMA buffer is copied once with `memcpy`, then demosaic and
+  display rotation run in one cached 4-thread pass (no extra RGBA turn), and
+  the Camera tuning app (`camcfg`) stores colour/gamma/ISO defaults and
+  camera focus preferences in prefs. The rear IMX214 has a DW9714 VCM
+  (`i2c-14`, `0x0c`) driven by contrast autofocus and a manual focus
+  slider; the front OV8858 is fixed-focus and the UI says so.  Classic FM
+  radio uses the out-of-tree MT6631 `fmradio_drv` module, the kernel's
+  CONNSYS I2S/ASRC `Capture_FM` PCM (patch 0027) and the Radio & stations
+  app; the PN553 NFC reader is driven in userspace over `i2c-3` and
+  `gpiochip0` with Settings > NFC, a quick toggle and tag cards (udev rule
+  `99-fplus-t800-nfc.rules`).  `fplus-t800-audio` also routes CONNSYS I2S
+  into UL3, and `fplus-t800-connectivity` loads `fmradio_drv` at boot
+  after WMT/CONSYS power-on.
   The `fplus-t800-modem-supervisor` / `fplus-t800-modem-restart` runtime restarts
   the modem stack automatically when CCCI reports a fatal MD exception
   (`md1:5`), so mobile network recovers without a reboot.
@@ -103,6 +115,7 @@ blobs/firmware/ WIFI_RAM_CODE_6759 ROMv4_be_patch_1_1_hdr.bin
                 ROMv4_be_patch_1_0_hdr.bin soc3_0_ram_mcu_e1_hdr.bin
                 soc3_0_ram_bt_1_1_hdr.bin soc3_0_ram_bt_1a_1_hdr.bin
                 BT_FW.cfg WMT_SOC.cfg
+                mt6631_fm_v1_patch.bin mt6631_fm_v1_coeff.bin fm_cust.cfg
 blobs/silead/   gsl1680.fw        (stock Silead X621_8_HT_GG.fw)
 blobs/fingerprint/
                 bin/linker64 bin/sh
@@ -195,5 +208,5 @@ through the `t800-deep-suspend` module and `fplus-t800-suspend`/
 `cheip-sleep`; SMS/MMS, LTE data and calls with two-way voice run through
 `fplus-t800-modemd`. Display, touch, GPU, Wi-Fi/Bluetooth, flashlight,
 battery/charging, speaker/mic route, USB gadget, ambient light,
-fingerprint and auto-rotate are wired; host OTG, headphone-jack
-detection, camera, GPS and hardware video decode are not enabled.
+fingerprint, FM radio, NFC and auto-rotate are wired; host OTG,
+headphone-jack detection, GPS and hardware video decode are not enabled.

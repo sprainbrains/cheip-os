@@ -16,7 +16,9 @@ for f in modules/wmt_drv.ko modules/wlan_drv_gen3.ko modules/mtk_btif_drv.ko \
 	firmware/WIFI_RAM_CODE_6759 firmware/ROMv4_be_patch_1_1_hdr.bin \
 	firmware/ROMv4_be_patch_1_0_hdr.bin firmware/soc3_0_ram_mcu_e1_hdr.bin \
 	firmware/soc3_0_ram_bt_1_1_hdr.bin firmware/soc3_0_ram_bt_1a_1_hdr.bin \
-	firmware/BT_FW.cfg firmware/WMT_SOC.cfg silead/gsl1680.fw \
+	firmware/BT_FW.cfg firmware/WMT_SOC.cfg \
+	firmware/mt6631_fm_v1_patch.bin firmware/mt6631_fm_v1_coeff.bin \
+	firmware/fm_cust.cfg silead/gsl1680.fw \
 	fingerprint/bin/linker64 fingerprint/bin/sh \
 	fingerprint/fingerprint.default.so fingerprint/ff_ta.elf \
 	fingerprint/halcfg.bin; do
@@ -42,7 +44,7 @@ cat > "$P/APKBUILD" <<'EOF'
 pkgname=fplus-t800-firmware
 pkgver=1
 pkgrel=1
-pkgdesc="Fplus T800 MT6631 Wi-Fi/BT/GPS firmware, Silead touch firmware, FocalTech fingerprint runtime and WMT modules"
+pkgdesc="Fplus T800 MT6631 Wi-Fi/BT/GPS/FM firmware, Silead touch firmware, FocalTech fingerprint runtime and WMT modules"
 url="https://github.com/sprainbrains/cheip-os"
 arch="aarch64"
 license="proprietary"
@@ -51,7 +53,8 @@ install="$pkgname.post-install"
 source="wmt_drv.ko wlan_drv_gen3.ko mtk_btif_drv.ko t1100_bt.ko gps_drv.ko stk3338.ko
 	WIFI_RAM_CODE_6759 ROMv4_be_patch_1_1_hdr.bin ROMv4_be_patch_1_0_hdr.bin
 	soc3_0_ram_mcu_e1_hdr.bin soc3_0_ram_bt_1_1_hdr.bin soc3_0_ram_bt_1a_1_hdr.bin
-	BT_FW.cfg WMT_SOC.cfg gsl1680.fw fplus-t800-firmware.post-install
+	BT_FW.cfg WMT_SOC.cfg mt6631_fm_v1_patch.bin mt6631_fm_v1_coeff.bin
+	fm_cust.cfg gsl1680.fw fplus-t800-firmware.post-install
 	fp-linker64 fp-sh fp-fingerprint.default.so fp-ff_ta.elf fp-halcfg.bin
 	fp-ld-android.so fp-libbase.so fp-libbinder.so fp-libc.so fp-libc++.so
 	fp-libcgrouprc.so fp-libcutils.so fp-libdl_android.so fp-libdl.so fp-liblog.so
@@ -62,7 +65,8 @@ package() {
 	mkdir -p "$pkgdir"/lib/firmware "$pkgdir"/lib/modules/7.3.6-wifi1/updates/wifi
 	for f in WIFI_RAM_CODE_6759 ROMv4_be_patch_1_1_hdr.bin ROMv4_be_patch_1_0_hdr.bin \
 		soc3_0_ram_mcu_e1_hdr.bin soc3_0_ram_bt_1_1_hdr.bin soc3_0_ram_bt_1a_1_hdr.bin \
-		BT_FW.cfg WMT_SOC.cfg; do
+		BT_FW.cfg WMT_SOC.cfg mt6631_fm_v1_patch.bin mt6631_fm_v1_coeff.bin \
+		fm_cust.cfg; do
 		install -Dm644 "$srcdir/$f" "$pkgdir/lib/firmware/$f"
 	done
 	install -Dm644 "$srcdir/gsl1680.fw" "$pkgdir/lib/firmware/silead/gsl1680.fw"

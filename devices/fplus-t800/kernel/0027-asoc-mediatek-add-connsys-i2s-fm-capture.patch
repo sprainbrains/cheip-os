@@ -1,0 +1,239 @@
+--- a/sound/soc/mediatek/mt8183/mt8183-afe-common.h
++++ b/sound/soc/mediatek/mt8183/mt8183-afe-common.h
+@@ -33,6 +33,7 @@
+ 	MT8183_DAI_I2S_2,
+ 	MT8183_DAI_I2S_3,
+ 	MT8183_DAI_I2S_5,
++	MT8183_DAI_CONNSYS_I2S,
+ 	MT8183_DAI_TDM,
+ 	MT8183_DAI_HOSTLESS_LPBK,
+ 	MT8183_DAI_HOSTLESS_SPEECH,
+--- a/sound/soc/mediatek/mt8183/mt8183-interconnection.h
++++ b/sound/soc/mediatek/mt8183/mt8183-interconnection.h
+@@ -30,4 +30,8 @@
+ #define I_I2S2_CH1 25
+ #define I_I2S2_CH2 26
+ 
++/* Second connection bank (AFE_CONN*_1): inputs 32..63 */
++#define I_CONNSYS_I2S_CH1 2
++#define I_CONNSYS_I2S_CH2 3
++
+ #endif
+--- a/sound/soc/mediatek/mt8183/mt8183-dai-i2s.c
++++ b/sound/soc/mediatek/mt8183/mt8183-dai-i2s.c
+@@ -325,6 +325,8 @@
+ }
+ 
+ static const struct snd_soc_dapm_widget mtk_dai_i2s_widgets[] = {
++	SND_SOC_DAPM_INPUT("CONNSYS"),
++
+ 	SND_SOC_DAPM_MIXER("I2S1_CH1", SND_SOC_NOPM, 0, 0,
+ 			   mtk_i2s1_ch1_mix,
+ 			   ARRAY_SIZE(mtk_i2s1_ch1_mix)),
+@@ -540,6 +542,8 @@
+ }
+ 
+ static const struct snd_soc_dapm_route mtk_dai_i2s_routes[] = {
++	{"Connsys I2S", NULL, "CONNSYS"},
++
+ 	/* i2s0 */
+ 	{"I2S0", NULL, "I2S0_EN"},
+ 	{"I2S0", NULL, "I2S1_EN", mtk_afe_i2s_share_connect},
+@@ -692,6 +696,106 @@
+ 	{I2S5_MCLK_EN_W_NAME, NULL, APLL2_W_NAME, mtk_afe_mclk_apll_connect},
+ };
+ 
++/* Connsys (MT6631 FM) I2S capture: 32/44.1/48 kHz, slave of the FM chip,
++ * converted to the requested rate by the dedicated 2-channel ASRC. */
++static int mtk_dai_connsys_i2s_hw_params(struct snd_pcm_substream *substream,
++					 struct snd_pcm_hw_params *params,
++					 struct snd_soc_dai *dai)
++{
++	struct mtk_base_afe *afe = snd_soc_dai_get_drvdata(dai);
++	unsigned int rate = params_rate(params);
++	unsigned int rate_reg = mt8183_rate_transform(afe->dev, rate,
++						      MT8183_DAI_CONNSYS_I2S);
++	unsigned int i2s_con = 0;
++
++	dev_dbg(afe->dev, "%s(), rate %u\n", __func__, rate);
++
++	/* ungate the dedicated CONNSYS I2S ASRC clock (AUDIO_TOP_CON1 bit 12) */
++	regmap_update_bits(afe->regmap, AUDIO_TOP_CON1, BIT(12), 0);
++
++	/* non-inverse, I2S mode, slave (FM chip is master), 16 bit, from
++	 * connsys pad; the ASRC input rate is selected in I2S_MODE. */
++	i2s_con |= 0 << INV_PAD_CTRL_SFT;
++	i2s_con |= I2S_FMT_I2S << I2S_FMT_SFT;
++	i2s_con |= 1 << I2S_SRC_SFT;
++	i2s_con |= get_i2s_wlen(SNDRV_PCM_FORMAT_S16_LE) << I2S_WLEN_SFT;
++	i2s_con |= I2S_IN_PAD_CONNSYS << I2SIN_PAD_SEL_SFT;
++	regmap_write(afe->regmap, AFE_CONNSYS_I2S_CON, i2s_con);
++
++	/* use the dedicated ASRC */
++	regmap_update_bits(afe->regmap, AFE_CONNSYS_I2S_CON, BIT(6), 0);
++	regmap_update_bits(afe->regmap, AFE_CONNSYS_I2S_CON, GENMASK(11, 8),
++			   rate_reg << 8);
++
++	/* Output rate of the dedicated CONNSYS ASRC (32 kHz FM I2S in). */
++	if (rate == 44100)
++		regmap_write(afe->regmap, AFE_ASRC_2CH_CON3, 0x001B9000);
++	else
++		regmap_write(afe->regmap, AFE_ASRC_2CH_CON3, 0x001E0000);
++
++	/* Vendor calibration sequence (same registers as MT6771 CONNSYS ASRC) */
++	regmap_write(afe->regmap, AFE_ASRC_2CH_CON4, 0x00140000);
++	regmap_write(afe->regmap, AFE_ASRC_2CH_CON5, 0x00FF5987);
++	regmap_write(afe->regmap, AFE_ASRC_2CH_CON6, 0x00007EF4);
++	regmap_write(afe->regmap, AFE_ASRC_2CH_CON5, 0x00FF5986);
++	regmap_write(afe->regmap, AFE_ASRC_2CH_CON5, 0x00FF5987);
++	regmap_write(afe->regmap, AFE_ASRC_2CH_CON9, 0x00036000);
++	regmap_write(afe->regmap, AFE_ASRC_2CH_CON10, 0x0002FC00);
++
++	/* 0: stereo, 1: mono */
++	regmap_update_bits(afe->regmap, AFE_ASRC_2CH_CON2, BIT(16), 0);
++
++	return 0;
++}
++
++static int mtk_dai_connsys_i2s_trigger(struct snd_pcm_substream *substream,
++				       int cmd, struct snd_soc_dai *dai)
++{
++	struct mtk_base_afe *afe = snd_soc_dai_get_drvdata(dai);
++
++	switch (cmd) {
++	case SNDRV_PCM_TRIGGER_START:
++	case SNDRV_PCM_TRIGGER_RESUME:
++		/* ungate the dedicated CONNSYS I2S ASRC clock */
++		regmap_update_bits(afe->regmap, AUDIO_TOP_CON1, BIT(12), 0);
++		/* i2s enable */
++		regmap_update_bits(afe->regmap, AFE_CONNSYS_I2S_CON,
++				   BIT(I2S_EN_SFT), BIT(I2S_EN_SFT));
++		/* calibrator enable */
++		regmap_update_bits(afe->regmap, AFE_ASRC_2CH_CON5,
++				   BIT(0), BIT(0));
++		/* asrc enable: clear start bit, then turn ASM on */
++		regmap_update_bits(afe->regmap, AFE_ASRC_2CH_CON0,
++				   BIT(4), BIT(4));
++		regmap_update_bits(afe->regmap, AFE_ASRC_2CH_CON0,
++				   BIT(0), BIT(0));
++		return 0;
++	case SNDRV_PCM_TRIGGER_STOP:
++	case SNDRV_PCM_TRIGGER_SUSPEND:
++		regmap_update_bits(afe->regmap, AFE_ASRC_2CH_CON0,
++				   BIT(0), 0);
++		regmap_update_bits(afe->regmap, AFE_ASRC_2CH_CON5,
++				   BIT(0), 0);
++		/* i2s disable */
++		regmap_update_bits(afe->regmap, AFE_CONNSYS_I2S_CON,
++				   BIT(I2S_EN_SFT), 0);
++		/* bypass asrc */
++		regmap_update_bits(afe->regmap, AFE_CONNSYS_I2S_CON,
++				   BIT(6), BIT(6));
++		/* gate the CONNSYS I2S ASRC clock */
++		regmap_update_bits(afe->regmap, AUDIO_TOP_CON1, BIT(12),
++				   BIT(12));
++		return 0;
++	default:
++		return -EINVAL;
++	}
++}
++
++static const struct snd_soc_dai_ops mtk_dai_connsys_i2s_ops = {
++	.hw_params = mtk_dai_connsys_i2s_hw_params,
++	.trigger = mtk_dai_connsys_i2s_trigger,
++};
++
+ /* dai ops */
+ static int mtk_dai_i2s_config(struct mtk_base_afe *afe,
+ 			      struct snd_pcm_hw_params *params,
+@@ -945,6 +1049,18 @@
+ 		},
+ 		.ops = &mtk_dai_i2s_ops,
+ 	},
++	{
++		.name = "CONNSYS_I2S",
++		.id = MT8183_DAI_CONNSYS_I2S,
++		.capture = {
++			.stream_name = "Connsys I2S",
++			.channels_min = 1,
++			.channels_max = 2,
++			.rates = SNDRV_PCM_RATE_44100 | SNDRV_PCM_RATE_48000,
++			.formats = MTK_I2S_FORMATS,
++		},
++		.ops = &mtk_dai_connsys_i2s_ops,
++	},
+ };
+ 
+ /* this enum is merely for mtk_afe_i2s_priv declare */
+--- a/sound/soc/mediatek/mt8183/mt8183-afe-pcm.c
++++ b/sound/soc/mediatek/mt8183/mt8183-afe-pcm.c
+@@ -336,6 +336,8 @@
+ 				    I_ADDA_UL_CH1, 1, 0),
+ 	SOC_DAPM_SINGLE_AUTODISABLE("I2S2_CH1", AFE_CONN32,
+ 				    I_I2S2_CH1, 1, 0),
++	SOC_DAPM_SINGLE_AUTODISABLE("CONNSYS_I2S_CH1", AFE_CONN32_1,
++				    I_CONNSYS_I2S_CH1, 1, 0),
+ };
+ 
+ static const struct snd_kcontrol_new memif_ul3_ch2_mix[] = {
+@@ -343,6 +345,8 @@
+ 				    I_ADDA_UL_CH2, 1, 0),
+ 	SOC_DAPM_SINGLE_AUTODISABLE("I2S2_CH2", AFE_CONN33,
+ 				    I_I2S2_CH2, 1, 0),
++	SOC_DAPM_SINGLE_AUTODISABLE("CONNSYS_I2S_CH2", AFE_CONN33_1,
++				    I_CONNSYS_I2S_CH2, 1, 0),
+ };
+ 
+ static const struct snd_kcontrol_new memif_ul4_ch1_mix[] = {
+@@ -411,6 +415,8 @@
+ 	{"UL3_CH2", "ADDA_UL_CH2", "ADDA Capture"},
+ 	{"UL3_CH1", "I2S2_CH1", "I2S2"},
+ 	{"UL3_CH2", "I2S2_CH2", "I2S2"},
++	{"UL3_CH1", "CONNSYS_I2S_CH1", "Connsys I2S"},
++	{"UL3_CH2", "CONNSYS_I2S_CH2", "Connsys I2S"},
+ 
+ 	{"UL4", NULL, "UL4_CH1"},
+ 	{"UL4", NULL, "UL4_CH2"},
+--- a/sound/soc/mediatek/mt6771/mt6771-mt6358.c
++++ b/sound/soc/mediatek/mt6771/mt6771-mt6358.c
+@@ -83,6 +83,17 @@
+ 	DAILINK_COMP_ARRAY(COMP_DUMMY()),
+ 	DAILINK_COMP_ARRAY(COMP_EMPTY()));
+ 
++/* FM radio: MT6631 Connsys I2S -> dedicated UL3 capture (ASRC) */
++SND_SOC_DAILINK_DEFS(capture_fm,
++	DAILINK_COMP_ARRAY(COMP_CPU("UL3")),
++	DAILINK_COMP_ARRAY(COMP_DUMMY()),
++	DAILINK_COMP_ARRAY(COMP_EMPTY()));
++
++SND_SOC_DAILINK_DEFS(connsys_i2s,
++	DAILINK_COMP_ARRAY(COMP_CPU("CONNSYS_I2S")),
++	DAILINK_COMP_ARRAY(COMP_DUMMY()),
++	DAILINK_COMP_ARRAY(COMP_EMPTY()));
++
+ 
+ /*
+  * 6.12 DPCM only sends SND_SOC_DAPM_STREAM_START to the front end, so the
+@@ -176,6 +187,22 @@
+ 		.ignore_suspend = 1,
+ 		SND_SOC_DAILINK_REG(pcm2),
+ 	},
++	{
++		.name = "Capture_FM",
++		.stream_name = "Capture_FM",
++		.trigger = { SND_SOC_DPCM_TRIGGER_PRE,
++			     SND_SOC_DPCM_TRIGGER_PRE },
++		.dynamic = 1,
++		.capture_only = 1,
++		SND_SOC_DAILINK_REG(capture_fm),
++	},
++	{
++		.name = "CONNSYS_I2S",
++		.no_pcm = 1,
++		.capture_only = 1,
++		.ignore_suspend = 1,
++		SND_SOC_DAILINK_REG(connsys_i2s),
++	},
+ };
+ 
+ static const struct snd_kcontrol_new mt6771_mt6358_controls[] = {

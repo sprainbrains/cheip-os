@@ -2,7 +2,7 @@
 // while something plays, a full screen with the big cover on a tap
 import { Theme } from "theme.slint";
 import { Audio, Music, Radio, MediaRow } from "data.slint";
-import { Icon, Icons, Shapes, StatusBar, Field, AppGear, CheipLoader } from "components.slint";
+import { Icon, Icons, Shapes, StatusBar, Field, AppGear, CheipLoader, RoundButton, PillButton } from "components.slint";
 
 component Art inherits Rectangle {
     in property <MediaRow> item;
@@ -186,34 +186,146 @@ component Tab inherits Rectangle {
     TouchArea { clicked => { root.clicked(); } }
 }
 
+component FmPanel inherits Rectangle {
+    property <bool> on: Radio.fm-on;
+    Rectangle {
+        x: (parent.width - self.width) / 2; y: 12px;
+        width: min(parent.width - 32px, 460px); height: parent.height - 24px;
+        border-radius: 28px; background: Theme.container-low;
+        clip: true;
+        TouchArea { }
+        Flickable {
+            width: parent.width; height: parent.height;
+            content-height: body.preferred-height + 20px;
+            body := VerticalLayout {
+                width: parent.width;
+                padding-left: 20px; padding-right: 20px; padding-top: 16px; padding-bottom: 16px;
+                alignment: start; spacing: 10px;
+                // frequency, station and RDS text
+                Text {
+                    width: parent.width; horizontal-alignment: center;
+                    text: Radio.fm-freq-label + " MHz";
+                    color: Radio.fm-on ? Theme.on-surface : Theme.on-surface-variant;
+                    font-family: Theme.display; font-size: 52px; font-weight: 500;
+                    overflow: elide;
+                }
+                Text {
+                    width: parent.width; horizontal-alignment: center; height: 28px;
+                    text: Radio.fm-error != "" ? Radio.fm-error : Radio.fm-seeking ? @tr("Searching…")
+                        : Radio.fm-on ? (Radio.fm-station != "" ? Radio.fm-station : @tr("FM radio"))
+                        : !Radio.fm-available ? @tr("FM radio is not available") : @tr("FM radio off");
+                    color: Radio.fm-error != "" ? Theme.error : Radio.fm-on ? Theme.primary : Theme.on-surface-variant;
+                    font-family: Theme.body; font-size: 18px; font-weight: 600;
+                    overflow: elide;
+                }
+                if Radio.fm-on && Radio.fm-text != "": Text {
+                    width: parent.width; horizontal-alignment: center;
+                    text: Radio.fm-text; color: Theme.on-surface-variant;
+                    font-family: Theme.body; font-size: 14px; wrap: word-wrap;
+                }
+                if Radio.fm-stereo: HorizontalLayout {
+                    height: 24px; alignment: center;
+                    Rectangle {
+                        height: 24px; width: st.preferred-width + 20px; border-radius: 12px;
+                        background: Theme.secondary-container;
+                        st := Text { text: @tr("Stereo"); color: Theme.on-secondary-container; font-family: Theme.body; font-size: 12px; font-weight: 600; }
+                    }
+                }
+                // transport: seek down, power, play/pause, seek up
+                HorizontalLayout {
+                    width: parent.width; height: 76px; alignment: center; spacing: 16px;
+                    RoundButton {
+                        icon: Icons.prev; size: 48px; opacity: root.on ? 1 : 0.38;
+                        clicked => { if (root.on && !Radio.fm-seeking) { Radio.fm-seek(-1); } }
+                    }
+                    Rectangle {
+                        width: 56px; height: 56px; border-radius: pw.pressed ? 18px : 28px;
+                        background: pw.pressed ? Theme.primary.darker(0.1) : Theme.primary;
+                        animate border-radius { duration: 260ms; easing: spring(0.3); }
+                        Icon { d: Icons.power; size: 26px; tint: Theme.on-primary; }
+                        pw := TouchArea { clicked => { Radio.fm-toggle(); } }
+                    }
+                    Rectangle {
+                        width: 72px; height: 72px; border-radius: pl.pressed ? 22px : 36px;
+                        background: root.on ? (pl.pressed ? Theme.primary.darker(0.1) : Theme.primary) : Theme.container-highest;
+                        opacity: root.on ? 1 : 0.4;
+                        animate border-radius { duration: 300ms; easing: spring(0.3); }
+                        Icon { d: Radio.fm-playing ? Icons.pause : Icons.play; size: 34px; tint: root.on ? Theme.on-primary : Theme.on-surface-variant; }
+                        pl := TouchArea { clicked => { if (root.on) { Radio.fm-pause(); } } }
+                    }
+                    RoundButton {
+                        icon: Icons.next; size: 48px; opacity: root.on ? 1 : 0.38;
+                        clicked => { if (root.on && !Radio.fm-seeking) { Radio.fm-seek(1); } }
+                    }
+                }
+                // fine tuning and saving
+                HorizontalLayout {
+                    width: parent.width; height: 44px; alignment: center; spacing: 10px;
+                    PillButton { label: @tr("− 0.1"); opacity: root.on ? 1 : 0.38; clicked => { if (root.on) { Radio.fm-step(-1); } } }
+                    PillButton { label: @tr("+ 0.1"); opacity: root.on ? 1 : 0.38; clicked => { if (root.on) { Radio.fm-step(1); } } }
+                    PillButton { label: @tr("Save"); icon: Icons.plus; opacity: root.on ? 1 : 0.38; clicked => { if (root.on) { Radio.fm-save-preset(); } } }
+                }
+                // presets
+                if Radio.fm-presets.length > 0: Text {
+                    text: @tr("Presets"); color: Theme.primary; font-family: Theme.body; font-size: 14px; font-weight: 600;
+                    padding-top: 6px;
+                }
+                if Radio.fm-presets.length > 0: Flickable {
+                    height: 44px; content-width: Radio.fm-presets.length * 76px + 8px; content-height: 44px;
+                    for p[i] in Radio.fm-presets: Rectangle {
+                        x: i * 76px; y: 2px; width: 68px; height: 40px; border-radius: 20px;
+                        background: Radio.fm-preset-cur == i ? Theme.primary : (pr.pressed ? Theme.container-highest : Theme.container-high);
+                        Text {
+                            text: p; color: Radio.fm-preset-cur == i ? Theme.on-primary : Theme.on-surface;
+                            font-family: Theme.body; font-size: 15px; font-weight: 600; horizontal-alignment: center; vertical-alignment: center;
+                        }
+                        pr := TouchArea { clicked => { Radio.fm-preset(i); } }
+                    }
+                }
+            }
+        }
+    }
+}
+
 export component RadioApp inherits Rectangle {
     background: Theme.surface;
     init => { Radio.load(); }
     StatusBar { y: 0; width: parent.width; }
-    // landscape and tablets: search and the two sections on the left, the
-    // stations or podcasts on the right
+    // landscape and tablets: search/tabs on the left, the receiver or lists on the right
     property <bool> wide: root.width >= 540px && root.width > root.height * 1.05;
     property <length> lx: root.wide ? floor(min(300px, root.width * 0.34) / 1px) * 1px : 0px;
     property <length> cw: root.width - root.lx;
+    property <bool> fm: Radio.tab == 0;
     if root.wide: Rectangle { x: root.lx - 1px; y: 28px; width: 1px; height: root.height - 28px; background: Theme.outline-variant.with-alpha(0.5); }
-    Text { x: 24px; y: 40px; width: (root.wide ? root.lx - 60px : parent.width - 84px); overflow: elide; text: root.wide ? @tr("Radio") : @tr("Radio & Podcasts"); color: Theme.on-surface; font-family: Theme.display; font-size: 28px; font-weight: 500; }
+    Text {
+        x: 24px; y: 40px; width: (root.wide ? root.lx - 60px : parent.width - 84px); overflow: elide;
+        text: @tr("Radio & stations"); color: Theme.on-surface; font-family: Theme.display; font-size: root.wide ? 26px : 28px; font-weight: 500;
+    }
     AppGear { x: root.wide ? root.lx - 60px : parent.width - 60px; y: 36px; app: "radio"; }
     if !root.wide: Rectangle {
         x: 16px; y: 86px; width: parent.width - 32px; height: 48px; border-radius: 24px; background: Theme.container-high;
-        Tab { x: 2px; y: 2px; width: (parent.width - 4px) / 2; label: @tr("Radio"); on: Radio.tab == 0; clicked => { Radio.pod-open = false; Radio.tab = 0; Radio.load(); } }
-        Tab { x: parent.width / 2; y: 2px; width: (parent.width - 4px) / 2; label: @tr("Podcasts"); on: Radio.tab == 1; clicked => { Radio.pod-open = false; Radio.tab = 1; Radio.load(); } }
+        Tab { x: 2px; y: 2px; width: (parent.width - 4px) / 3; label: @tr("FM radio"); on: Radio.tab == 0; clicked => { Radio.pod-open = false; Radio.tab = 0; Radio.load(); } }
+        Tab { x: 2px + (parent.width - 4px) / 3; y: 2px; width: (parent.width - 4px) / 3; label: @tr("Stations"); on: Radio.tab == 1; clicked => { Radio.pod-open = false; Radio.tab = 1; Radio.load(); } }
+        Tab { x: 2px + 2 * (parent.width - 4px) / 3; y: 2px; width: (parent.width - 4px) / 3; label: @tr("Podcasts"); on: Radio.tab == 2; clicked => { Radio.pod-open = false; Radio.tab = 2; Radio.load(); } }
     }
-    if root.wide: Tab { x: 12px; y: 148px; width: root.lx - 24px; height: 48px; label: @tr("Radio stations"); on: Radio.tab == 0; clicked => { Radio.pod-open = false; Radio.tab = 0; Radio.load(); } }
-    if root.wide: Tab { x: 12px; y: 200px; width: root.lx - 24px; height: 48px; label: @tr("Podcasts"); on: Radio.tab == 1; clicked => { Radio.pod-open = false; Radio.tab = 1; Radio.load(); } }
-    Field {
+    if root.wide: Tab { x: 12px; y: 148px; width: root.lx - 24px; height: 44px; label: @tr("FM radio"); on: Radio.tab == 0; clicked => { Radio.pod-open = false; Radio.tab = 0; Radio.load(); } }
+    if root.wide: Tab { x: 12px; y: 194px; width: root.lx - 24px; height: 44px; label: @tr("Radio stations"); on: Radio.tab == 1; clicked => { Radio.pod-open = false; Radio.tab = 1; Radio.load(); } }
+    if root.wide: Tab { x: 12px; y: 240px; width: root.lx - 24px; height: 44px; label: @tr("Podcasts"); on: Radio.tab == 2; clicked => { Radio.pod-open = false; Radio.tab = 2; Radio.load(); } }
+    if !root.fm: Field {
         x: 16px; y: root.wide ? 88px : 144px; width: (root.wide ? root.lx : parent.width) - 32px; height: 48px;
-        placeholder: Radio.tab == 0 ? @tr("Search stations") : @tr("Search podcasts");
+        placeholder: Radio.tab == 1 ? @tr("Search stations") : @tr("Search podcasts");
         accepted(t) => { Radio.search(t); }
     }
-    if Radio.error != "": Text { x: root.lx + 24px; y: root.wide ? 44px : 206px; width: root.cw - 48px; height: root.wide ? 48px : 40px; overflow: elide; text: Radio.error; color: Theme.error; font-family: Theme.body; font-size: 14px; wrap: word-wrap; }
-    if Radio.loading: CheipLoader { x: root.lx + (root.cw - 48px) / 2; y: root.wide ? 120px : 260px; size: 48px; }
-    property <[MediaRow]> list: Radio.tab == 0 ? Radio.stations : Radio.pods;
-    Flickable {
+    if Radio.error != "" && !root.fm: Text { x: root.lx + 24px; y: root.wide ? 44px : 206px; width: root.cw - 48px; height: root.wide ? 48px : 40px; overflow: elide; text: Radio.error; color: Theme.error; font-family: Theme.body; font-size: 14px; wrap: word-wrap; }
+    if Radio.loading && !root.fm: CheipLoader { x: root.lx + (root.cw - 48px) / 2; y: root.wide ? 120px : 260px; size: 48px; }
+    // Classic FM receiver
+    if root.fm: FmPanel {
+        x: root.lx; width: root.cw;
+        y: root.wide ? 32px : 144px;
+        height: parent.height - self.y - (Audio.active ? 76px : 0px);
+    }
+    property <[MediaRow]> list: Radio.tab == 1 ? Radio.stations : Radio.pods;
+    if !root.fm: Flickable {
         x: root.lx; width: root.cw;
         // under the error line when there is one, never over it
         y: root.wide ? (Radio.error != "" ? 96px : 32px) : (Radio.error != "" ? 250px : 200px);
@@ -221,7 +333,7 @@ export component RadioApp inherits Rectangle {
         viewport-height: root.list.length * 72px + 12px;
         for r[i] in root.list: Row {
             y: i * 72px; width: parent.width; item: r;
-            clicked => { if (Radio.tab == 0) { Radio.play-station(i); } else { Radio.open-pod(i); } }
+            clicked => { if (Radio.tab == 1) { Radio.play-station(i); } else { Radio.open-pod(i); } }
         }
     }
     // a podcast's episodes
