@@ -1,7 +1,7 @@
 //! Camera check on the phone, no interface: lists the sensors, runs each
 //! preview for a few seconds, takes a full-size photo from each and records
 //! a short video. Files go to the folder given (default /tmp).
-use cheip_shell::camera::{self, Preview, Rec, Still};
+use cheip_shell::camera::{self, Mirror, Preview, Rec, Still};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -17,7 +17,8 @@ fn main() {
         let last: Arc<Mutex<Option<(u32, u32, Arc<Vec<u8>>)>>> = Arc::new(Mutex::new(None));
         let (n2, l2) = (n.clone(), last.clone());
         let t = Instant::now();
-        match Preview::start(cam, cam.rotation, cam.front, None, move |w, h, d| {
+        let mirror = if cam.front { Mirror::Horizontal } else { Mirror::None };
+        match Preview::start(cam, cam.rotation, mirror, None, move |w, h, d| {
             n2.fetch_add(1, Ordering::Relaxed);
             *l2.lock().unwrap() = Some((w, h, d));
         }) {
@@ -56,7 +57,7 @@ fn main() {
         let n = Arc::new(AtomicU32::new(0));
         let n2 = n.clone();
         let rec = Rec { path: &path, rot: cam.rotation, audio };
-        match Preview::start(cam, cam.rotation, false, Some(rec), move |_, _, _| {
+        match Preview::start(cam, cam.rotation, Mirror::None, Some(rec), move |_, _, _| {
             n2.fetch_add(1, Ordering::Relaxed);
         }) {
             Ok(p) => {

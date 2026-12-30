@@ -394,28 +394,45 @@ pub fn flip_method(deg: u32, mirror: bool) -> &'static str {
     }
 }
 
-/// Turn an RGBA frame `deg` clockwise, then mirror it left-right if asked.
+/// Mirror axis in the frame's output coordinates. A selfie preview has to be
+/// mirrored in the device's upright frame, which after the per-screen
+/// rotation means left-right at 0/180 and top-bottom at 90/270.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mirror {
+    None,
+    Horizontal,
+    Vertical,
+}
+
+/// Turn an RGBA frame `deg` clockwise, then mirror along `mirror`.
 /// In small squares: a quarter turn that walks whole lines misses the cache
 /// at every pixel, and on a slow CPU that alone held the preview at 4 fps.
-pub fn turn(w: u32, h: u32, rgba: Vec<u8>, deg: u32, mirror: bool) -> (u32, u32, Vec<u8>) {
+pub fn turn(w: u32, h: u32, rgba: Vec<u8>, deg: u32, mirror: Mirror) -> (u32, u32, Vec<u8>) {
     let deg = deg % 360;
     let (sw, sh) = (w as usize, h as usize);
-    if (deg == 0 && !mirror) || sw == 0 || sh == 0 || rgba.len() != sw * sh * 4 {
+    if (deg == 0 && mirror == Mirror::None) || sw == 0 || sh == 0 || rgba.len() != sw * sh * 4 {
         return (w, h, rgba);
     }
     let (dw, dh) = if deg == 90 || deg == 270 { (sh, sw) } else { (sw, sh) };
     // the source pixel of the top left corner, and the steps from there to
     // the next one on the right and to the one below
     let (iw, ih) = (sw as isize, sh as isize);
-    let (mut first, mut right, down) = match deg {
+    let (mut first, mut right, mut down) = match deg {
         90 => ((ih - 1) * iw, -iw, 1),
         180 => (ih * iw - 1, -1, -iw),
         270 => (iw - 1, iw, -1),
         _ => (0, 1, iw),
     };
-    if mirror {
-        first += right * (dw as isize - 1);
-        right = -right;
+    match mirror {
+        Mirror::Horizontal => {
+            first += right * (dw as isize - 1);
+            right = -right;
+        }
+        Mirror::Vertical => {
+            first += down * (dh as isize - 1);
+            down = -down;
+        }
+        Mirror::None => {}
     }
     let mut out = vec![0u8; rgba.len()];
     const B: usize = 16;
@@ -524,7 +541,7 @@ pub use real::{Preview, Rec, Still};
 
 #[cfg(feature = "native")]
 mod real {
-    use super::{flip_method, tuning, turn, CamInfo, Tuning};
+    use super::{flip_method, tuning, turn, CamInfo, Mirror, Tuning};
     use crate::media;
     use gstreamer as gst;
     use gstreamer::prelude::*;
@@ -1148,14 +1165,15 @@ mod real {
     }
 
     #[inline(always)]
-    fn map_source(ox: usize, oy: usize, ow: usize, oh: usize, rot: u32, mirror: bool) -> (isize, isize) {
-        let dw = if rot == 90 || rot == 270 { oh } else { ow };
-        let ux = if mirror { dw - 1 - ox } else { ox };
+    fn map_source(ox: usize, oy: usize, ow: usize, oh: usize, rot: u32, mirror: Mirror) -> (isize, isize) {
+        let (dw, dh) = if rot == 90 || rot == 270 { (oh, ow) } else { (ow, oh) };
+        let ux = if mirror == Mirror::Horizontal { dw - 1 - ox } else { ox };
+        let uy = if mirror == Mirror::Vertical { dh - 1 - oy } else { oy };
         match rot {
-            90 => (oy as isize, (oh - 1 - ux) as isize),
-            180 => ((ow - 1 - ux) as isize, (oh - 1 - oy) as isize),
-            270 => ((ow - 1 - oy) as isize, ux as isize),
-            _ => (ux as isize, oy as isize),
+            90 => (uy as isize, (oh - 1 - ux) as isize),
+            180 => ((ow - 1 - ux) as isize, (oh - 1 - uy) as isize),
+            270 => ((ow - 1 - uy) as isize, ux as isize),
+            _ => (ux as isize, uy as isize),
         }
     }
 
@@ -1170,7 +1188,7 @@ mod real {
         front: bool,
         t: &Tuning,
         rot: u32,
-        mirror: bool,
+        mirror: Mirror,
     ) -> Option<(u32, u32, Vec<u8>)> {
         let ws = w as usize;
         let ow = (w / 2) as usize;
@@ -1247,18 +1265,23 @@ mod real {
         Some((dw as u32, dh as u32, out))
     }
 
-    fn mirror_rgba(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
+    fn mirror_rgba(w: u32, h: u32, rgba: &[u8], mirror: Mirror) -> Vec<u8> {
         let w = w as usize;
         let h = h as usize;
         let mut out = vec![0u8; w * h * 4];
-        if rgba.len() < w * h * 4 {
-            return out;
+        if mirror == Mirror::None || rgba.len() < w * h * 4 {
+            return rgba[..w * h * 4].to_vec();
         }
         for y in 0..h {
             let row = y * w * 4;
+            let drow = match mirror {
+                Mirror::Vertical => (h - 1 - y) * w * 4,
+                _ => row,
+            };
             for x in 0..w {
-                let s = row + (w - 1 - x) * 4;
-                let d = row + x * 4;
+                let sx = if mirror == Mirror::Horizontal { w - 1 - x } else { x };
+                let s = row + sx * 4;
+                let d = drow + x * 4;
                 unsafe {
                     let v = (rgba.as_ptr().add(s) as *const u32).read_unaligned();
                     (out.as_mut_ptr().add(d) as *mut u32).write_unaligned(v);
@@ -1279,7 +1302,7 @@ mod real {
         t: &Tuning,
         stats: Option<&AeStats>,
         rot: u32,
-        mirror: bool,
+        mirror: Mirror,
     ) -> Option<(u32, u32, Vec<u8>)> {
         let ws = w as usize;
         let hs = h as usize;
@@ -1924,7 +1947,7 @@ mod real {
     impl Preview {
         /// `rot` clockwise and `mirror` for the screen; with `rec`, the file
         /// gets its own turned (never mirrored) copy of the frames
-        pub fn start<F>(cam: &CamInfo, rot: u32, mirror: bool, rec: Option<Rec>, on_frame: F) -> Result<Self, String>
+        pub fn start<F>(cam: &CamInfo, rot: u32, mirror: Mirror, rec: Option<Rec>, on_frame: F) -> Result<Self, String>
         where
             F: Fn(u32, u32, std::sync::Arc<Vec<u8>>) + Send + Sync + 'static,
         {
@@ -1962,7 +1985,7 @@ mod real {
                     let t = super::tuning();
                     // While recording the frame stays unmirrored for the file;
                     // the preview mirrors a copy only for the front camera.
-                    let preview_mirror = mirror && !recording;
+                    let preview_mirror = if recording { Mirror::None } else { mirror };
                     let Some((fw, fh, frame)) =
                         process_bayer_half_turned(raw, w, h, pat, front, &t, ae_stats.as_deref(), rot, preview_mirror)
                     else {
@@ -1976,7 +1999,7 @@ mod real {
                             }
                         }
                     }
-                    let preview = if recording && mirror { Arc::new(mirror_rgba(fw, fh, &frame)) } else { frame };
+                    let preview = if recording && mirror != Mirror::None { Arc::new(mirror_rgba(fw, fh, &frame, mirror)) } else { frame };
                     let zoom = super::zoom();
                     let (zw, zh, zdata) = if zoom > 100 {
                         let (a, b, c) = super::apply_zoom_rgba(fw, fh, (*preview).clone(), zoom);
@@ -2280,8 +2303,8 @@ mod real {
 
 #[cfg(test)]
 mod tests {
-    use super::{turn, turned};
-    use image::imageops::{flip_horizontal, rotate180, rotate270, rotate90};
+    use super::{turn, turned, Mirror};
+    use image::imageops::{flip_horizontal, flip_vertical, rotate180, rotate270, rotate90};
 
     #[test]
     fn a_device_can_turn_its_cameras() {
@@ -2296,17 +2319,21 @@ mod tests {
         for (w, h) in [(37u32, 21u32), (16, 48), (1, 5)] {
             let src = image::RgbaImage::from_fn(w, h, |x, y| image::Rgba([x as u8, y as u8, (x * y) as u8, 255]));
             for deg in [0, 90, 180, 270] {
-                for mirror in [false, true] {
+                for mirror in [Mirror::None, Mirror::Horizontal, Mirror::Vertical] {
                     let want = match deg {
                         90 => rotate90(&src),
                         180 => rotate180(&src),
                         270 => rotate270(&src),
                         _ => src.clone(),
                     };
-                    let want = if mirror { flip_horizontal(&want) } else { want };
+                    let want = match mirror {
+                        Mirror::None => want,
+                        Mirror::Horizontal => flip_horizontal(&want),
+                        Mirror::Vertical => flip_vertical(&want),
+                    };
                     let (gw, gh, got) = turn(w, h, src.clone().into_raw(), deg, mirror);
-                    assert_eq!((gw, gh), want.dimensions(), "{w}x{h} {deg} {mirror}");
-                    assert_eq!(got, want.into_raw(), "{w}x{h} {deg} {mirror}");
+                    assert_eq!((gw, gh), want.dimensions(), "{w}x{h} {deg} {mirror:?}");
+                    assert_eq!(got, want.into_raw(), "{w}x{h} {deg} {mirror:?}");
                 }
             }
         }
@@ -2314,7 +2341,7 @@ mod tests {
 
     #[test]
     fn turn_leaves_a_bad_frame_alone() {
-        assert_eq!(turn(4, 4, vec![1, 2, 3], 90, false), (4, 4, vec![1, 2, 3]));
+        assert_eq!(turn(4, 4, vec![1, 2, 3], 90, Mirror::None), (4, 4, vec![1, 2, 3]));
     }
 
     #[test]

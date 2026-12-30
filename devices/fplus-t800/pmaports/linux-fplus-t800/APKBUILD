@@ -4,7 +4,7 @@
 # device's build/prepare-aports.sh before checksum and build.
 pkgname=linux-fplus-t800
 pkgver=7.3.6
-pkgrel=4
+pkgrel=5
 pkgdesc="Mainline Linux for the Fplus T800 tablet (MT6771)"
 url="https://kernel.org"
 arch="aarch64"
@@ -65,6 +65,8 @@ source="https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz
 	t800-ccci-Makefile
 	t800-deep-suspend.c
 	t800-deep-suspend-Makefile
+	t800-accdet.c
+	t800-accdet-Makefile
 	cam_main.c
 	t800_cam_v4l2.c
 	t800_cam_priv.h
@@ -123,6 +125,9 @@ prepare() {
 	cp "$srcdir"/t800-deep-suspend.c "$srcdir/t800-deep-suspend-src/"
 	cp "$srcdir"/t800-deep-suspend-Makefile \
 		"$srcdir/t800-deep-suspend-src/Makefile"
+	mkdir -p "$srcdir/t800-accdet-src"
+	cp "$srcdir"/t800-accdet.c "$srcdir/t800-accdet-src/"
+	cp "$srcdir"/t800-accdet-Makefile "$srcdir/t800-accdet-src/Makefile"
 	mkdir -p "$srcdir/t800-cam-src"
 	cp "$srcdir"/cam_main.c "$srcdir"/t800_cam_v4l2.c \
 		"$srcdir"/t800_cam_priv.h "$srcdir"/t800_cam.h \
@@ -146,6 +151,8 @@ build() {
 		M="$srcdir/t800-ccci-src" CONFIG_FUNCTION_ALIGNMENT=0 modules
 	make -j"$(nproc)" ARCH="$_carch" CC="${CC:-gcc}" \
 		M="$srcdir/t800-deep-suspend-src" CONFIG_FUNCTION_ALIGNMENT=0 modules
+	make -j"$(nproc)" ARCH="$_carch" CC="${CC:-gcc}" \
+		M="$srcdir/t800-accdet-src" CONFIG_FUNCTION_ALIGNMENT=0 modules
 	make -j"$(nproc)" ARCH="$_carch" CC="${CC:-gcc}" \
 		M="$srcdir/t800-cam-src" CONFIG_FUNCTION_ALIGNMENT=0 modules
 	make -j"$(nproc)" ARCH="$_carch" CC="${CC:-gcc}" \
@@ -177,6 +184,10 @@ package() {
 	make -C "$builddir" ARCH="$_carch" CC="${CC:-gcc}" \
 		M="$srcdir/t800-deep-suspend-src" CONFIG_FUNCTION_ALIGNMENT=0 \
 		INSTALL_MOD_PATH="$pkgdir" INSTALL_MOD_STRIP=1 modules_install
+	make -C "$builddir" ARCH="$_carch" CC="${CC:-gcc}" \
+		M="$srcdir/t800-accdet-src" CONFIG_FUNCTION_ALIGNMENT=0 \
+		INSTALL_MOD_DIR=updates INSTALL_MOD_PATH="$pkgdir" \
+		INSTALL_MOD_STRIP=1 modules_install
 	make -C "$builddir" ARCH="$_carch" CC="${CC:-gcc}" \
 		M="$srcdir/t800-cam-src" CONFIG_FUNCTION_ALIGNMENT=0 \
 		INSTALL_MOD_PATH="$pkgdir" INSTALL_MOD_STRIP=1 modules_install
@@ -283,4 +294,6 @@ f124b200b73919c2cff98270d7aceee15c01bf3b29de829fa0c45d1bc71e16fa7c2164a375f624a6
 1b4613004ac021c969bef94710c297da4db67b5a282e37b2ac10f0b7de73eb1c64a72ce8926199b4286ef22e80b2245d277603d22f7e879be6ec3e361a1f7090  stp_exp.h
 6eef254459ed5e0d66b7ae165e9692eb0315864fb6bb649c163a72ede62836ae4ccc82b427a449a1fefd4e413c316484587288dffc4dfef6acb1901e9a991e57  wmt_exp.h
 a3f88df2e48aa6869adaf7dff60fa7a220af8670618d8a1c9ff6ebbdd747587d33bf4680c20ef123c707359b1f235e4f25ff720e3d8ad0d664416d8c2f79bacd  t800-fm-Kbuild
+d23ffd6b14e096d490dec2cede9850bab81170604b4a5572426c04b53a8a2364e248b522b1957b4999aef2fa47c319b8af17a80e7cd3e71ba92ff7bbcc4b064d  t800-accdet.c
+90ca95edf05be629ca6941588bcadf73323d379a152420d1b6dc16faf4efbf71c28b865ef9f728492ae9830b5b55b44bc1e65b0d72c00f22d0b2d72c18fcf930  t800-accdet-Makefile
 "

@@ -585,6 +585,76 @@ export component Slider inherits Rectangle {
     }
 }
 
+// Output level of the connected output. The T800 feeds the speaker amp and
+// the headphone jack from the same analog output, so only the active output
+// is shown: speaker without a plug, headphones with one.
+export component AudioOutput inherits Rectangle {
+    in property <bool> card: true;
+    in property <bool> title: true;
+    // compact strip for the quick settings panel
+    in property <bool> dense: false;
+    height: root.dense ? 81px : col.preferred-height + (root.card ? 24px : 0px);
+    border-radius: root.dense ? 24px : 28px;
+    background: root.card ? Theme.container-high : transparent;
+    col := VerticalLayout {
+        x: root.card ? (root.dense ? 8px : 12px) : 0px;
+        y: root.card ? (root.dense ? 8px : 12px) : 0px;
+        width: parent.width - (root.card ? (root.dense ? 16px : 24px) : 0px);
+        spacing: root.dense ? 3px : 6px;
+        if root.title: Text {
+            height: 20px;
+            text: @tr("Sound output");
+            color: Theme.on-surface-variant;
+            font-family: Theme.body; font-size: 14px; font-weight: 600;
+            vertical-alignment: center;
+        }
+        if !root.dense && !root.title: HorizontalLayout {
+            height: 24px;
+            spacing: 8px;
+            Icon { d: Sys.headphones ? Icons.headphones : Icons.speaker-f; size: 20px; tint: Theme.primary; }
+            Text {
+                text: Sys.headphones ? @tr("Headphones") : @tr("Speaker output");
+                color: Theme.on-surface; font-family: Theme.body; font-size: 15px; font-weight: 600;
+                vertical-alignment: center;
+            }
+        }
+        HorizontalLayout {
+            height: root.dense ? 18px : 22px;
+            spacing: 6px;
+            Icon {
+                d: Sys.headphones ? Icons.headphones : Icons.speaker-f;
+                size: root.dense ? 16px : 18px;
+                tint: Theme.on-surface-variant;
+            }
+            Text {
+                text: Sys.headphones ? @tr("Headphones volume") : @tr("Speaker volume");
+                color: Theme.on-surface; font-family: Theme.body; font-size: root.dense ? 12px : 14px;
+                vertical-alignment: center;
+            }
+            Rectangle { }
+            Text {
+                text: round((Sys.headphones ? Sys.headphone-volume : Sys.speaker-volume) * 100) + "%";
+                color: Theme.on-surface-variant; font-family: Theme.body; font-size: root.dense ? 12px : 14px;
+                vertical-alignment: center;
+            }
+        }
+        if Sys.headphones: Slider {
+            width: parent.width;
+            track: root.dense ? 12px : 16px;
+            icon: "";
+            value <=> Sys.headphone-volume;
+            changed(v) => { Sys.headphone-volume-changed(v); }
+        }
+        if !Sys.headphones: Slider {
+            width: parent.width;
+            track: root.dense ? 12px : 16px;
+            icon: "";
+            value <=> Sys.speaker-volume;
+            changed(v) => { Sys.speaker-volume-changed(v); }
+        }
+    }
+}
+
 // Pulsanti segmentati / gruppo di pulsanti connessi Expressive
 export component Segmented inherits Rectangle {
     in property <[string]> items;

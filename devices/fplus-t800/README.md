@@ -93,7 +93,15 @@ The web installer steps are in [`install.json`](install.json).
   `gpiochip0` with Settings > NFC, a quick toggle and tag cards (udev rule
   `99-fplus-t800-nfc.rules`).  `fplus-t800-audio` also routes CONNSYS I2S
   into UL3, and `fplus-t800-connectivity` loads `fmradio_drv` at boot
-  after WMT/CONSYS power-on.
+  after WMT/CONSYS power-on. The MT6358 headphone jack is detected by the
+  out-of-tree `t800-accdet` module (built by `linux-fplus-t800` and loaded
+  by `fplus-t800-audio`); `fplus-t800-audio` routes headphones or speaker
+  automatically according to the jack (a plug mutes the speaker amp; the
+  two share the same HPL/HPR analog output), and the notification center,
+  vertical volume panel and Settings > Sound expose the active channel's
+  level, stored separately for speaker and headphones. Front-camera preview
+  mirrors along the screen-correct axis in landscape, so the selfie is not
+  upside down.
   The `fplus-t800-modem-supervisor` / `fplus-t800-modem-restart` runtime restarts
   the modem stack automatically when CCCI reports a fatal MD exception
   (`md1:5`), so mobile network recovers without a reboot.
@@ -209,4 +217,4 @@ through the `t800-deep-suspend` module and `fplus-t800-suspend`/
 `fplus-t800-modemd`. Display, touch, GPU, Wi-Fi/Bluetooth, flashlight,
 battery/charging, speaker/mic route, USB gadget, ambient light,
 fingerprint, FM radio, NFC and auto-rotate are wired; host OTG,
-headphone-jack detection, GPS and hardware video decode are not enabled.
+GPS and hardware video decode are not enabled.

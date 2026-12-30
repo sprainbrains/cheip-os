@@ -689,7 +689,7 @@ export component CallOverlay inherits Rectangle {
         x: root.rx + 16px; width: root.rw - 32px; y: root.land ? root.height / 2 - 112px : root.height - 136px - 120px; height: 92px;
         CallToggle { icon: Phone.call-muted ? Icons.mute : Icons.mic; label: Phone.call-muted ? @tr("Unmute") : @tr("Mute"); on: Phone.call-muted; clicked => { Phone.set-mute(!Phone.call-muted); } }
         CallToggle { icon: Icons.keypad; label: @tr("Keypad"); on: false; clicked => { Phone.call-pad = true; } }
-        CallToggle { icon: Icons.speaker; label: @tr("Speaker"); on: Phone.call-speaker; clicked => { Phone.set-speaker(!Phone.call-speaker); } }
+        CallToggle { icon: Icons.speaker; label: @tr("Speakerphone"); on: Phone.call-speaker; clicked => { Phone.set-speaker(!Phone.call-speaker); } }
         CallToggle { icon: Phone.call-held ? Icons.play : Icons.pause; label: Phone.call-held ? @tr("Resume") : @tr("Hold"); on: Phone.call-held; clicked => { Phone.set-hold(!Phone.call-held); } }
     }
     // end the call: a wide red pill (landscape keypad: under the name)

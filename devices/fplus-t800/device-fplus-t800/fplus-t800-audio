@@ -1,6 +1,7 @@
 #!/bin/sh
-# Fplus T800 audio: set the MT6358/MT6771 route once the card appears and
-# gate the speaker amplifier on playback or a voice call (idle DAC leaks into
+# Fplus T800 audio: set the MT6358/MT6771 route once the card appears,
+# follow the ACCDET headphone jack (speaker amp and jack share the HPL/HPR
+# analog output), and gate the speaker amplifier on playback or a voice call (idle DAC leaks into
 # the amp). The voice holder keeps Hostless_Speech (hw:0,3) prepared during
 # a call; its analog path is set up by the shell voice code before opening it.
 # Also keeps /etc/asound.conf pointing at Playback_1 (hw:0,0) / Capture_1
@@ -8,6 +9,7 @@
 LOG=/var/log/fplus-t800-audio.log
 ASOUND=/etc/asound.conf
 SRC=/usr/share/fplus-t800/asound.conf
+JACK=/sys/devices/platform/t800-accdet/jack
 exec >>"$LOG" 2>&1
 echo "=== $(date) Fplus T800 audio ==="
 
@@ -25,7 +27,13 @@ wait_card() {
 	return 1
 }
 
-apply_route() {
+amp() {
+	[ -w /sys/devices/platform/sound/amp_enable ] && \
+		echo "$1" > /sys/devices/platform/sound/amp_enable 2>/dev/null
+	return 0
+}
+
+apply_base_route() {
 	amixer -c 0 cset name="ADDA_DL_CH1 DL1_CH1" on >/dev/null 2>&1 || true
 	amixer -c 0 cset name="ADDA_DL_CH2 DL1_CH2" on >/dev/null 2>&1 || true
 	amixer -c 0 cset name="DAC In Mux" "Normal Path" >/dev/null 2>&1 || true
@@ -47,7 +55,7 @@ apply_route() {
 	# FM capture path: CONNSYS I2S input channels -> UL3 capture memory interface
 	amixer -c 0 cset name="UL3_CH1 CONNSYS_I2S_CH1" on >/dev/null 2>&1 || true
 	amixer -c 0 cset name="UL3_CH2 CONNSYS_I2S_CH2" on >/dev/null 2>&1 || true
-	[ -w /sys/devices/platform/sound/amp_enable ] && echo 0 > /sys/devices/platform/sound/amp_enable 2>/dev/null
+	amp 0
 }
 
 ensure_asound() {
@@ -60,14 +68,67 @@ ensure_asound() {
 	fi
 }
 
+jack_plugged() {
+	[ -r "$JACK" ] || return 1
+	case "$(cat "$JACK" 2>/dev/null)" in
+		out|"") return 1 ;;
+		*) return 0 ;;
+	esac
+}
+
+# On the T800 the speaker amplifier and the headphone jack share the same
+# HPL/HPR analog output: a plug in the jack always selects headphones and
+# mutes the speaker amplifier.
+route_want() {
+	if jack_plugged; then
+		echo headphones
+	else
+		echo speaker
+	fi
+}
+
+speaker_off() {
+	amp 0
+	amixer -c 0 cset name="Speaker Switch" off >/dev/null 2>&1 || true
+	amixer -c 0 sset Speaker off >/dev/null 2>&1 || true
+}
+
+speaker_on() {
+	amixer -c 0 cset name="Speaker Switch" on >/dev/null 2>&1 || true
+	amixer -c 0 sset Speaker on >/dev/null 2>&1 || true
+	amp 1
+}
+
+apply_output_route() {
+	case "$1" in
+	headphones)
+		amixer -c 0 cset name="HPL Mux" "Audio Playback" >/dev/null 2>&1 || true
+		amixer -c 0 cset name="HPR Mux" "Audio Playback" >/dev/null 2>&1 || true
+		speaker_off
+		;;
+	*)
+		amixer -c 0 cset name="HPL Mux" "LoudSPK Playback" >/dev/null 2>&1 || true
+		amixer -c 0 cset name="HPR Mux" "LoudSPK Playback" >/dev/null 2>&1 || true
+		;;
+	esac
+	ROUTE=$1
+}
+
 wait_card || exit 0
-apply_route
+# ACCDET jack detection (out / headphone / headset on the T800).
+modprobe t800-accdet 2>/dev/null || true
+i=0
+while [ ! -r "$JACK" ] && [ "$i" -lt 20 ]; do
+	i=$((i + 1))
+	sleep 0.25
+done
+echo "jack: $(cat "$JACK" 2>/dev/null || echo unavailable)"
+apply_base_route
 ensure_asound
 
 PCM=/proc/asound/card0/pcm0p/sub0/status
 VOICE_P=/proc/asound/card0/pcm3p/sub0/status
 VOICE_C=/proc/asound/card0/pcm3c/sub0/status
-STATE=off
 active() {
 	[ -r "$PCM" ] && grep -q RUNNING "$PCM" 2>/dev/null && return 0
 	for f in "$VOICE_P" "$VOICE_C"; do
@@ -75,20 +136,39 @@ active() {
 	done
 	return 1
 }
+
+ROUTE=
+ACTIVE=
+STATE=off
 while true; do
 	ensure_asound
-	if active; then
-		if [ "$STATE" != on ]; then
-			amixer -c 0 cset name="Speaker Switch" on >/dev/null 2>&1 || true
-			amixer -c 0 sset Speaker on >/dev/null 2>&1 || true
-			[ -w /sys/devices/platform/sound/amp_enable ] && echo 1 > /sys/devices/platform/sound/amp_enable 2>/dev/null
+	want=$(route_want)
+	if active; then act=1; else act=0; fi
+	if [ "$want" != "$ROUTE" ]; then
+		apply_output_route "$want"
+		STATE=off
+		echo "route: $want (jack $(cat "$JACK" 2>/dev/null || echo unknown))"
+	fi
+	# Re-apply the route when playback/voice starts or stops: the voice code
+	# sets its own HPL/HPR path before opening Hostless_Speech. Keep STATE so
+	# the speaker is still turned off when playback ends.
+	if [ "$act" != "$ACTIVE" ]; then
+		ACTIVE=$act
+		apply_output_route "$want"
+	fi
+	if [ "$want" = "headphones" ]; then
+		if [ "$STATE" != "off" ]; then
+			speaker_off
+			STATE=off
+		fi
+	elif [ "$act" = "1" ]; then
+		if [ "$STATE" != "on" ]; then
+			speaker_on
 			STATE=on
 		fi
 	else
-		if [ "$STATE" != off ]; then
-			[ -w /sys/devices/platform/sound/amp_enable ] && echo 0 > /sys/devices/platform/sound/amp_enable 2>/dev/null
-			amixer -c 0 cset name="Speaker Switch" off >/dev/null 2>&1 || true
-			amixer -c 0 sset Speaker off >/dev/null 2>&1 || true
+		if [ "$STATE" != "off" ]; then
+			speaker_off
 			STATE=off
 		fi
 	fi

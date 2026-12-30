@@ -9,6 +9,16 @@ depend() {
 
 start() {
 	ebegin "Starting Fplus T800 audio route"
-	/usr/libexec/fplus-t800-audio >/dev/null 2>&1 &
-	eend 0
+	start-stop-daemon --start --background --make-pidfile \
+		--pidfile /run/fplus-t800-audio.pid \
+		--exec /usr/libexec/fplus-t800-audio
+	eend $?
+}
+
+stop() {
+	ebegin "Stopping Fplus T800 audio route"
+	start-stop-daemon --stop --pidfile /run/fplus-t800-audio.pid \
+		--retry TERM/3/KILL/5
+	rm -f /run/fplus-t800-audio.pid
+	eend $?
 }

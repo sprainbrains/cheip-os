@@ -86,6 +86,7 @@ pub mod ctl_remote;
 pub mod ctl_audio;
 pub mod ctl_fm;
 pub mod ctl_nfc;
+pub mod ctl_sound;
 pub mod fm;
 pub mod nfc;
 pub mod sensorproxy;

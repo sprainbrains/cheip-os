@@ -151,7 +151,12 @@ impl Nci {
         let fw = gpio_line(&chip, Self::FW_LINE, GPIOHANDLE_REQUEST_OUTPUT, 0, "cheip-nfc-fw").map_err(|e| format!("FW gpio: {e}"))?;
         let irq = gpio_line(&chip, Self::IRQ_LINE, GPIOHANDLE_REQUEST_INPUT, 0, "cheip-nfc-irq").map_err(|e| format!("IRQ gpio: {e}"))?;
         let i2c = std::fs::OpenOptions::new().read(true).write(true).open("/dev/i2c-3").map_err(|e| format!("i2c-3: {e}"))?;
-        Ok(Self { i2c, ven, fw, irq, powered: false })
+        let mut dev = Self { i2c, ven, fw, irq, powered: false };
+        if let Err(e) = dev.init() {
+            dev.power_off();
+            return Err(e);
+        }
+        Ok(dev)
     }
 
     fn set_power(&mut self, on: bool) {
@@ -306,7 +311,10 @@ impl Nci {
         // (mode 0x01 = poll; T1T/T2T/T3T/T5T -> frame, ISO-DEP -> ISO-DEP).
         let map = [0x05u8, 0x01, 0x01, 0x01, 0x02, 0x01, 0x01, 0x03, 0x01, 0x01, 0x04, 0x01, 0x02, 0x06, 0x01, 0x01];
         self.send_cmd(1, 0, &map)?;
-        let _ = self.wait_rsp(1, 0, 500);
+        let map_st = self.wait_rsp(1, 0, 800)?;
+        if map_st != 0 {
+            return Err(format!("RF_DISCOVER_MAP failed: {map_st:02x}"));
+        }
         self.start_discovery()?;
         Ok(())
     }
@@ -458,6 +466,7 @@ impl Nci {
                     let _ = ntf_type;
                 }
                 let (uid, _sens, _sel) = parse_nfca_params(tech, params);
+                eprintln!("cheip-shell: NFC target protocol {protocol:02x} tech {tech:02x} uid {}", fmt_uid(&uid));
                 if self.select_target(disc_id, protocol).is_err() {
                     self.deactivate_and_restart();
                     continue;

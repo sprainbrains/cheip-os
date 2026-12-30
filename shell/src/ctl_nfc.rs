@@ -19,16 +19,24 @@ fn state_and_status(ui: &AppWindow, state: u8, text: &str) {
     g.set_status(tr(text).into());
 }
 
-fn push_status(ui: &AppWindow, state: u8, text: &'static str) {
+fn push_status(ui: &AppWindow, state: u8, text: &'static str) -> bool {
     if LAST_STATE.swap(state, Ordering::Relaxed) == state {
-        return;
+        return true;
     }
     let w = ui.as_weak();
-    let _ = slint::invoke_from_event_loop(move || {
+    if slint::invoke_from_event_loop(move || {
         if let Some(ui) = w.upgrade() {
             state_and_status(&ui, state, text);
         }
-    });
+    })
+    .is_err()
+    {
+        // The worker starts before the interface event loop: keep the state
+        // pending so the next poll round delivers it once the loop runs.
+        LAST_STATE.store(255, Ordering::Relaxed);
+        return false;
+    }
+    true
 }
 
 fn clear_tag(ui: &AppWindow) {
@@ -42,48 +50,40 @@ fn clear_tag(ui: &AppWindow) {
 
 pub fn set_enabled(on: bool) {
     LAST_STATE.store(255, Ordering::Relaxed);
-    let mut ui_weak = None;
+    let mut changed = false;
     if let Some(st) = shared() {
         if let Ok(mut s) = st.try_borrow_mut() {
-            let changed = {
-                let t = s.toggles.iter_mut().find(|t| t.id == "nfc");
-                match t {
-                    Some(t) => {
-                        let c = t.on != on;
-                        t.on = on;
-                        c
-                    }
-                    None => false,
-                }
-            };
+            if let Some(t) = s.toggles.iter_mut().find(|t| t.id == "nfc") {
+                changed = t.on != on;
+                t.on = on;
+            }
             let want = if on { "1" } else { "0" };
             if s.store.data.prefs.get("t_nfc").map(String::as_str) != Some(want) {
                 s.store.data.prefs.insert("t_nfc".into(), want.into());
                 s.store.save();
             }
-            if changed {
-                if let Some(ui) = controller::ui_handle() {
-                    controller::push_toggles(&ui, &s);
-                    ui_weak = Some(ui.as_weak());
-                }
-            }
-        }
-    }
-    if let Some(w) = ui_weak {
-        if let Some(ui) = w.upgrade() {
-            ui.global::<Nfc>().set_enabled(on);
-            let avail = ui.global::<Nfc>().get_available();
-            if !avail {
-                state_and_status(&ui, 0, "NFC is not available");
-            } else if on {
-                state_and_status(&ui, 1, "Starting NFC…");
-            } else {
-                state_and_status(&ui, 0, "NFC is off");
-                clear_tag(&ui);
-            }
         }
     }
     ENABLED.store(on, Ordering::SeqCst);
+    if let Some(ui) = controller::ui_handle() {
+        if changed {
+            if let Some(st) = shared() {
+                if let Ok(s) = st.try_borrow() {
+                    controller::push_toggles(&ui, &s);
+                }
+            }
+        }
+        ui.global::<Nfc>().set_enabled(on);
+        let avail = ui.global::<Nfc>().get_available();
+        if !avail {
+            state_and_status(&ui, 0, "NFC is not available");
+        } else if on {
+            state_and_status(&ui, 1, "Starting NFC…");
+        } else {
+            state_and_status(&ui, 0, "NFC is off");
+            clear_tag(&ui);
+        }
+    }
 }
 
 fn send_tag(ui: &AppWindow, tag: TagInfo) {
@@ -134,33 +134,39 @@ fn worker() {
             }
             LAST_STATE.store(255, Ordering::Relaxed);
             if let Some(ui) = controller::ui_handle() {
-                push_status(&ui, 0, "NFC is off");
+                let _ = push_status(&ui, 0, "NFC is off");
             }
             std::thread::sleep(std::time::Duration::from_millis(150));
             continue;
         }
         if dev.is_none() {
             if let Some(ui) = controller::ui_handle() {
-                push_status(&ui, 1, "Starting NFC…");
+                let _ = push_status(&ui, 1, "Starting NFC…");
             }
             match nfc::Nci::open() {
                 Ok(d) => {
                     dev = Some(d);
+                    eprintln!("cheip-shell: NFC ready");
                     if let Some(ui) = controller::ui_handle() {
                         LAST_STATE.store(255, Ordering::Relaxed);
-                        push_status(&ui, 2, "Hold a tag near the back of the phone");
+                        let _ = push_status(&ui, 2, "Hold a tag near the back of the phone");
                     }
                 }
                 Err(e) => {
                     eprintln!("cheip-shell: NFC open failed: {e}");
                     if let Some(ui) = controller::ui_handle() {
                         LAST_STATE.store(255, Ordering::Relaxed);
-                        push_status(&ui, 4, "NFC is not available");
+                        let _ = push_status(&ui, 4, "NFC is not available");
                     }
                     std::thread::sleep(std::time::Duration::from_secs(2));
                     continue;
                 }
             }
+        }
+        // Retry the ready status until the event loop has taken it (the
+        // first round can run before the interface starts).
+        if let Some(ui) = controller::ui_handle() {
+            let _ = push_status(&ui, 2, "Hold a tag near the back of the phone");
         }
         let result = match dev.as_mut() {
             Some(d) => d.poll_tag(180),
@@ -168,6 +174,7 @@ fn worker() {
         };
         match result {
             Ok(Some(tag)) => {
+                eprintln!("cheip-shell: NFC tag: {}", tag.summary);
                 let weak = controller::ui_handle().map(|ui| ui.as_weak());
                 if let Some(w) = weak {
                     let _ = slint::invoke_from_event_loop(move || {
@@ -189,7 +196,7 @@ fn worker() {
                     }
                     if let Some(ui) = controller::ui_handle() {
                         LAST_STATE.store(255, Ordering::Relaxed);
-                        push_status(&ui, 1, "Starting NFC…");
+                        let _ = push_status(&ui, 1, "Starting NFC…");
                     }
                     std::thread::sleep(std::time::Duration::from_millis(600));
                 }
@@ -242,6 +249,9 @@ pub fn wire(ui: &AppWindow, st: &controller::Shared) {
     } else {
         LAST_STATE.store(0, Ordering::Relaxed);
         g.set_state(0);
+    }
+    if !avail {
+        LAST_STATE.store(0, Ordering::Relaxed);
     }
     STARTED.call_once(|| {
         std::thread::spawn(worker);

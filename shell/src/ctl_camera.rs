@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use crate::camera::{self, CamInfo, Preview, Rec, Still, Tuning};
+use crate::camera::{self, CamInfo, Mirror, Preview, Rec, Still, Tuning};
 use crate::controller::ui_handle;
 use crate::{AppWindow, Cam, Shell};
 use slint::{ComponentHandle, Image, Rgba8Pixel, SharedPixelBuffer};
@@ -62,6 +62,18 @@ fn on_frame(w: u32, h: u32, data: Arc<Vec<u8>>) {
 /// screen's when the phone is held on its side
 fn total_rot(cam: &CamInfo, ui_rot: u32) -> u32 {
     (cam.rotation + 360 - ui_rot % 360) % 360
+}
+
+/// The front preview is mirrored in the device's upright frame. After the
+/// screen's rotation that mirror is along the vertical axis in landscape.
+fn preview_mirror(cam: &CamInfo, ui_rot: u32) -> Mirror {
+    if !cam.front {
+        Mirror::None
+    } else if (ui_rot / 90) % 2 == 1 {
+        Mirror::Vertical
+    } else {
+        Mirror::Horizontal
+    }
 }
 
 fn push_labels(ui: &AppWindow, s: &St) {
@@ -129,7 +141,7 @@ fn start_preview(ui: &AppWindow, s: &mut St) {
     }
     s.ui_rot = crate::ctl_rotate::current();
     let rot = total_rot(&cam, s.ui_rot);
-    match Preview::start(&cam, rot, cam.front, None, on_frame) {
+    match Preview::start(&cam, rot, preview_mirror(&cam, s.ui_rot), None, on_frame) {
         Ok(p) => {
             s.preview = Some(p);
             s.retry_at = None;
@@ -155,7 +167,7 @@ fn start_recording(ui: &AppWindow, s: &mut St) {
     let rot = total_rot(&cam, s.ui_rot);
     let audio = REC_AUDIO.load(Ordering::Relaxed) && crate::perms::allowed("camera", "mic");
     let rec = Rec { path: &path, rot, audio };
-    match Preview::start(&cam, rot, cam.front, Some(rec), on_frame) {
+    match Preview::start(&cam, rot, preview_mirror(&cam, s.ui_rot), Some(rec), on_frame) {
         Ok(p) => {
             eprintln!("camera: recording {} (audio {audio})", path.display());
             s.preview = Some(p);

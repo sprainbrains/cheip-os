@@ -691,6 +691,8 @@ thread_local! {
     // the hardware level now: the louder of ring (when it rings) and media
     static HW_LEVEL: std::cell::Cell<f32> = const { std::cell::Cell::new(0.6) };
     static LIVE_AUDIO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    // master gain of the active output channel (speaker / headphones)
+    static OUT_GAIN: std::cell::Cell<f32> = const { std::cell::Cell::new(1.0) };
 }
 
 /// Two volumes like Android: ring and system sounds, and media. The
@@ -701,7 +703,10 @@ pub fn apply_volumes(ui: &AppWindow) {
     // apps play straight through it, so with the ring volume higher their
     // sound stayed loud at the lowest media step (05/12). System sounds lift
     // it only while they play (play_system)
-    let media = sys.get_media_volume();
+    let out = crate::ctl_sound::output_gain(ui);
+    OUT_GAIN.with(|g| g.set(out));
+    let media_raw = sys.get_media_volume();
+    let media = (media_raw * out).clamp(0.0, 1.0);
     let hw = media;
     HW_LEVEL.with(|h| h.set(hw));
     if LIVE_AUDIO.with(|l| l.get()) {
@@ -713,7 +718,8 @@ pub fn apply_volumes(ui: &AppWindow) {
 /// A system sound at volume v: the hardware goes up for it if needed, the
 /// media level stays where it is
 pub fn play_system(sound: crate::feedback::Sound, v: f32) {
-    let v = v.clamp(0.0, 1.0);
+    let out = OUT_GAIN.with(|g| g.get());
+    let v = (v * out).clamp(0.0, 1.0);
     if v <= 0.001 {
         return;
     }
@@ -733,8 +739,8 @@ pub fn play_system(sound: crate::feedback::Sound, v: f32) {
             sys_set_volume(hw);
         }
         if let Some(ui) = ui_handle() {
-            let media = ui.global::<Sys>().get_media_volume();
-            crate::player::set_media_gain(media / hw);
+            let media = (ui.global::<Sys>().get_media_volume() * out).clamp(0.0, 1.0);
+            crate::player::set_media_gain(if hw > 0.001 { media / hw } else { 0.0 });
         }
         // back to the media level once the sound is over (a ringtone or an
         // alarm plays again every cycle and lifts it again)
@@ -4541,6 +4547,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         }
         // media starts where the single volume was before 0.6.12
         sysg.set_media_volume(pf("media_volume").or(pf("volume")).unwrap_or(0.6));
+        crate::ctl_sound::init_props(ui, &s);
         LIVE_AUDIO.with(|l| l.set(s.live));
         apply_volumes(&ui);
         if let Some(b) = pf("brightness") {
@@ -4595,6 +4602,7 @@ pub fn wire(ui: &AppWindow, store: Store, now: NaiveDateTime, live: bool) -> Sha
         }
         let _ = size; // display size option removed: the default scale stays
     }
+    crate::ctl_sound::wire(ui, &st);
     crate::ctl_nfc::wire(ui, &st);
     st
 }

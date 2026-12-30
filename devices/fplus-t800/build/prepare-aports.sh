@@ -25,6 +25,9 @@ done
 # Out-of-tree deep-suspend module source.
 cp "$DEV/kernel/t800-deep-suspend/t800-deep-suspend.c" "$K/"
 cp "$DEV/kernel/t800-deep-suspend/Makefile" "$K/t800-deep-suspend-Makefile"
+# Out-of-tree MT6358 ACCDET headphone jack detection module.
+cp "$DEV/kernel/t800-accdet/t800-accdet.c" "$K/"
+cp "$DEV/kernel/t800-accdet/Makefile" "$K/t800-accdet-Makefile"
 # Out-of-tree camera capture / camrx modules.  Flatten with distinct
 # Kbuild names so abuild's top-level source list stays flat.
 for f in cam_main.c t800_cam_v4l2.c t800_cam_priv.h t800_cam.h; do

@@ -249,6 +249,13 @@ export global Sys {
     in-out property <float> volume: 0.6;
     // media volume (music, radio, video, apps), apart from ring and system
     in-out property <float> media-volume: 0.6;
+    // Output routing and per-output gain (T800 speaker / headphone jack)
+    in property <bool> route-available: false;
+    in property <bool> headphones: false;
+    in-out property <float> speaker-volume: 1;
+    in-out property <float> headphone-volume: 1;
+    callback speaker-volume-changed(float);
+    callback headphone-volume-changed(float);
     in-out property <bool> auto-rotate: false;
     in-out property <bool> auto-bright: false;
     in-out property <bool> has-light: false;

@@ -1,6 +1,6 @@
 import { Theme } from "theme.slint";
 import { Sys, Shell, Settings, AppEntry, RecentItem, ScreenId, NotifItem, Style, Clock, Weather, Audio, Cal, Notes, DetoxG, ToggleItem } from "data.slint";
-import { Icon, Icons, StatusBar, Badge, AppIcon, Dot, RoundButton, PillButton, Card, Title, Slider, Segmented, BottomSheet, Switch } from "components.slint";
+import { Icon, Icons, StatusBar, Badge, AppIcon, Dot, RoundButton, PillButton, Card, Title, Slider, Segmented, BottomSheet, Switch, AudioOutput } from "components.slint";
 
 // Sfondo con velo leggero per la leggibilita
 export component Wallpaper inherits Rectangle {
@@ -2169,16 +2169,17 @@ component QsCell inherits Rectangle {
     in property <length> gap;
     in property <length> th;
     in property <length> ty;
+    in property <int> cols: 4;
     in property <length> big-w;
     in property <length> small-w;
     property <bool> big: root.i < root.nbig;
     property <int> j: root.i - root.nbig;
     // place with everything open
-    property <length> fx: self.big ? root.pad + mod(root.i, 2) * (root.big-w + root.gap) : root.pad + mod(self.j, 4) * (root.small-w + root.gap);
-    property <length> fy: self.big ? root.ty + floor(root.i / 2) * (root.th + root.gap) : root.ty + ceil(root.nbig / 2) * (root.th + root.gap) + floor(self.j / 4) * (root.th + root.gap);
+    property <length> fx: self.big ? root.pad + mod(root.i, 2) * (root.big-w + root.gap) : root.pad + mod(self.j, root.cols) * (root.small-w + root.gap);
+    property <length> fy: self.big ? root.ty + floor(root.i / 2) * (root.th + root.gap) : root.ty + ceil(root.nbig / 2) * (root.th + root.gap) + floor(self.j / root.cols) * (root.th + root.gap);
     property <length> fw: self.big ? root.big-w : root.small-w;
-    // place in the single row (the first four; the others wait under it)
-    property <length> cx: root.pad + mod(root.i, 4) * (root.small-w + root.gap);
+    // place in the single row (the others wait under it)
+    property <length> cx: root.pad + mod(root.i, root.cols) * (root.small-w + root.gap);
     property <length> cy: root.i < 4 ? root.ty : root.ty + root.th * 0.6;
     x: self.cx + (self.fx - self.cx) * root.ee;
     y: self.cy + (self.fy - self.cy) * root.ee;
@@ -2190,21 +2191,28 @@ component QsCell inherits Rectangle {
 export component ControlsPanel inherits Rectangle {
     background: Theme.surface-dim;
     property <length> pad: 14px;
-    property <length> gap: root.short ? 6px : 8px;
     property <bool> short: root.width > root.height && root.height < 500px;
     // landscape (a turned phone, a tablet): controls in a column on the left,
     // notifications beside them on the right
     property <bool> land: root.width > root.height;
+    property <length> gap: root.land ? 4px : (root.short ? 6px : 8px);
+    property <int> cols: root.land ? 6 : 4;
     property <length> cw: root.land ? max(300px, min(440px, root.width * 0.44)) : root.width;
     property <length> big-w: (root.cw - 2 * root.pad - root.gap) / 2;
-    property <length> small-w: (root.cw - 2 * root.pad - 3 * root.gap) / 4;
-    property <int> nbig: 2;
+    property <length> small-w: (root.cw - 2 * root.pad - (root.cols - 1) * root.gap) / root.cols;
+    property <int> nbig: root.land ? 0 : 2;
+    property <length> bright-h: root.short ? 44px : 64px;
+    property <length> audio-h: Sys.route-available ? 81px : 0px;
     // compact tiles: more room for notifications
     // a turned phone (360 px): the brightness slider was cut at the bottom
     // (with many tiles added the rows get lower instead of pushing it out)
-    property <int> rows: ceil(root.nbig / 2) + ceil((Sys.toggles.length - root.nbig) / 4);
-    property <length> th: root.short ? max(30px, min(40px, (root.height - root.ty - 72px) / max(1, root.rows) - root.gap)) : 56px;
+    property <int> rows: ceil(root.nbig / 2) + ceil((Sys.toggles.length - root.nbig) / root.cols);
     property <length> ty: root.short ? 78px : 90px;
+    property <length> th: root.short
+        ? max(30px, min(40px, (root.height - root.ty - root.audio-h - (Sys.route-available ? 8px : 0px) - 72px) / max(1, root.rows) - root.gap))
+        : (Sys.route-available
+            ? max(30px, min(56px, (root.height - 70px - root.ty - root.bright-h - root.audio-h - 44px) / max(1, root.rows) - root.gap))
+            : 56px);
     out property <length> lift: 0px;
     property <bool> open: Shell.controls-open;
     changed open => { if (!self.open) { Sys.qs-edit = false; root.e = 0; root.e0 = 0; } }
@@ -2250,7 +2258,7 @@ export component ControlsPanel inherits Rectangle {
     // brightness: at 70px it sat on the slider's lower edge, and its tap area
     // took the middle of the slider there
     property <length> small-bottom: root.ty + root.th + 22px;
-    property <length> big-bottom: root.sl-y + bright.height + 32px;
+    property <length> big-bottom: root.sl-y + root.bright-h + (Sys.route-available ? root.audio-h + 4px : 0px) + (root.land ? 12px : 32px);
     property <length> list-y: root.small-bottom + (root.big-bottom - root.small-bottom) * root.ee;
 
     qs := SwipeGestureHandler {
@@ -2290,21 +2298,26 @@ export component ControlsPanel inherits Rectangle {
                 opacity: max(0, min(1, (root.ee - 0.35) / 0.65));
                 visible: self.opacity > 0.01;
                 for t[i] in Sys.toggles: QsCell {
-                    visible: i >= 4;
-                    t: t; i: i; nbig: root.nbig; ee: root.ee;
+                    visible: i >= 4 || root.land;
+                    t: t; i: i; nbig: root.nbig; ee: root.ee; cols: root.cols;
                     pad: root.pad; gap: root.gap; th: root.th; ty: root.ty; big-w: root.big-w; small-w: root.small-w;
                 }
                 bright := Slider {
-                    x: root.pad; y: root.sl-y - (1 - root.ee) * 40px; width: root.cw - 2 * root.pad; track: root.short ? 40px : 52px;
+                    x: root.pad; y: root.sl-y - (1 - root.ee) * 40px; width: root.cw - 2 * root.pad; track: root.short ? 28px : 52px;
                     icon: Icons.brightness; value <=> Sys.brightness;
                     changed(v) => { Sys.brightness = v; Sys.brightness-changed(v); }
+                }
+                if Sys.route-available: AudioOutput {
+                    x: root.pad; y: root.sl-y + root.bright-h + 4px - (1 - root.ee) * 40px;
+                    width: root.cw - 2 * root.pad;
+                    card: true; title: false; dense: true;
                 }
             }
         }
         // the first row, over the tiles waiting under it
         for t[i] in Sys.toggles: QsCell {
-            visible: i < 4;
-            t: t; i: i; nbig: root.nbig; ee: root.ee;
+            visible: i < 4 && !root.land;
+            t: t; i: i; nbig: root.nbig; ee: root.ee; cols: root.cols;
             pad: root.pad; gap: root.gap; th: root.th; ty: root.ty; big-w: root.big-w; small-w: root.small-w;
         }
         // the handle under the tiles: pull it (or the tiles) to open them all

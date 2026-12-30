@@ -2,7 +2,7 @@ import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
 import { Kbd } from "keyboard.slint";
 import { Sys, Settings, Phone, Shell, Style, SRow, Swatch, Setup, StorageRow, Nfc } from "data.slint";
-import { Icon, Icons, Shapes, StatusBar, RoundButton, PillButton, Card, Title, ListRow, Field, Switch, Slider, Segmented, AppIcon, CheipLoader } from "components.slint";
+import { Icon, Icons, Shapes, StatusBar, RoundButton, PillButton, Card, Title, ListRow, Field, Switch, Slider, Segmented, AppIcon, CheipLoader, AudioOutput } from "components.slint";
 import { LockAuth } from "screens.slint";
 
 // Gruppo espressivo: elementi staccati, angoli grandi in cima e in fondo
@@ -649,6 +649,8 @@ export component SettingsApp inherits Rectangle {
             Text { x: parent.width - 100px; y: 14px; width: 80px; horizontal-alignment: right; text: round(Sys.alarm-volume * 100) + "%"; color: Theme.on-surface-variant; font-family: Theme.body; font-size: 14px; }
             Slider { x: 16px; y: 44px; width: parent.width - 32px; track: 48px; icon: Icons.alarm-f; value <=> Sys.alarm-volume; changed(v) => { Sys.pref("alarm_vol", round(v * 100)); } }
         }
+        if Sys.route-available: Header { text: @tr("Sound output"); }
+        if Sys.route-available: AudioOutput { width: parent.width; card: true; title: false; }
         Header { text: @tr("Alarm sound"); }
         for r[i] in [@tr("Sunrise"), @tr("Bells"), @tr("Wake up")]: RadioRow {
             first: i == 0; last: i == 2;
