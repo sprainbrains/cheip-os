@@ -35,7 +35,7 @@ msgstr ""
 msgid "Made with the help of {} on GitHub. Thank you!"
 msgstr ""
 
-#: shell/ui/apps.slint:90 apps/novagram/src/tg.rs:326 shell/src/controller.rs:2520
+#: shell/ui/apps.slint:90 apps/novagram/src/tg.rs:326 shell/src/controller.rs:2513
 msgid "Today"
 msgstr ""
 
@@ -130,7 +130,7 @@ msgstr ""
 msgid "Cancel"
 msgstr ""
 
-#: shell/ui/apps.slint:215 shell/ui/audio.slint:283 shell/ui/phone.slint:454
+#: shell/ui/apps.slint:215 shell/ui/audio.slint:289 shell/ui/phone.slint:454
 msgid "Save"
 msgstr ""
 
@@ -238,79 +238,79 @@ msgstr ""
 msgid " ticked items"
 msgstr ""
 
-#: shell/ui/apps.slint:736 shell/ui/apps.slint:893
+#: shell/ui/apps.slint:741 shell/ui/apps.slint:907
 msgid "Starting camera…"
 msgstr ""
 
-#: shell/ui/apps.slint:800 apps/novagram/src/tg.rs:340
+#: shell/ui/apps.slint:805 apps/novagram/src/tg.rs:340
 msgid "Photo"
 msgstr ""
 
-#: shell/ui/apps.slint:800 apps/novagram/src/tg.rs:355
+#: shell/ui/apps.slint:805 apps/novagram/src/tg.rs:355
 msgid "Video"
 msgstr ""
 
-#: shell/ui/apps.slint:882 shell/src/controller.rs:147
-msgid "Camera tuning"
+#: shell/ui/apps.slint:888
+msgid "Front camera tuning"
 msgstr ""
 
-#: shell/ui/apps.slint:899
+#: shell/ui/apps.slint:888
+msgid "Rear camera tuning"
+msgstr ""
+
+#: shell/ui/apps.slint:894
+msgid "ISO and colour are saved separately for the front camera"
+msgstr ""
+
+#: shell/ui/apps.slint:894
+msgid "ISO and colour are saved separately for the rear camera"
+msgstr ""
+
+#: shell/ui/apps.slint:913
 msgid "Front"
 msgstr ""
 
-#: shell/ui/apps.slint:899
+#: shell/ui/apps.slint:913
 msgid "Rear"
 msgstr ""
 
-#: shell/ui/apps.slint:905
+#: shell/ui/apps.slint:919
 msgid "Colour (warm / cool)"
 msgstr ""
 
-#: shell/ui/apps.slint:912
+#: shell/ui/apps.slint:926
 msgid "Tint (green / magenta)"
 msgstr ""
 
-#: shell/ui/apps.slint:919
+#: shell/ui/apps.slint:933
 msgid "Saturation"
 msgstr ""
 
-#: shell/ui/apps.slint:926
+#: shell/ui/apps.slint:940
 msgid "Gamma"
 msgstr ""
 
-#: shell/ui/apps.slint:933
+#: shell/ui/apps.slint:947
 msgid "ISO"
 msgstr ""
 
-#: shell/ui/apps.slint:941
-msgid "Focus mode"
+#: shell/ui/apps.slint:955
+msgid "Tap the picture in the Camera app to focus on a subject"
 msgstr ""
 
-#: shell/ui/apps.slint:943
-msgid "Manual"
-msgstr ""
-
-#: shell/ui/apps.slint:943 shell/ui/settings.slint:1234 shell/src/calendar.rs
-msgid "Auto"
-msgstr ""
-
-#: shell/ui/apps.slint:949
-msgid "Focus (near / far)"
-msgstr ""
-
-#: shell/ui/apps.slint:957
+#: shell/ui/apps.slint:955
 msgid "Front camera has fixed focus"
 msgstr ""
 
-#: shell/ui/apps.slint:963 shell/ui/screens.slint:2078
+#: shell/ui/apps.slint:961 shell/ui/screens.slint:2078
 msgid "Reset"
 msgstr ""
 
-#: shell/ui/apps.slint:964
+#: shell/ui/apps.slint:962
 msgid "Save as default"
 msgstr ""
 
-#: shell/ui/apps.slint:1013 shell/ui/data.slint:316 shell/src/ctl_wl.rs:290
+#: shell/ui/apps.slint:1011 shell/ui/data.slint:316 shell/src/ctl_wl.rs:290
 msgid "Opening…"
 msgstr ""
 
@@ -346,71 +346,71 @@ msgstr ""
 msgid "Look again"
 msgstr ""
 
-#: shell/ui/audio.slint:214 shell/src/calendar.rs shell/src/ctl_settings.rs:859
+#: shell/ui/audio.slint:219 shell/src/calendar.rs shell/src/ctl_settings.rs:859
 msgid "Searching…"
 msgstr ""
 
-#: shell/ui/audio.slint:215 shell/ui/audio.slint:324 shell/ui/audio.slint:328
+#: shell/ui/audio.slint:220 shell/ui/audio.slint:332 shell/ui/audio.slint:336
 msgid "FM radio"
 msgstr ""
 
-#: shell/ui/audio.slint:216 shell/src/ctl_fm.rs:205 shell/src/ctl_fm.rs:219
+#: shell/ui/audio.slint:221 shell/src/ctl_fm.rs:205 shell/src/ctl_fm.rs:219
 msgid "FM radio is not available"
 msgstr ""
 
-#: shell/ui/audio.slint:216
+#: shell/ui/audio.slint:221
 msgid "FM radio off"
 msgstr ""
 
-#: shell/ui/audio.slint:231
+#: shell/ui/audio.slint:236
 msgid "Stereo"
 msgstr ""
 
-#: shell/ui/audio.slint:265 apps/novagram/ui/app.slint:1354
+#: shell/ui/audio.slint:271 apps/novagram/ui/app.slint:1354
 msgid "Speaker"
 msgstr ""
 
-#: shell/ui/audio.slint:272 shell/ui/screens.slint:2055 shell/src/calendar.rs
+#: shell/ui/audio.slint:278 shell/ui/screens.slint:2055 shell/src/calendar.rs
 msgid "On"
 msgstr ""
 
-#: shell/ui/audio.slint:272 shell/ui/screens.slint:621 shell/ui/screens.slint:2055
+#: shell/ui/audio.slint:278 shell/ui/screens.slint:621 shell/ui/screens.slint:2055
 msgid "Off"
 msgstr ""
 
-#: shell/ui/audio.slint:281
+#: shell/ui/audio.slint:287
 msgid "− 0.1"
 msgstr ""
 
-#: shell/ui/audio.slint:282
+#: shell/ui/audio.slint:288
 msgid "+ 0.1"
 msgstr ""
 
-#: shell/ui/audio.slint:287
+#: shell/ui/audio.slint:294
 msgid "Presets"
 msgstr ""
 
-#: shell/ui/audio.slint:319 shell/src/controller.rs:160
+#: shell/ui/audio.slint:327 shell/src/controller.rs:160
 msgid "Radio & stations"
 msgstr ""
 
-#: shell/ui/audio.slint:325
+#: shell/ui/audio.slint:333
 msgid "Stations"
 msgstr ""
 
-#: shell/ui/audio.slint:326 shell/ui/audio.slint:330
+#: shell/ui/audio.slint:334 shell/ui/audio.slint:338
 msgid "Podcasts"
 msgstr ""
 
-#: shell/ui/audio.slint:329
+#: shell/ui/audio.slint:337
 msgid "Radio stations"
 msgstr ""
 
-#: shell/ui/audio.slint:333
+#: shell/ui/audio.slint:341
 msgid "Search stations"
 msgstr ""
 
-#: shell/ui/audio.slint:333
+#: shell/ui/audio.slint:341
 msgid "Search podcasts"
 msgstr ""
 
@@ -522,147 +522,147 @@ msgstr ""
 msgid "Camera sensor not supported on this model yet"
 msgstr ""
 
-#: shell/ui/data.slint:604
+#: shell/ui/data.slint:603
 msgid "Home"
 msgstr ""
 
-#: shell/ui/data.slint:605
+#: shell/ui/data.slint:604
 msgid "Work"
 msgstr ""
 
-#: shell/ui/data.slint:606
+#: shell/ui/data.slint:605
 msgid "Other"
 msgstr ""
 
-#: shell/ui/data.slint:607
+#: shell/ui/data.slint:606
 msgid "Mobile"
 msgstr ""
 
-#: shell/ui/data.slint:620 shell/src/ctl_comm.rs:370 shell/src/ctl_comm.rs:1050
+#: shell/ui/data.slint:619 shell/src/ctl_comm.rs:370 shell/src/ctl_comm.rs:1050
 msgid "Modem not available"
 msgstr ""
 
-#: shell/ui/data.slint:821 shell/ui/mail.slint:250 shell/src/ctl_mail.rs:142
+#: shell/ui/data.slint:820 shell/ui/mail.slint:250 shell/src/ctl_mail.rs:142
 msgid "Inbox"
 msgstr ""
 
-#: shell/ui/data.slint:1041 shell/ui/files.slint:144 apps/code/ui/app.slint:282
+#: shell/ui/data.slint:1040 shell/ui/files.slint:144 apps/code/ui/app.slint:282
 msgid "Files"
 msgstr ""
 
-#: shell/ui/data.slint:1195 shell/ui/settings.slint:387 shell/ui/webchrome.slint:277
+#: shell/ui/data.slint:1194 shell/ui/settings.slint:387 shell/ui/webchrome.slint:277
 msgid "Settings"
 msgstr ""
 
-#: shell/ui/data.slint:1208
+#: shell/ui/data.slint:1207
 msgid "Dynamic (30 to 60 fps)"
 msgstr ""
 
-#: shell/ui/data.slint:1208
+#: shell/ui/data.slint:1207
 msgid "30 fps"
 msgstr ""
 
-#: shell/ui/data.slint:1208
+#: shell/ui/data.slint:1207
 msgid "60 fps"
 msgstr ""
 
-#: shell/ui/data.slint:1237
+#: shell/ui/data.slint:1236
 msgid "Petal"
 msgstr ""
 
-#: shell/ui/data.slint:1237
+#: shell/ui/data.slint:1236
 msgid "Lagoon"
 msgstr ""
 
-#: shell/ui/data.slint:1237
+#: shell/ui/data.slint:1236
 msgid "Dune"
 msgstr ""
 
-#: shell/ui/data.slint:1237
+#: shell/ui/data.slint:1236
 msgid "Bloom"
 msgstr ""
 
-#: shell/ui/data.slint:1237
+#: shell/ui/data.slint:1236
 msgid "Graphite"
 msgstr ""
 
-#: shell/ui/data.slint:1237
+#: shell/ui/data.slint:1236
 msgid "Aurora"
 msgstr ""
 
-#: shell/ui/data.slint:1237
+#: shell/ui/data.slint:1236
 msgid "Ember"
 msgstr ""
 
-#: shell/ui/data.slint:1237
+#: shell/ui/data.slint:1236
 msgid "Ocean"
 msgstr ""
 
-#: shell/ui/data.slint:1237
+#: shell/ui/data.slint:1236
 msgid "Moss"
 msgstr ""
 
-#: shell/ui/data.slint:1237
+#: shell/ui/data.slint:1236
 msgid "Dusk"
 msgstr ""
 
-#: shell/ui/data.slint:1237
+#: shell/ui/data.slint:1236
 msgid "Midnight"
 msgstr ""
 
-#: shell/ui/data.slint:1345
+#: shell/ui/data.slint:1344
 msgid "ten past"
 msgstr ""
 
-#: shell/ui/data.slint:1346 shell/src/calendar.rs
+#: shell/ui/data.slint:1345 shell/src/calendar.rs
 msgid "nine"
 msgstr ""
 
-#: shell/ui/data.slint:1351
+#: shell/ui/data.slint:1350
 msgid "Stack"
 msgstr ""
 
-#: shell/ui/data.slint:1351
+#: shell/ui/data.slint:1350
 msgid "Bold"
 msgstr ""
 
-#: shell/ui/data.slint:1351
+#: shell/ui/data.slint:1350
 msgid "Slim"
 msgstr ""
 
-#: shell/ui/data.slint:1351 shell/ui/settings.slint:1252
+#: shell/ui/data.slint:1350 shell/ui/settings.slint:1252
 msgid "Outline"
 msgstr ""
 
-#: shell/ui/data.slint:1351
+#: shell/ui/data.slint:1350
 msgid "Shapes"
 msgstr ""
 
-#: shell/ui/data.slint:1351
+#: shell/ui/data.slint:1350
 msgid "Analog"
 msgstr ""
 
-#: shell/ui/data.slint:1351
+#: shell/ui/data.slint:1350
 msgid "Orbit"
 msgstr ""
 
-#: shell/ui/data.slint:1351
+#: shell/ui/data.slint:1350
 msgid "Words"
 msgstr ""
 
-#: shell/ui/data.slint:1351
+#: shell/ui/data.slint:1350
 msgid "Neon"
 msgstr ""
 
-#: shell/ui/data.slint:1351
+#: shell/ui/data.slint:1350
 msgid "Split"
 msgstr ""
 
-#: shell/ui/data.slint:1351 shell/ui/settings.slint:429 shell/ui/settings.slint:617
+#: shell/ui/data.slint:1350 shell/ui/settings.slint:429 shell/ui/settings.slint:617
 msgid "Ring"
 msgstr ""
 
-#: shell/ui/data.slint:1351 shell/ui/settings.slint:1224
+#: shell/ui/data.slint:1350 shell/ui/settings.slint:1224
 msgid "Mono"
 msgstr ""
 
@@ -850,7 +850,7 @@ msgstr ""
 msgid "Updating…"
 msgstr ""
 
-#: shell/ui/files.slint:755 shell/src/controller.rs:2872 shell/src/ctl_files.rs:947
+#: shell/ui/files.slint:755 shell/src/controller.rs:2865 shell/src/ctl_files.rs:947
 msgid "Installing…"
 msgstr ""
 
@@ -2194,7 +2194,7 @@ msgstr ""
 msgid "Languages, time, reset"
 msgstr ""
 
-#: shell/ui/settings.slint:439 shell/ui/settings.slint:974 shell/src/controller.rs:2808
+#: shell/ui/settings.slint:439 shell/ui/settings.slint:974 shell/src/controller.rs:2801
 msgid "System update"
 msgstr ""
 
@@ -2206,7 +2206,7 @@ msgstr ""
 msgid "About tablet"
 msgstr ""
 
-#: shell/ui/settings.slint:440 shell/src/ctl_settings.rs:1116 shell/src/system.rs:1790
+#: shell/ui/settings.slint:440 shell/src/ctl_settings.rs:1116 shell/src/system.rs:1854
 msgid "About phone"
 msgstr ""
 
@@ -2810,7 +2810,7 @@ msgstr ""
 msgid "Expressive"
 msgstr ""
 
-#: shell/ui/settings.slint:1224 shell/src/ctl_camera.rs:306 shell/src/ctl_camera.rs:308
+#: shell/ui/settings.slint:1224 shell/src/ctl_camera.rs:318 shell/src/ctl_camera.rs:320
 msgid "Neutral"
 msgstr ""
 
@@ -2832,6 +2832,10 @@ msgstr ""
 
 #: shell/ui/settings.slint:1234 shell/src/ctl_appopts.rs:141
 msgid "Light"
+msgstr ""
+
+#: shell/ui/settings.slint:1234 shell/src/calendar.rs shell/src/ctl_camera.rs:323
+msgid "Auto"
 msgstr ""
 
 #: shell/ui/settings.slint:1235
@@ -3062,7 +3066,7 @@ msgstr ""
 msgid "Store"
 msgstr ""
 
-#: shell/ui/store.slint:204 shell/ui/store.slint:254 shell/src/controller.rs:1454
+#: shell/ui/store.slint:204 shell/ui/store.slint:254 shell/src/controller.rs:1447
 msgid "Android"
 msgstr ""
 
@@ -3890,11 +3894,11 @@ msgstr ""
 msgid "Setting up Android…"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1794 shell/src/ctl_settings.rs:1120
+#: shell/src/calendar.rs shell/src/controller.rs:1787 shell/src/ctl_settings.rs:1120
 msgid "Not reported"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1800
+#: shell/src/calendar.rs shell/src/controller.rs:1793
 msgid "Not reported by the driver"
 msgstr ""
 
@@ -4039,6 +4043,10 @@ msgid "Tap to pair"
 msgstr ""
 
 #: shell/src/calendar.rs
+msgid "On · Tap a tag"
+msgstr ""
+
+#: shell/src/calendar.rs
 msgid "Wi-Fi restarted"
 msgstr ""
 
@@ -4098,39 +4106,39 @@ msgstr ""
 msgid "SMS"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:4114 shell/src/ctl_settings.rs:891
+#: shell/src/calendar.rs shell/src/controller.rs:4107 shell/src/ctl_settings.rs:891
 msgid "Linux app"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:4114 shell/src/ctl_settings.rs:877
+#: shell/src/calendar.rs shell/src/controller.rs:4107 shell/src/ctl_settings.rs:877
 msgid "Android app"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:4114 shell/src/ctl_settings.rs:877
+#: shell/src/calendar.rs shell/src/controller.rs:4107 shell/src/ctl_settings.rs:877
 msgid "System app"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:3586
+#: shell/src/calendar.rs shell/src/controller.rs:3579
 msgid "Starting the download…"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:3600
+#: shell/src/calendar.rs shell/src/controller.rs:3593
 msgid "Starting, about a minute"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:3604
+#: shell/src/calendar.rs shell/src/controller.rs:3597
 msgid "Suspending…"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:3623 shell/src/controller.rs:3623
+#: shell/src/calendar.rs shell/src/controller.rs:3616 shell/src/controller.rs:3616
 msgid "Ready: Android apps open at once"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1454 shell/src/controller.rs:1454
+#: shell/src/calendar.rs shell/src/controller.rs:1447 shell/src/controller.rs:1447
 msgid "Set up. Open an Android app or the Store"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1457 shell/src/controller.rs:1457
+#: shell/src/calendar.rs shell/src/controller.rs:1450 shell/src/controller.rs:1450
 msgid "Set up failed. Check the Wi-Fi and tap Set up again"
 msgstr ""
 
@@ -4138,19 +4146,19 @@ msgstr ""
 msgid "Set up failed, check the Wi-Fi and try again"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:2814
+#: shell/src/calendar.rs shell/src/controller.rs:2807
 msgid "Ready to install"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:4340
+#: shell/src/calendar.rs shell/src/controller.rs:4333
 msgid "Untitled"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:2439
+#: shell/src/calendar.rs shell/src/controller.rs:2432
 msgid "last opened"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:2439
+#: shell/src/calendar.rs shell/src/controller.rs:2432
 msgid "Android, paused"
 msgstr ""
 
@@ -4158,23 +4166,23 @@ msgstr ""
 msgid "paused"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1832 shell/src/controller.rs:1835
+#: shell/src/calendar.rs shell/src/controller.rs:1825 shell/src/controller.rs:1828
 msgid "Charged"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1836
+#: shell/src/calendar.rs shell/src/controller.rs:1829
 msgid "Estimating, it takes a few minutes"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1847
+#: shell/src/calendar.rs shell/src/controller.rs:1840
 msgid "Not reported by this battery"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:2590 shell/src/ctl_weather.rs:131
+#: shell/src/calendar.rs shell/src/controller.rs:2583 shell/src/ctl_weather.rs:131
 msgid "Now"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1734 shell/src/ctl_comm.rs:103
+#: shell/src/calendar.rs shell/src/controller.rs:1727 shell/src/ctl_comm.rs:103
 msgid "%1 min"
 msgstr ""
 
@@ -4182,59 +4190,59 @@ msgstr ""
 msgid "%1 h"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1736
+#: shell/src/calendar.rs shell/src/controller.rs:1729
 msgid "%1 h %2 min"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1776 shell/src/controller.rs:1787
+#: shell/src/calendar.rs shell/src/controller.rs:1769 shell/src/controller.rs:1780
 msgid "%1 of %2 on, Battery Saver"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1789
+#: shell/src/calendar.rs shell/src/controller.rs:1782
 msgid "%1 of %2 on"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1792 shell/src/controller.rs:1798
+#: shell/src/calendar.rs shell/src/controller.rs:1785 shell/src/controller.rs:1791
 msgid "%1 now, top %2"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1799
+#: shell/src/calendar.rs shell/src/controller.rs:1792
 msgid "%1 now"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1832
+#: shell/src/calendar.rs shell/src/controller.rs:1825
 msgid "Full in about %1"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1834
+#: shell/src/calendar.rs shell/src/controller.rs:1827
 msgid "About %1 left"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1841
+#: shell/src/calendar.rs shell/src/controller.rs:1834
 msgid "Charging at %1 mA"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1842
+#: shell/src/calendar.rs shell/src/controller.rs:1835
 msgid "Using %1 mA"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:1850
+#: shell/src/calendar.rs shell/src/controller.rs:1843
 msgid "%1 since Cheip OS was installed"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:2592 shell/src/ctl_clock.rs:201
+#: shell/src/calendar.rs shell/src/controller.rs:2585 shell/src/ctl_clock.rs:201
 msgid "In %1 min"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:2594 shell/src/ctl_clock.rs:202
+#: shell/src/calendar.rs shell/src/controller.rs:2587 shell/src/ctl_clock.rs:202
 msgid "In %1 h"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:2596 shell/src/ctl_clock.rs:203
+#: shell/src/calendar.rs shell/src/controller.rs:2589 shell/src/ctl_clock.rs:203
 msgid "In %1 h %2 min"
 msgstr ""
 
-#: shell/src/calendar.rs shell/src/controller.rs:2598
+#: shell/src/calendar.rs shell/src/controller.rs:2591
 msgid "%1, at %2"
 msgstr ""
 
@@ -5206,227 +5214,227 @@ msgstr ""
 msgid "Hold the microphone to record, let go to send"
 msgstr ""
 
-#: shell/src/controller.rs:795 shell/src/controller.rs:795
+#: shell/src/controller.rs:788 shell/src/controller.rs:788
 msgid "Couldn't take a screenshot"
 msgstr ""
 
-#: shell/src/controller.rs:823 shell/src/controller.rs:823
+#: shell/src/controller.rs:816 shell/src/controller.rs:816
 msgid "Couldn't save the screenshot"
 msgstr ""
 
-#: shell/src/controller.rs:827 shell/src/controller.rs:827
+#: shell/src/controller.rs:820 shell/src/controller.rs:820
 msgid "Screenshot saved"
 msgstr ""
 
-#: shell/src/controller.rs:827 shell/src/controller.rs:827
+#: shell/src/controller.rs:820 shell/src/controller.rs:820
 msgid "In Pictures, Screenshots"
 msgstr ""
 
-#: shell/src/controller.rs:1325
+#: shell/src/controller.rs:1318
 msgid "Checking"
 msgstr ""
 
-#: shell/src/controller.rs:1402
+#: shell/src/controller.rs:1395
 msgid "%1 of %2 MB"
 msgstr ""
 
-#: shell/src/controller.rs:1405
+#: shell/src/controller.rs:1398
 msgid "%1 MB downloaded so far"
 msgstr ""
 
-#: shell/src/controller.rs:1454 shell/src/controller.rs:1457 shell/src/controller.rs:1473
+#: shell/src/controller.rs:1447 shell/src/controller.rs:1450 shell/src/controller.rs:1466
 msgid "android-setup"
 msgstr ""
 
-#: shell/src/controller.rs:1455
+#: shell/src/controller.rs:1448
 msgid "Android is set up"
 msgstr ""
 
-#: shell/src/controller.rs:1458
+#: shell/src/controller.rs:1451
 msgid "Android set up failed"
 msgstr ""
 
-#: shell/src/controller.rs:1643
+#: shell/src/controller.rs:1636
 msgid "File transfer on: open Cheip OS on the computer"
 msgstr ""
 
-#: shell/src/controller.rs:1645
+#: shell/src/controller.rs:1638
 msgid "Charging. Tap to turn on File transfer"
 msgstr ""
 
-#: shell/src/controller.rs:1647 shell/src/controller.rs:1647
+#: shell/src/controller.rs:1640 shell/src/controller.rs:1640
 msgid "Connected to a computer"
 msgstr ""
 
-#: shell/src/controller.rs:1659
+#: shell/src/controller.rs:1652
 msgid "Turning on file transfer…"
 msgstr ""
 
-#: shell/src/controller.rs:1659
+#: shell/src/controller.rs:1652
 msgid "File transfer off"
 msgstr ""
 
-#: shell/src/controller.rs:1666
+#: shell/src/controller.rs:1659
 msgid "File transfer on: the computer sees the phone"
 msgstr ""
 
-#: shell/src/controller.rs:1666
+#: shell/src/controller.rs:1659
 msgid "File transfer could not start. Try the cable again"
 msgstr ""
 
-#: shell/src/controller.rs:1871 shell/src/controller.rs:1871
+#: shell/src/controller.rs:1864 shell/src/controller.rs:1864
 msgid "Battery Saver on: battery at %1%"
 msgstr ""
 
-#: shell/src/controller.rs:1874 shell/src/controller.rs:1874
+#: shell/src/controller.rs:1867 shell/src/controller.rs:1867
 msgid "Charging: Battery Saver off"
 msgstr ""
 
-#: shell/src/controller.rs:1916 shell/src/controller.rs:1916
+#: shell/src/controller.rs:1909 shell/src/controller.rs:1909
 msgid "Battery low"
 msgstr ""
 
-#: shell/src/controller.rs:1916 shell/src/controller.rs:1916
+#: shell/src/controller.rs:1909 shell/src/controller.rs:1909
 msgid "%1% left. Connect the charger."
 msgstr ""
 
-#: shell/src/controller.rs:2510
+#: shell/src/controller.rs:2503
 msgid "All day"
 msgstr ""
 
-#: shell/src/controller.rs:2520 shell/src/ctl_clock.rs:310
+#: shell/src/controller.rs:2513 shell/src/ctl_clock.rs:310
 msgid "Tomorrow"
 msgstr ""
 
-#: shell/src/controller.rs:2543
+#: shell/src/controller.rs:2536
 msgid "No reminder"
 msgstr ""
 
-#: shell/src/controller.rs:2544
+#: shell/src/controller.rs:2537
 msgid "%1 min before"
 msgstr ""
 
-#: shell/src/controller.rs:2545
+#: shell/src/controller.rs:2538
 msgid "1 hour before"
 msgstr ""
 
-#: shell/src/controller.rs:2546
+#: shell/src/controller.rs:2539
 msgid "%1 hours before"
 msgstr ""
 
-#: shell/src/controller.rs:2762 shell/src/controller.rs:2781 shell/src/controller.rs:2820
+#: shell/src/controller.rs:2755 shell/src/controller.rs:2774 shell/src/controller.rs:2813
 msgid "You're up to date"
 msgstr ""
 
-#: shell/src/controller.rs:2791 shell/src/controller.rs:2791
+#: shell/src/controller.rs:2784 shell/src/controller.rs:2784
 msgid "Update ready. Open the Store to install it"
 msgstr ""
 
-#: shell/src/controller.rs:2794 shell/src/controller.rs:2794
+#: shell/src/controller.rs:2787 shell/src/controller.rs:2787
 msgid "%1 app updates"
 msgstr ""
 
-#: shell/src/controller.rs:2808 shell/src/controller.rs:2808
+#: shell/src/controller.rs:2801 shell/src/controller.rs:2801
 msgid "Cheip OS %1 is ready to install"
 msgstr ""
 
-#: shell/src/controller.rs:2822
+#: shell/src/controller.rs:2815
 msgid "Server unreachable"
 msgstr ""
 
-#: shell/src/controller.rs:2846 shell/src/controller.rs:2913
+#: shell/src/controller.rs:2839 shell/src/controller.rs:2906
 msgid "Installed, restart to finish"
 msgstr ""
 
-#: shell/src/controller.rs:2849 shell/src/ctl_browser.rs:220 shell/src/ctl_browser.rs:220
+#: shell/src/controller.rs:2842 shell/src/ctl_browser.rs:220 shell/src/ctl_browser.rs:220
 msgid "Downloading…"
 msgstr ""
 
-#: shell/src/controller.rs:2900 shell/src/controller.rs:2900
+#: shell/src/controller.rs:2893 shell/src/controller.rs:2893
 msgid "Apps updated. The screen comes back in a moment"
 msgstr ""
 
-#: shell/src/controller.rs:2915
+#: shell/src/controller.rs:2908
 msgid "Install failed, try again"
 msgstr ""
 
-#: shell/src/controller.rs:3071 shell/src/controller.rs:3071
+#: shell/src/controller.rs:3064 shell/src/controller.rs:3064
 msgid "The screen comes back in a moment with the new size"
 msgstr ""
 
-#: shell/src/controller.rs:3249
+#: shell/src/controller.rs:3242
 msgid "Date and time set"
 msgstr ""
 
-#: shell/src/controller.rs:3249
+#: shell/src/controller.rs:3242
 msgid "Could not set the time"
 msgstr ""
 
-#: shell/src/controller.rs:3387
+#: shell/src/controller.rs:3380
 msgid "Tap Check to look for updates"
 msgstr ""
 
-#: shell/src/controller.rs:3569 shell/src/controller.rs:3569
+#: shell/src/controller.rs:3562 shell/src/controller.rs:3562
 msgid "Could not change it"
 msgstr ""
 
-#: shell/src/controller.rs:3577 shell/src/controller.rs:3577
+#: shell/src/controller.rs:3570 shell/src/controller.rs:3570
 msgid "Android is not part of this system image"
 msgstr ""
 
-#: shell/src/controller.rs:3582 shell/src/controller.rs:3582
+#: shell/src/controller.rs:3575 shell/src/controller.rs:3575
 msgid "Android is busy, wait a moment"
 msgstr ""
 
-#: shell/src/controller.rs:3588 shell/src/controller.rs:3588
+#: shell/src/controller.rs:3581 shell/src/controller.rs:3581
 msgid "Downloading Android, about 1.1 GB. Follow it in the notifications"
 msgstr ""
 
-#: shell/src/controller.rs:3590 shell/src/controller.rs:3590
+#: shell/src/controller.rs:3583 shell/src/controller.rs:3583
 msgid "Downloading Android, about 600 MB. Follow it in the notifications"
 msgstr ""
 
-#: shell/src/controller.rs:3601 shell/src/controller.rs:3601
+#: shell/src/controller.rs:3594 shell/src/controller.rs:3594
 msgid "Starting Android"
 msgstr ""
 
-#: shell/src/controller.rs:3602 shell/src/controller.rs:3602 shell/src/controller.rs:3619
+#: shell/src/controller.rs:3595 shell/src/controller.rs:3595 shell/src/controller.rs:3612
 msgid "Starting…"
 msgstr ""
 
-#: shell/src/controller.rs:3624
+#: shell/src/controller.rs:3617
 msgid "Android is ready"
 msgstr ""
 
-#: shell/src/controller.rs:3626 shell/src/controller.rs:3626 shell/src/ctl_wl.rs:286
+#: shell/src/controller.rs:3619 shell/src/controller.rs:3619 shell/src/ctl_wl.rs:286
 msgid "Android did not start. Try again, or restart the phone"
 msgstr ""
 
-#: shell/src/controller.rs:3627 shell/src/ctl_wl.rs:287 shell/src/ctl_wl.rs:287
+#: shell/src/controller.rs:3620 shell/src/ctl_wl.rs:287 shell/src/ctl_wl.rs:287
 msgid "Android did not start"
 msgstr ""
 
-#: shell/src/controller.rs:3632
+#: shell/src/controller.rs:3625
 msgid "Android suspended"
 msgstr ""
 
-#: shell/src/controller.rs:3898 shell/src/controller.rs:3898
+#: shell/src/controller.rs:3891 shell/src/controller.rs:3891
 msgid "Three at most: take one off first"
 msgstr ""
 
-#: shell/src/controller.rs:3950 shell/src/controller.rs:3950
+#: shell/src/controller.rs:3943 shell/src/controller.rs:3943
 msgid "Add the app from the Store first"
 msgstr ""
 
-#: shell/src/controller.rs:4114 shell/src/ctl_settings.rs:1992
+#: shell/src/controller.rs:4107 shell/src/ctl_settings.rs:1992
 msgid "linux."
 msgstr ""
 
-#: shell/src/controller.rs:4278 shell/src/controller.rs:4278
+#: shell/src/controller.rs:4271 shell/src/controller.rs:4271
 msgid "Give the event a title"
 msgstr ""
 
-#: shell/src/controller.rs:4302 shell/src/controller.rs:4302
+#: shell/src/controller.rs:4295 shell/src/controller.rs:4295
 msgid "Event deleted"
 msgstr ""
 
@@ -5456,6 +5464,10 @@ msgstr ""
 
 #: shell/src/controller.rs:145
 msgid "Browser"
+msgstr ""
+
+#: shell/src/controller.rs:147
+msgid "Camera tuning"
 msgstr ""
 
 #: shell/src/controller.rs:152
@@ -5978,39 +5990,39 @@ msgstr ""
 msgid "Pick an .ics file"
 msgstr ""
 
-#: shell/src/ctl_camera.rs:138
+#: shell/src/ctl_camera.rs:134
 msgid "The camera is turned off for this app in Settings > Apps"
 msgstr ""
 
-#: shell/src/ctl_camera.rs:156
+#: shell/src/ctl_camera.rs:152
 msgid "Camera not ready: %1"
 msgstr ""
 
-#: shell/src/ctl_camera.rs:188
+#: shell/src/ctl_camera.rs:184
 msgid "Video recording is not available"
 msgstr ""
 
-#: shell/src/ctl_camera.rs:255
+#: shell/src/ctl_camera.rs:251
 msgid "The photo could not be taken"
 msgstr ""
 
-#: shell/src/ctl_camera.rs:330
+#: shell/src/ctl_camera.rs:342
 msgid "Changed — tap Save as default to keep it"
 msgstr ""
 
-#: shell/src/ctl_camera.rs:444
+#: shell/src/ctl_camera.rs:475
 msgid "Camera stopped"
 msgstr ""
 
-#: shell/src/ctl_camera.rs:508
+#: shell/src/ctl_camera.rs:561
 msgid "Saved as default for the Camera app"
 msgstr ""
 
-#: shell/src/ctl_camera.rs:518
+#: shell/src/ctl_camera.rs:575
 msgid "Defaults restored"
 msgstr ""
 
-#: shell/src/ctl_camera.rs:734
+#: shell/src/ctl_camera.rs:809
 msgid "%1 · in Pictures"
 msgstr ""
 
@@ -6366,23 +6378,23 @@ msgstr ""
 msgid "%1 new mails"
 msgstr ""
 
-#: shell/src/ctl_nfc.rs:97 shell/src/ctl_nfc.rs:225
+#: shell/src/ctl_nfc.rs:93
 msgid "Hold a tag near the back of the phone"
 msgstr ""
 
-#: shell/src/ctl_nfc.rs:116
+#: shell/src/ctl_nfc.rs:112 shell/src/nfc.rs:640 shell/src/nfc.rs:643
 msgid "NFC tag"
 msgstr ""
 
-#: shell/src/ctl_nfc.rs:216
+#: shell/src/ctl_nfc.rs:208
 msgid "NFC is not available"
 msgstr ""
 
-#: shell/src/ctl_nfc.rs:216
+#: shell/src/ctl_nfc.rs:208
 msgid "Starting NFC…"
 msgstr ""
 
-#: shell/src/ctl_nfc.rs:216
+#: shell/src/ctl_nfc.rs:208
 msgid "NFC is off"
 msgstr ""
 
@@ -6814,7 +6826,7 @@ msgstr ""
 msgid "Frame rate, test updates"
 msgstr ""
 
-#: shell/src/ctl_settings.rs:1067 shell/src/system.rs:1792
+#: shell/src/ctl_settings.rs:1067 shell/src/system.rs:1856
 msgid "Restart into Windows Phone"
 msgstr ""
 
@@ -7334,6 +7346,62 @@ msgstr ""
 msgid "Mostly sunny"
 msgstr ""
 
+#: shell/src/nfc.rs:625
+msgid "NFC-A · T1T"
+msgstr ""
+
+#: shell/src/nfc.rs:626
+msgid "NFC-A · Type 2"
+msgstr ""
+
+#: shell/src/nfc.rs:627
+msgid "NFC-F · Type 3"
+msgstr ""
+
+#: shell/src/nfc.rs:628
+msgid "NFC-A/B · ISO-DEP (Type 4)"
+msgstr ""
+
+#: shell/src/nfc.rs:629
+msgid "NFC-V · Type 5"
+msgstr ""
+
+#: shell/src/nfc.rs:630
+msgid "NFC-A"
+msgstr ""
+
+#: shell/src/nfc.rs:637 shell/src/nfc.rs:652
+msgid "NDEF tag"
+msgstr ""
+
+#: shell/src/nfc.rs:640
+msgid "ISO-DEP tag"
+msgstr ""
+
+#: shell/src/nfc.rs:640
+msgid "No readable NDEF message on this tag."
+msgstr ""
+
+#: shell/src/nfc.rs:643
+msgid "Tag detected"
+msgstr ""
+
+#: shell/src/nfc.rs:643
+msgid "Could not read the NDEF message."
+msgstr ""
+
+#: shell/src/nfc.rs:655
+msgid "No NDEF message on this tag."
+msgstr ""
+
+#: shell/src/nfc.rs:658
+msgid "Tag detected. Hold it still to read its content."
+msgstr ""
+
+#: shell/src/nfc.rs:662
+msgid "Tag detected."
+msgstr ""
+
 #: shell/src/perms.rs:82 shell/src/perms.rs:88
 msgid "Take photos and videos"
 msgstr ""
@@ -7358,14 +7426,14 @@ msgstr ""
 msgid "%1 of %2 cores, up to %3"
 msgstr ""
 
-#: shell/src/system.rs:1791
+#: shell/src/system.rs:1855
 msgid "restart the phone"
 msgstr ""
 
-#: shell/src/system.rs:1793
+#: shell/src/system.rs:1857
 msgid "headphones and a phone number"
 msgstr ""
 
-#: shell/src/system.rs:1794
+#: shell/src/system.rs:1858
 msgid "This phone has a 32-bit processor"
 msgstr ""

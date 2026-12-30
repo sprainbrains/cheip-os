@@ -1604,7 +1604,7 @@ fn create_soft_master() {
 }
 
 /// True when the T800 ALSA softvol master ("Cheip Master") handles volume:
-/// hardware HPL/HPR stays at 0 dB and the softvol maps the full 0..1 range.
+/// hardware HPL/HPR stays at its +8 dB top gain and the softvol maps the full 0..1 range.
 pub fn soft_master() -> bool {
     SOFT_MASTER.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -1641,7 +1641,7 @@ pub fn set_volume(v: f32) {
     }
     SOFT_MASTER.store(false, std::sync::atomic::Ordering::Relaxed);
     // On a T800 with softvol configured never fall back to moving the analog
-    // Headphone gain: it must stay at 0 dB (10/18).
+    // Headphone gain: the service keeps it at +8 dB (18/18).
     if t800_softvol_config() {
         return;
     }

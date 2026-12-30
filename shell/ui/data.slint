@@ -559,13 +559,12 @@ export global Cam {
     callback tune-change(string, float);
     callback tune-save();
     callback tune-reset();
-    // Focus: rear IMX214 has autofocus and manual DW9714 VCM; front is fixed.
+    // Focus: rear IMX214 has a DW9714 VCM; tap the picture to focus there.
     in property <bool> can-focus: false;
-    in-out property <bool> focus-manual: false;
-    in-out property <float> focus: 0.5;
-    in property <string> focus-label: "";
-    callback focus-toggle();
-    callback focus-change(float);
+    in-out property <float> focus-x: 0.5;
+    in-out property <float> focus-y: 0.5;
+    in property <bool> focus-ring: false;
+    callback focus-at(float, float, bool);
 }
 
 // TV remote, filled by ctl_remote.rs on devices that ship an infrared helper

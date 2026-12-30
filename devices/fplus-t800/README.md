@@ -83,10 +83,11 @@ The web installer steps are in [`install.json`](install.json).
   the full Bayer frame with a fast 2x2 demosaic and LUT colour grade; the
   uncached DMA buffer is copied once with `memcpy`, then demosaic and
   display rotation run in one cached 4-thread pass (no extra RGBA turn), and
-  the Camera tuning app (`camcfg`) stores colour/gamma/ISO defaults and
-  camera focus preferences in prefs. The rear IMX214 has a DW9714 VCM
-  (`i2c-14`, `0x0c`) driven by contrast autofocus and a manual focus
-  slider; the front OV8858 is fixed-focus and the UI says so.  Classic FM
+  the Camera tuning app (`camcfg`) stores colour/gamma/ISO defaults
+  separately for the front and rear camera in prefs. The rear IMX214 has a
+  DW9714 VCM (`i2c-14`, `0x0c`): tap the preview picture to run contrast
+  autofocus over that region (a focus ring marks the tap); the front OV8858
+  is fixed-focus and the UI says so.  Classic FM
   radio uses the out-of-tree MT6631 `fmradio_drv` module, the kernel's
   CONNSYS I2S/ASRC `Capture_FM` PCM (patch 0027) and the Radio & stations
   app; the PN553 NFC reader is driven in userspace over `i2c-3` and
@@ -99,9 +100,11 @@ The web installer steps are in [`install.json`](install.json).
   automatically according to the jack (a plug mutes the speaker amp; the
   two share the same HPL/HPR analog output); the FM page can keep the
   headset as antenna and enable the speaker as well. Volume runs through
-  an ALSA softvol master (100 dB range, silent at zero) and the notification
-  center, vertical volume panel and Settings > Sound expose the active
-  channel's level, stored separately for speaker and headphones.
+  an ALSA softvol master (100 dB range, silent at zero) with the codec
+  headphone stage at its +8 dB top gain so 100% reaches the original maximum
+  loudness; the notification center, vertical volume panel and Settings >
+  Sound expose the active channel's level, stored separately for speaker and
+  headphones.
   Front-camera preview mirrors along the screen-correct axis in landscape,
   so the selfie is not upside down.
   The `fplus-t800-modem-supervisor` / `fplus-t800-modem-restart` runtime restarts

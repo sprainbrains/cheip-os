@@ -188,15 +188,20 @@ component Tab inherits Rectangle {
 
 component FmPanel inherits Rectangle {
     property <bool> on: Radio.fm-on;
+    property <length> card-w: min(root.width - 32px, 460px);
+    property <length> preset-row-w: max(0px, Radio.fm-presets.length * 76px - 8px);
     Rectangle {
-        x: (parent.width - self.width) / 2; y: 12px;
-        width: min(parent.width - 32px, 460px); height: parent.height - 24px;
+        x: (root.width - root.card-w) / 2; y: 12px;
+        width: root.card-w; height: parent.height - 24px;
         border-radius: 28px; background: Theme.container-low;
         clip: true;
         TouchArea { }
+        // content-width pinned to the card: the vertical scroll must never
+        // become a hidden horizontal scroller that pushes centred rows right
         Flickable {
             width: parent.width; height: parent.height;
-            content-height: body.preferred-height + 20px;
+            content-width: parent.width;
+            content-height: max(parent.height, body.preferred-height);
             body := VerticalLayout {
                 width: parent.width;
                 padding-left: 20px; padding-right: 20px; padding-top: 16px; padding-bottom: 16px;
@@ -224,7 +229,7 @@ component FmPanel inherits Rectangle {
                     font-family: Theme.body; font-size: 14px; wrap: word-wrap;
                 }
                 if Radio.fm-stereo: HorizontalLayout {
-                    height: 24px; alignment: center;
+                    width: parent.width; height: 24px; alignment: center;
                     Rectangle {
                         height: 24px; width: st.preferred-width + 20px; border-radius: 12px;
                         background: Theme.secondary-container;
@@ -278,20 +283,22 @@ component FmPanel inherits Rectangle {
                 }
                 // fine tuning and saving
                 HorizontalLayout {
-                    width: parent.width; height: 44px; alignment: center; spacing: 10px;
-                    PillButton { label: @tr("− 0.1"); opacity: root.on ? 1 : 0.38; clicked => { if (root.on) { Radio.fm-step(-1); } } }
-                    PillButton { label: @tr("+ 0.1"); opacity: root.on ? 1 : 0.38; clicked => { if (root.on) { Radio.fm-step(1); } } }
-                    PillButton { label: @tr("Save"); icon: Icons.plus; opacity: root.on ? 1 : 0.38; clicked => { if (root.on) { Radio.fm-save-preset(); } } }
+                    width: parent.width; height: 44px; alignment: center; spacing: 8px;
+                    PillButton { label: @tr("− 0.1"); pad: 14px; opacity: root.on ? 1 : 0.38; clicked => { if (root.on) { Radio.fm-step(-1); } } }
+                    PillButton { label: @tr("+ 0.1"); pad: 14px; opacity: root.on ? 1 : 0.38; clicked => { if (root.on) { Radio.fm-step(1); } } }
+                    PillButton { label: @tr("Save"); pad: 14px; icon: Icons.plus; opacity: root.on ? 1 : 0.38; clicked => { if (root.on) { Radio.fm-save-preset(); } } }
                 }
                 // presets
                 if Radio.fm-presets.length > 0: Text {
+                    width: parent.width; horizontal-alignment: center;
                     text: @tr("Presets"); color: Theme.primary; font-family: Theme.body; font-size: 14px; font-weight: 600;
                     padding-top: 6px;
                 }
                 if Radio.fm-presets.length > 0: Flickable {
-                    height: 44px; content-width: Radio.fm-presets.length * 76px + 8px; content-height: 44px;
+                    width: parent.width; height: 44px;
+                    content-width: max(parent.width, root.preset-row-w + 8px); content-height: 44px;
                     for p[i] in Radio.fm-presets: Rectangle {
-                        x: i * 76px; y: 2px; width: 68px; height: 40px; border-radius: 20px;
+                        x: max(0px, (parent.width - root.preset-row-w) / 2) + i * 76px; y: 2px; width: 68px; height: 40px; border-radius: 20px;
                         background: Radio.fm-preset-cur == i ? Theme.primary : (pr.pressed ? Theme.container-highest : Theme.container-high);
                         Text {
                             text: p; color: Radio.fm-preset-cur == i ? Theme.on-primary : Theme.on-surface;

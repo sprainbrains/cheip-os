@@ -145,6 +145,7 @@ FIXED = ["January", "February", "March", "April", "May", "June", "July", "August
          # T800 modem UI: values built dynamically in Rust
          "Not set", "Connected", "Disconnected", "Connecting…", "MMS APN", "LTE", "3G", "2G", "Auto", "Modem mode",
          "Tap to forget", "Connected · tap to disconnect", "Tap to connect", "Pairing…", "Tap to pair",
+         "On · Tap a tag",
          "Wi-Fi restarted", "Wi-Fi did not come back: restart the phone", "Restarting into Windows Phone",
          "Boot menu not found: set it up again from the installer page", "Could not change the update channel",
          "Test updates on: check for updates", "Back to stable updates", "graphics top speed not reported",

@@ -33,11 +33,13 @@ struct St {
     rec_path: Option<PathBuf>,
     rec_audio: bool,
     tuning_open: bool,
+    tune_front: Option<bool>,
 }
 
 thread_local! {
     static ST: RefCell<St> = RefCell::new(St::default());
     static TIMER: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
+    static FOCUS_RING_TIMER: RefCell<Option<slint::Timer>> = const { RefCell::new(None) };
 }
 
 fn image(w: u32, h: u32, data: &[u8]) -> Image {
@@ -107,16 +109,6 @@ fn push_labels(ui: &AppWindow, s: &St) {
     c.set_can_flip(s.cams.iter().any(|c| c.front) && rears > 0);
     c.set_has_flash(!cam.front && camera::torch_led().is_some());
     c.set_can_focus(camera::focus_available(cam));
-}
-
-fn focus_label(manual: bool, pos: u32) -> slint::SharedString {
-    if manual { format!("{pos}").into() } else { crate::i18n::tr("Auto").into() }
-}
-
-fn push_focus(c: &Cam, manual: bool, pos: u32) {
-    c.set_focus_manual(manual);
-    c.set_focus((pos.min(1023) as f32) / 1023.0);
-    c.set_focus_label(focus_label(manual, pos.min(1023)));
 }
 
 fn stop_preview(s: &mut St) {
@@ -278,25 +270,41 @@ fn pref_i(key: &str) -> i32 {
 
 const ISO_STEPS: [u32; 6] = [0, 100, 200, 400, 800, 1600];
 
-fn saved_tuning() -> Tuning {
+fn tune_pref(front: bool, name: &str) -> Option<i32> {
+    let key = if front { format!("cam_tune_front_{name}") } else { format!("cam_tune_rear_{name}") };
+    let st = crate::controller::shared()?;
+    let st = st.try_borrow().ok()?;
+    st.store
+        .data
+        .prefs
+        .get(&key)
+        .and_then(|v| v.parse().ok())
+        .or_else(|| {
+            // migrate the old shared rear values to the rear-specific keys
+            if front { None } else { st.store.data.prefs.get(&format!("cam_tune_{name}")).and_then(|v| v.parse().ok()) }
+        })
+}
+
+fn saved_tuning(front: bool) -> Tuning {
     let d = Tuning::default();
-    let iso = pref_i_def("cam_tune_iso", 0).max(0) as u32;
+    let iso = tune_pref(front, "iso").unwrap_or(0).max(0) as u32;
     let iso = if ISO_STEPS.contains(&iso) { iso } else { 0 };
     Tuning {
-        temperature: (pref_i_def("cam_tune_temp", d.temperature.round() as i32) as f32).clamp(0.0, 100.0),
-        tint: (pref_i_def("cam_tune_tint", d.tint.round() as i32) as f32).clamp(0.0, 100.0),
-        saturation: (pref_i_def("cam_tune_sat", d.saturation.round() as i32) as f32).clamp(0.0, 200.0),
-        gamma: (pref_i_def("cam_tune_gamma", (d.gamma * 100.0).round() as i32) as f32 / 100.0).clamp(0.5, 3.5),
+        temperature: (tune_pref(front, "temp").unwrap_or(d.temperature.round() as i32) as f32).clamp(0.0, 100.0),
+        tint: (tune_pref(front, "tint").unwrap_or(d.tint.round() as i32) as f32).clamp(0.0, 100.0),
+        saturation: (tune_pref(front, "sat").unwrap_or(d.saturation.round() as i32) as f32).clamp(0.0, 200.0),
+        gamma: (tune_pref(front, "gamma").unwrap_or((d.gamma * 100.0).round() as i32) as f32 / 100.0).clamp(0.5, 3.5),
         iso,
     }
 }
 
-fn save_tuning(t: &Tuning) {
-    set_pref_i("cam_tune_temp", t.temperature.round() as i32);
-    set_pref_i("cam_tune_tint", t.tint.round() as i32);
-    set_pref_i("cam_tune_sat", t.saturation.round() as i32);
-    set_pref_i("cam_tune_gamma", (t.gamma * 100.0).round() as i32);
-    set_pref_i("cam_tune_iso", t.iso as i32);
+fn save_tuning(t: &Tuning, front: bool) {
+    let key = |name: &str| if front { format!("cam_tune_front_{name}") } else { format!("cam_tune_rear_{name}") };
+    set_pref_i(&key("temp"), t.temperature.round() as i32);
+    set_pref_i(&key("tint"), t.tint.round() as i32);
+    set_pref_i(&key("sat"), t.saturation.round() as i32);
+    set_pref_i(&key("gamma"), (t.gamma * 100.0).round() as i32);
+    set_pref_i(&key("iso"), t.iso as i32);
 }
 
 fn push_tuning(c: &Cam, t: Tuning) {
@@ -384,20 +392,39 @@ fn tick() {
     let c = ui.global::<Cam>();
     let app = sh.get_app_id().to_string();
     let is_tune = sh.get_app_open() && app == "camcfg";
-    let tune_switch = ST.with(|st| {
+    if is_tune {
+        let reload = ST.with(|st| {
+            let mut s = st.borrow_mut();
+            let front = s.cams.get(s.idx).map(|c| c.front).unwrap_or(false);
+            if !s.tuning_open || s.tune_front != Some(front) {
+                s.tuning_open = true;
+                s.tune_front = Some(front);
+                Some(front)
+            } else {
+                None
+            }
+        });
+        if let Some(front) = reload {
+            let saved = saved_tuning(front);
+            camera::set_tuning(saved);
+            push_tuning(&c, saved);
+            c.set_tune_status("".into());
+        }
+    } else if ST.with(|st| {
         let mut s = st.borrow_mut();
-        if is_tune && !s.tuning_open {
-            s.tuning_open = true;
-            true
-        } else if !is_tune && s.tuning_open {
+        if s.tuning_open {
             s.tuning_open = false;
+            s.tune_front = None;
             true
         } else {
             false
         }
-    });
-    if tune_switch {
-        let saved = saved_tuning();
+    }) {
+        let front = ST.with(|st| {
+            let s = st.borrow();
+            s.cams.get(s.idx).map(|c| c.front).unwrap_or(false)
+        });
+        let saved = saved_tuning(front);
         camera::set_tuning(saved);
         push_tuning(&c, saved);
         c.set_tune_status("".into());
@@ -480,8 +507,17 @@ fn switch_to(ui: &AppWindow, idx: usize) {
             s.rear = idx;
         }
         s.retry_at = None;
-        ui.global::<Cam>().set_live(false);
+        let front = s.cams[idx].front;
+        if s.tuning_open {
+            s.tune_front = Some(front);
+        }
+        let c = ui.global::<Cam>();
+        c.set_live(false);
         push_labels(ui, &s);
+        let t = saved_tuning(front);
+        camera::set_tuning(t);
+        push_tuning(&c, t);
+        c.set_tune_status("".into());
     });
 }
 
@@ -493,7 +529,16 @@ pub fn wire(ui: &AppWindow, live: bool) {
     }
     let c = ui.global::<Cam>();
     c.set_available(!cams.is_empty());
-    let saved = saved_tuning();
+    ST.with(|st| {
+        let mut s = st.borrow_mut();
+        s.cams = cams;
+        push_labels(ui, &s);
+    });
+    let initial_front = ST.with(|st| {
+        let s = st.borrow();
+        s.cams.get(s.idx).map(|c| c.front).unwrap_or(false)
+    });
+    let saved = saved_tuning(initial_front);
     camera::set_tuning(saved);
     push_tuning(&c, saved);
     c.set_tune_status("".into());
@@ -505,7 +550,11 @@ pub fn wire(ui: &AppWindow, live: bool) {
     });
     c.on_tune_save(|| {
         let t = camera::tuning();
-        save_tuning(&t);
+        let front = ST.with(|st| {
+            let s = st.borrow();
+            s.cams.get(s.idx).map(|c| c.front).unwrap_or(false)
+        });
+        save_tuning(&t, front);
         if let Some(ui) = ui_handle() {
             let c = ui.global::<Cam>();
             push_tuning(&c, t);
@@ -515,17 +564,16 @@ pub fn wire(ui: &AppWindow, live: bool) {
     c.on_tune_reset(|| {
         let t = Tuning::default();
         camera::set_tuning(t);
-        save_tuning(&t);
+        let front = ST.with(|st| {
+            let s = st.borrow();
+            s.cams.get(s.idx).map(|c| c.front).unwrap_or(false)
+        });
+        save_tuning(&t, front);
         if let Some(ui) = ui_handle() {
             let c = ui.global::<Cam>();
             push_tuning(&c, t);
             c.set_tune_status(crate::i18n::tr("Defaults restored").into());
         }
-    });
-    ST.with(|st| {
-        let mut s = st.borrow_mut();
-        s.cams = cams;
-        push_labels(ui, &s);
     });
     if let Some(p) = camera::latest() {
         // the thumbnail of the newest photo, small, off the interface thread
@@ -570,35 +618,57 @@ pub fn wire(ui: &AppWindow, live: bool) {
     c.set_aspect(pref_i("cam_aspect").clamp(0, 1));
     c.set_grid(pref_i("cam_grid") == 1);
     c.set_level(pref_i("cam_level") == 1);
-    let focus_manual = pref_i("cam_focus_manual") == 1;
-    let focus_pos = pref_i_def("cam_focus_pos", 512).clamp(0, 1023) as u32;
-    push_focus(&c, focus_manual, focus_pos);
-    camera::set_focus_manual(if focus_manual { Some(focus_pos) } else { None });
-    c.on_focus_toggle(|| {
+    c.on_focus_at(|u, v, land| {
         let Some(ui) = ui_handle() else { return };
         let c = ui.global::<Cam>();
-        let manual = !c.get_focus_manual();
-        let pos = (c.get_focus() * 1023.0).round().clamp(0.0, 1023.0) as u32;
-        set_pref_i("cam_focus_manual", manual as i32);
-        if manual {
-            set_pref_i("cam_focus_pos", pos as i32);
-            camera::set_focus_manual(Some(pos));
-        } else {
-            camera::autofocus_request();
-        }
-        push_focus(&c, manual, pos);
-    });
-    c.on_focus_change(|v| {
-        let Some(ui) = ui_handle() else { return };
-        let c = ui.global::<Cam>();
+        let u = u.clamp(0.0, 1.0);
+        let v = v.clamp(0.0, 1.0);
+        c.set_focus_x(u);
+        c.set_focus_y(v);
+        c.set_focus_ring(true);
+        FOCUS_RING_TIMER.with(|slot| {
+            let timer = slint::Timer::default();
+            timer.start(slint::TimerMode::SingleShot, Duration::from_millis(1300), || {
+                if let Some(ui) = ui_handle() {
+                    ui.global::<Cam>().set_focus_ring(false);
+                }
+            });
+            *slot.borrow_mut() = Some(timer);
+        });
         if !c.get_can_focus() {
             return;
         }
-        let pos = (v.clamp(0.0, 1.0) * 1023.0).round() as u32;
-        set_pref_i("cam_focus_manual", 1);
-        set_pref_i("cam_focus_pos", pos as i32);
-        camera::set_focus_manual(Some(pos));
-        push_focus(&c, true, pos);
+        let Some((cam, ui_rot, zoom_pct, aspect)) = ST.with(|st| {
+            let s = st.borrow();
+            let cam = s.cams.get(s.idx)?.clone();
+            Some((cam, s.ui_rot, camera::zoom(), c.get_aspect()))
+        }) else {
+            return;
+        };
+        let rot = total_rot(&cam, ui_rot);
+        let mw = (cam.max.0.max(2) & !1) as f32;
+        let mh = (cam.max.1.max(2) & !1) as f32;
+        let (ow, oh) = ((mw / 2.0).max(1.0), (mh / 2.0).max(1.0));
+        let (dw, dh) = if rot == 90 || rot == 270 { (oh, ow) } else { (ow, oh) };
+        let frame_aspect = dw / dh;
+        let box_aspect = if aspect == 1 {
+            if land { 16.0 / 9.0 } else { 9.0 / 16.0 }
+        } else if land {
+            4.0 / 3.0
+        } else {
+            3.0 / 4.0
+        };
+        // image-fit: cover in the Camera app preview: convert the tap on the
+        // picture box to the corresponding point of the upright frame
+        let (uf, vf) = if frame_aspect > box_aspect {
+            let frac = box_aspect / frame_aspect;
+            ((1.0 - frac) / 2.0 + u * frac, v)
+        } else {
+            let frac = frame_aspect / box_aspect;
+            (u, (1.0 - frac) / 2.0 + v * frac)
+        };
+        let (ru, rv) = camera::preview_point_to_raw(&cam, rot, preview_mirror(&cam, ui_rot), zoom_pct, uf, vf);
+        camera::focus_at(ru, rv);
     });
     c.on_timer_next(|| {
         let Some(ui) = ui_handle() else { return };

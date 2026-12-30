@@ -42,7 +42,9 @@ apply_base_route() {
 	amixer -c 0 cset name="HPR Mux" "LoudSPK Playback" >/dev/null 2>&1 || true
 	amixer -c 0 cset name="Speaker Switch" off >/dev/null 2>&1 || true
 	amixer -c 0 sset Speaker off >/dev/null 2>&1 || true
-	amixer -c 0 sset Headphone 10 >/dev/null 2>&1 || true
+	# +8 dB analog HPL/HPR headroom: the softvol master spans 0..100% of
+	# attenuation so its top reaches the original maximum loudness.
+	amixer -c 0 sset Headphone 18 >/dev/null 2>&1 || true
 	amixer -c 0 sset Lineout 10 >/dev/null 2>&1 || true
 	# Analog microphone on AIN0 (AIN1 is silent on this board)
 	amixer -c 0 cset name="Mic Type Mux" ACC >/dev/null 2>&1 || true
@@ -179,10 +181,11 @@ TICK=0
 while true; do
 	ensure_asound
 	TICK=$((TICK + 1))
-	# Keep the analog HPL/HPR/Lineout gain at 0 dB (10/18); the shell uses
-	# the Cheip Master softvol. Re-assert after old fallbacks or voice calls.
+	# Keep the HPL/HPR analog gain at +8 dB (18/18), the original top
+	# loudness; the shell attenuates with the Cheip Master softvol over
+	# 0..100%. Re-assert after old fallbacks or voice calls.
 	if [ $((TICK % 5)) -eq 0 ] && ! voice_active; then
-		amixer -q -c 0 sset Headphone 10 >/dev/null 2>&1 || true
+		amixer -q -c 0 sset Headphone 18 >/dev/null 2>&1 || true
 		amixer -q -c 0 sset Lineout 10 >/dev/null 2>&1 || true
 	fi
 	want=$(route_want)

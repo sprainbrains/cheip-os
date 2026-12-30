@@ -698,11 +698,6 @@ export component CameraApp inherits Rectangle {
         icon: Icons.apps; lit: Cam.grid;
         clicked => { Cam.grid-toggle(); }
     }
-    if !Cam.recording && Cam.can-focus: CamChip {
-        x: root.land ? 10px : 10px + (root.f + 3) * root.step; y: root.land ? 32px + (root.f + 3) * root.step : 32px;
-        label: Cam.focus-manual ? "MF" : "AF"; lit: Cam.focus-manual;
-        clicked => { Cam.focus-toggle(); }
-    }
     if !Shell.lock-camera: AppGear { x: root.land ? root.cx - 22px : root.width - 54px; y: 32px; app: "camera"; tint: #fff; }
 
     // room for the picture
@@ -723,6 +718,16 @@ export component CameraApp inherits Rectangle {
         if Cam.live: Image {
             width: parent.width; height: parent.height;
             source: Cam.frame; image-fit: cover;
+        }
+        // tap anywhere on the picture to focus on that subject (rear VCM)
+        focus-ta := TouchArea {
+            enabled: Cam.can-focus && Cam.live && !Cam.recording && !Cam.busy;
+            clicked => { Cam.focus-at(self.mouse-x / max(1px, self.width), self.mouse-y / max(1px, self.height), root.land); }
+        }
+        if Cam.can-focus && Cam.focus-ring: Rectangle {
+            x: Cam.focus-x * parent.width - 34px; y: Cam.focus-y * parent.height - 34px;
+            width: 68px; height: 68px; border-radius: 10px;
+            border-width: 2px; border-color: Theme.primary; background: transparent;
         }
         // rule of thirds
         if Cam.grid: Rectangle {
@@ -879,7 +884,16 @@ export component CamTuneApp inherits Rectangle {
             spacing: 7px; alignment: start;
             HorizontalLayout {
                 height: 42px; spacing: 10px;
-                Text { text: @tr("Camera tuning"); color: Theme.on-surface; font-family: Theme.display; font-size: 24px; font-weight: 600; vertical-alignment: center; }
+                Text {
+                    text: Cam.front ? @tr("Front camera tuning") : @tr("Rear camera tuning");
+                    color: Theme.on-surface; font-family: Theme.display; font-size: 24px; font-weight: 600; vertical-alignment: center;
+                }
+            }
+            Text {
+                width: parent.width; height: 20px;
+                text: Cam.front ? @tr("ISO and colour are saved separately for the front camera") : @tr("ISO and colour are saved separately for the rear camera");
+                color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px;
+                horizontal-alignment: center; vertical-alignment: center;
             }
             Rectangle {
                 height: root.width < root.height ? min(230px, root.width * 0.68) : 150px;
@@ -936,25 +950,9 @@ export component CamTuneApp inherits Rectangle {
                 key: "iso";
                 changed(k, v) => { Cam.tune-change(k, v); }
             }
-            if Cam.can-focus: HorizontalLayout {
-                height: 44px; spacing: 10px; alignment: start;
-                Text { text: @tr("Focus mode"); color: Theme.on-surface; font-family: Theme.body; font-size: 15px; font-weight: 600; vertical-alignment: center; }
-                PillButton {
-                    label: Cam.focus-manual ? @tr("Manual") : @tr("Auto");
-                    solid: Cam.focus-manual;
-                    clicked => { Cam.focus-toggle(); }
-                }
-            }
-            if Cam.can-focus: TuneRow {
-                label: @tr("Focus (near / far)");
-                value: Cam.focus-label;
-                val <=> Cam.focus;
-                key: "focus";
-                changed(k, v) => { Cam.focus-change(v); }
-            }
-            if Cam.front && !Cam.can-focus: Text {
-                width: parent.width; height: 22px;
-                text: @tr("Front camera has fixed focus");
+            Text {
+                width: parent.width; height: 24px;
+                text: Cam.can-focus ? @tr("Tap the picture in the Camera app to focus on a subject") : @tr("Front camera has fixed focus");
                 color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px;
                 horizontal-alignment: center; vertical-alignment: center;
             }

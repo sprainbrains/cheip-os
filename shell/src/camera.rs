@@ -33,28 +33,20 @@ pub fn zoom() -> u32 {
 }
 
 
-/// Rear camera VCM (DW9714 at 0x0c on the IMX214 I2C bus). `u32::MAX`
-/// means continuous auto focus; any other value is a manual lens position
-/// 0..1023. `FOCUS_GEN` wakes the running preview when the mode changes.
-static FOCUS_MANUAL: AtomicU32 = AtomicU32::new(u32::MAX);
+/// Tap-to-focus point in normalized raw sensor coordinates (0..1). `FOCUS_GEN`
+/// wakes the running preview and restarts the contrast sweep around the point.
+static FOCUS_POINT: std::sync::Mutex<(f32, f32)> = std::sync::Mutex::new((0.5, 0.5));
 static FOCUS_GEN: AtomicU32 = AtomicU32::new(0);
 
-pub fn focus_manual() -> Option<u32> {
-    match FOCUS_MANUAL.load(Ordering::Relaxed) {
-        u32::MAX => None,
-        p => Some(p.min(1023)),
+pub fn focus_at(u: f32, v: f32) {
+    if let Ok(mut p) = FOCUS_POINT.lock() {
+        *p = (u.clamp(0.0, 1.0), v.clamp(0.0, 1.0));
     }
-}
-
-pub fn set_focus_manual(pos: Option<u32>) {
-    FOCUS_MANUAL.store(pos.map(|p| p.min(1023)).unwrap_or(u32::MAX), Ordering::Relaxed);
     FOCUS_GEN.fetch_add(1, Ordering::Relaxed);
 }
 
-/// Ask a running camera preview to run a fresh contrast autofocus sweep.
-pub fn autofocus_request() {
-    FOCUS_MANUAL.store(u32::MAX, Ordering::Relaxed);
-    FOCUS_GEN.fetch_add(1, Ordering::Relaxed);
+pub fn focus_point() -> (f32, f32) {
+    *FOCUS_POINT.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 pub fn focus_available(cam: &CamInfo) -> bool {
@@ -404,6 +396,31 @@ pub enum Mirror {
     Vertical,
 }
 
+/// Map a normalized point of the displayed upright preview frame back to the
+/// normalized coordinates of the raw sensor frame, accounting for the digital
+/// zoom crop, the rotation and the preview mirror.
+pub fn preview_point_to_raw(cam: &CamInfo, rot: u32, mirror: Mirror, zoom_pct: u32, u: f32, v: f32) -> (f32, f32) {
+    let z = (zoom_pct.max(100) as f32) / 100.0;
+    let ou = 0.5 + (u.clamp(0.0, 1.0) - 0.5) / z;
+    let ov = 0.5 + (v.clamp(0.0, 1.0) - 0.5) / z;
+    let mw = (cam.max.0.max(2) & !1) as f32;
+    let mh = (cam.max.1.max(2) & !1) as f32;
+    let (ow, oh) = ((mw / 2.0).max(1.0), (mh / 2.0).max(1.0));
+    let rot = (rot / 90 * 90) % 360;
+    let (dw, dh) = if rot == 90 || rot == 270 { (oh, ow) } else { (ow, oh) };
+    let ox = (ou.clamp(0.0, 1.0) * dw).min(dw - 1.0);
+    let oy = (ov.clamp(0.0, 1.0) * dh).min(dh - 1.0);
+    let ux = if mirror == Mirror::Horizontal { dw - 1.0 - ox } else { ox };
+    let uy = if mirror == Mirror::Vertical { dh - 1.0 - oy } else { oy };
+    let (sx, sy) = match rot {
+        90 => (uy, oh - 1.0 - ux),
+        180 => (ow - 1.0 - ux, oh - 1.0 - uy),
+        270 => (ow - 1.0 - uy, ux),
+        _ => (ux, uy),
+    };
+    (((sx + 0.5) / ow).clamp(0.0, 1.0), ((sy + 0.5) / oh).clamp(0.0, 1.0))
+}
+
 /// Turn an RGBA frame `deg` clockwise, then mirror along `mirror`.
 /// In small squares: a quarter turn that walks whole lines misses the cache
 /// at every pixel, and on a slow CPU that alone held the preview at 4 fps.
@@ -676,7 +693,6 @@ mod real {
         front: bool,
         started: bool,
         gen: u32,
-        manual_seen: Option<u32>,
         phase: u8, // 0 idle, 1 coarse, 2 fine
         pos: i32,
         step: i32,
@@ -695,7 +711,6 @@ mod real {
                 front: !super::focus_available(cam),
                 started: false,
                 gen: u32::MAX,
-                manual_seen: None,
                 phase: 0,
                 pos: 0,
                 step: 0,
@@ -727,21 +742,9 @@ mod real {
                 return;
             }
             let gen = super::FOCUS_GEN.load(Ordering::Relaxed);
-            if let Some(manual) = super::focus_manual() {
-                if !self.started || self.gen != gen || self.manual_seen != Some(manual) {
-                    self.started = true;
-                    self.gen = gen;
-                    self.manual_seen = Some(manual);
-                    self.phase = 0;
-                    self.pos = manual as i32;
-                    super::focus_apply(cam, manual);
-                }
-                return;
-            }
-            if !self.started || self.gen != gen || self.manual_seen.is_some() {
+            if !self.started || self.gen != gen {
                 self.started = true;
                 self.gen = gen;
-                self.manual_seen = None;
                 self.start_sweep(cam);
                 return;
             }
@@ -757,7 +760,7 @@ mod real {
                     return;
                 }
             }
-            let score = raw_sharpness(raw, w, h);
+            let score = raw_sharpness(raw, w, h, super::focus_point());
             if self.phase == 0 {
                 if score > self.peak_score {
                     self.peak_score = score;
@@ -807,17 +810,25 @@ mod real {
         }
     }
 
+    /// Contrast score inside the focus rectangle centred on the tapped raw
+    /// point (normalized 0..1). The box is a quarter of the smaller dimension.
     #[inline]
-    fn raw_sharpness(raw: &[u8], w: u32, h: u32) -> u64 {
+    fn raw_sharpness(raw: &[u8], w: u32, h: u32, point: (f32, f32)) -> u64 {
         let ws = w as usize;
         let hs = h as usize;
-        if ws < 8 || hs < 8 || raw.len() < ws * hs * 2 {
+        if ws < 16 || hs < 16 || raw.len() < ws * hs * 2 {
             return 0;
         }
-        let x0 = ws / 4;
-        let x1 = ws * 3 / 4;
-        let y0 = hs / 4;
-        let y1 = hs * 3 / 4;
+        let cx = (point.0.clamp(0.0, 1.0) * ws as f32) as usize;
+        let cy = (point.1.clamp(0.0, 1.0) * hs as f32) as usize;
+        let half = (ws.min(hs) / 8).max(16);
+        let x0 = cx.saturating_sub(half).max(1);
+        let x1 = cx.saturating_add(half).min(ws - 1);
+        let y0 = cy.saturating_sub(half).max(1);
+        let y1 = cy.saturating_add(half).min(hs - 1);
+        if x1 <= x0 + 1 || y1 <= y0 {
+            return 0;
+        }
         let mut sum = 0u64;
         let mut y = y0;
         while y < y1 {
@@ -2368,6 +2379,22 @@ mod tests {
         assert_eq!((t.temperature, t.tint, t.saturation, t.gamma, t.iso), (100.0, 0.0, 200.0, 3.5, 100));
         super::set_tuning(d);
         assert_eq!(super::tuning(), d);
+    }
+
+    #[test]
+    fn preview_tap_maps_back_to_sensor_point() {
+        let cam = super::CamInfo {
+            id: String::new(),
+            front: false,
+            rotation: 90,
+            model: String::new(),
+            max: (1920, 1080),
+            dev: None,
+        };
+        let (u, v) = super::preview_point_to_raw(&cam, 90, super::Mirror::None, 100, 0.5, 0.5);
+        assert!((u - 0.5).abs() < 0.01 && (v - 0.5).abs() < 0.01, "{u} {v}");
+        let (u, v) = super::preview_point_to_raw(&cam, 90, super::Mirror::None, 100, 0.0, 0.0);
+        assert!(u < 0.02 && v > 0.97, "{u} {v}");
     }
 
     #[test]

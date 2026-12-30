@@ -3,6 +3,9 @@
 //! NCI 2.0 directly over /dev/i2c-3 and /dev/gpiochip0, discovers NFC-A tags
 //! in polling mode and decodes their Type 2 (T2T) or ISO-DEP (T4T) NDEF.
 
+#[cfg(feature = "native")]
+use crate::i18n::tr;
+
 #[cfg(not(feature = "native"))]
 pub fn available() -> bool {
     false
@@ -139,6 +142,76 @@ mod hw {
 
 #[cfg(feature = "native")]
 impl Nci {
+    /// NXP_EXT_TVDD_CFG_2 from the stock libnfc-nxp.conf (NCI 2.0 CORE_SET_CONFIG).
+    const CFG_NXP_EXT_TVDD_CFG_2: &[u8] = &[
+        0x20, 0x02, 0x0f, 0x01, 0xa0, 0x0e, 0x0b, 0x11, 0x01, 0x01, 0x01, 0x00, 0x00, 0x00, 0x40, 0x00,
+        0xd0, 0x0c,
+    ];
+    /// NXP_CORE_CONF from the stock libnfc-nxp.conf (NCI 2.0 CORE_SET_CONFIG).
+    const CFG_NXP_CORE_CONF: &[u8] = &[
+        0x20, 0x02, 0x31, 0x0f, 0x85, 0x01, 0x01, 0x28, 0x01, 0x00, 0x21, 0x01, 0x00, 0x30, 0x01, 0x08,
+        0x31, 0x01, 0x03, 0x32, 0x01, 0x60, 0x38, 0x01, 0x01, 0x33, 0x04, 0x01, 0x02, 0x03, 0x04, 0x54,
+        0x01, 0x06, 0x50, 0x01, 0x02, 0x5b, 0x01, 0x00, 0x80, 0x01, 0x01, 0x81, 0x01, 0x01, 0x82, 0x01,
+        0x0e, 0x18, 0x01, 0x01,
+    ];
+    /// NXP_CORE_CONF_EXTN from the stock libnfc-nxp.conf (NCI 2.0 CORE_SET_CONFIG).
+    const CFG_NXP_CORE_CONF_EXTN: &[u8] = &[
+        0x20, 0x02, 0x09, 0x02, 0xa0, 0x5e, 0x01, 0x01, 0xa0, 0x40, 0x01, 0x00,
+    ];
+    /// NXP_NFC_PROFILE_EXTN from the stock libnfc-nxp.conf (NCI 2.0 CORE_SET_CONFIG).
+    const CFG_NXP_NFC_PROFILE_EXTN: &[u8] = &[
+        0x20, 0x02, 0x05, 0x01, 0xa0, 0x44, 0x01, 0x00,
+    ];
+    /// NXP_RF_CONF_BLK_1 from the stock libnfc-nxp.conf (NCI 2.0 CORE_SET_CONFIG).
+    const CFG_NXP_RF_CONF_BLK_1: &[u8] = &[
+        0x20, 0x02, 0x4c, 0x09, 0xa0, 0x0d, 0x03, 0x78, 0x0d, 0x02, 0xa0, 0x0d, 0x03, 0x78, 0x14, 0x02,
+        0xa0, 0x0d, 0x06, 0x4c, 0x44, 0x65, 0x09, 0x00, 0x00, 0xa0, 0x0d, 0x06, 0x4c, 0x2d, 0x05, 0x35,
+        0x1e, 0x01, 0xa0, 0x0d, 0x06, 0x82, 0x4a, 0x55, 0x07, 0x00, 0x07, 0xa0, 0x0d, 0x06, 0x44, 0x44,
+        0x03, 0x04, 0xc4, 0x00, 0xa0, 0x0d, 0x06, 0x46, 0x30, 0x50, 0x00, 0x18, 0x00, 0xa0, 0x0d, 0x06,
+        0x48, 0x30, 0x50, 0x00, 0x18, 0x00, 0xa0, 0x0d, 0x06, 0x4a, 0x30, 0x50, 0x00, 0x08, 0x00,
+    ];
+    /// NXP_RF_CONF_BLK_2 from the stock libnfc-nxp.conf (NCI 2.0 CORE_SET_CONFIG).
+    const CFG_NXP_RF_CONF_BLK_2: &[u8] = &[
+        0x20, 0x02, 0x1e, 0x03, 0xa0, 0x38, 0x04, 0x24, 0x10, 0x0b, 0x00, 0xa0, 0xaa, 0x04, 0x38, 0x04,
+        0x98, 0x08, 0xa0, 0xaf, 0x0c, 0x83, 0xd5, 0x78, 0x80, 0x00, 0x83, 0xd5, 0x78, 0x80, 0x00, 0x77,
+        0x08,
+    ];
+    /// NXP_RF_CONF_BLK_3 from the stock libnfc-nxp.conf (NCI 2.0 CORE_SET_CONFIG).
+    const CFG_NXP_RF_CONF_BLK_3: &[u8] = &[
+        0x20, 0x02, 0x5b, 0x01, 0xa0, 0x0b, 0x57, 0xf1, 0x91, 0x90, 0x50, 0x0f, 0x4e, 0x00, 0x4b, 0x15,
+        0xb7, 0xaa, 0x4b, 0x1f, 0xa7, 0x99, 0x61, 0x9f, 0x97, 0x99, 0x6c, 0x9f, 0x97, 0x99, 0x6f, 0x9f,
+        0x97, 0x99, 0x7a, 0x9f, 0x97, 0x00, 0x7c, 0x9f, 0x07, 0x00, 0x87, 0x1f, 0x07, 0x00, 0x8c, 0x9f,
+        0x07, 0x00, 0x94, 0x9f, 0x07, 0x00, 0x97, 0x9f, 0x07, 0x00, 0xa2, 0x9f, 0x04, 0x00, 0xa4, 0x9f,
+        0x04, 0x00, 0xaf, 0x9f, 0x04, 0x00, 0xb1, 0x9f, 0x04, 0x00, 0xbc, 0x9f, 0x02, 0x00, 0xc5, 0x9f,
+        0x00, 0x00, 0xcc, 0x9f, 0x00, 0x00, 0xd7, 0x1f, 0x00, 0x00, 0xe2, 0x1f, 0x00, 0x00,
+    ];
+    /// NXP_RF_CONF_BLK_4 from the stock libnfc-nxp.conf (NCI 2.0 CORE_SET_CONFIG).
+    const CFG_NXP_RF_CONF_BLK_4: &[u8] = &[
+        0x20, 0x02, 0x98, 0x01, 0xa0, 0x34, 0x94, 0x23, 0x04, 0x18, 0xcb, 0x00, 0x00, 0x59, 0x01, 0x00,
+        0xd9, 0x01, 0x00, 0x44, 0x02, 0x00, 0xa5, 0x02, 0x00, 0x78, 0x03, 0x00, 0x45, 0x04, 0x00, 0x20,
+        0x05, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06,
+        0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00,
+        0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77,
+        0x06, 0x00, 0x18, 0xcb, 0x00, 0x00, 0x59, 0x01, 0x00, 0xd9, 0x01, 0x00, 0x44, 0x02, 0x00, 0xa5,
+        0x02, 0x00, 0x78, 0x03, 0x00, 0x45, 0x04, 0x00, 0x20, 0x05, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06,
+        0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00,
+        0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77,
+        0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00, 0x77, 0x06, 0x00,
+    ];
+    /// NXP_RF_CONF_BLK_5 from the stock libnfc-nxp.conf (NCI 2.0 CORE_SET_CONFIG).
+    const CFG_NXP_RF_CONF_BLK_5: &[u8] = &[
+        0x20, 0x02, 0xa4, 0x01, 0xa0, 0xa9, 0xa0, 0x00, 0xc1, 0x00, 0x0a, 0x01, 0x80, 0x41, 0x0a, 0x02,
+        0x81, 0x83, 0x0a, 0x03, 0xc0, 0x42, 0x06, 0x04, 0x80, 0x46, 0x06, 0x05, 0xc3, 0x01, 0x03, 0x06,
+        0xc2, 0x05, 0x03, 0x07, 0xc2, 0x4a, 0x03, 0x08, 0x41, 0x00, 0x0a, 0x08, 0xc0, 0xd4, 0x06, 0x08,
+        0xc3, 0x8b, 0x03, 0x09, 0x01, 0x82, 0x0a, 0x09, 0xc3, 0x92, 0x03, 0x0a, 0x40, 0x02, 0x06, 0x0a,
+        0xc4, 0xcc, 0x03, 0x0b, 0x00, 0x06, 0x06, 0x0b, 0x40, 0xd4, 0x03, 0x0c, 0x44, 0x00, 0x03, 0x0d,
+        0x42, 0x04, 0x03, 0x0e, 0x42, 0x48, 0x03, 0x0f, 0x43, 0x50, 0x03, 0x10, 0x43, 0x91, 0x03, 0x11,
+        0x44, 0x95, 0x03, 0x12, 0x46, 0x8e, 0x01, 0x13, 0x47, 0xc4, 0x01, 0x14, 0x48, 0xca, 0x01, 0x15,
+        0x49, 0xd0, 0x01, 0x16, 0x4b, 0xd4, 0x01, 0x17, 0x4d, 0xd6, 0x01, 0x18, 0x49, 0x72, 0x03, 0x19,
+        0x4e, 0x68, 0x01, 0x1a, 0x52, 0x70, 0x01, 0x1b, 0x53, 0x74, 0x01, 0x1c, 0x54, 0xb4, 0x01, 0x1d,
+        0x52, 0xea, 0x01, 0x1e, 0x53, 0xf0, 0x01, 0x1f, 0x53, 0xf0, 0x00, 0x1f, 0x53, 0xf0, 0x00, 0x1f,
+        0x53, 0xf0, 0x00, 0x1f, 0x53, 0xf0, 0x00,
+    ];
     const ADDR: u16 = 0x28;
     const VEN_LINE: u32 = 178;
     const FW_LINE: u32 = 166;
@@ -261,6 +334,17 @@ impl Nci {
         }
     }
 
+    fn send_cfg(&mut self, name: &str, pkt: &[u8]) -> Result<(), String> {
+        // The stock configuration blocks are complete NCI CORE_SET_CONFIG_CMD
+        // packets (header, parameter count and TLVs included): send verbatim.
+        self.write_raw(pkt)?;
+        let st = self.wait_rsp(0, 2, 800)?;
+        if st != 0 {
+            return Err(format!("CORE_SET_CONFIG {name} failed: {st:02x}"));
+        }
+        Ok(())
+    }
+
     fn init(&mut self) -> Result<(), String> {
         self.set_power(false);
         std::thread::sleep(std::time::Duration::from_millis(25));
@@ -275,12 +359,12 @@ impl Nci {
             }
             let _ = self.read_packet();
         }
-        // CORE_RESET_CMD (keep configuration)
-        self.send_cmd(0, 0, &[0x00])?;
+        // CORE_RESET_CMD, reset configuration: start from a known state.
+        self.send_cmd(0, 0, &[0x01])?;
         let start = std::time::Instant::now();
         let mut got_rsp = false;
         let mut got_ntf = false;
-        while start.elapsed().as_millis() < 1500 && !(got_rsp && got_ntf) {
+        while start.elapsed().as_millis() < 2000 && !(got_rsp && got_ntf) {
             let Some(p) = self.wait_packet(150)? else { continue };
             if p.len() < 3 {
                 continue;
@@ -301,12 +385,24 @@ impl Nci {
         if !got_rsp {
             return Err("no CORE_RESET response".into());
         }
-        // CORE_INIT_CMD
-        self.send_cmd(0, 1, &[])?;
+        // CORE_INIT_CMD: NCI 2.0 carries two zero feature bytes.
+        self.send_cmd(0, 1, &[0x00, 0x00])?;
         let st = self.wait_rsp(0, 1, 1200)?;
         if st != 0 {
             return Err(format!("CORE_INIT failed: {st:02x}"));
         }
+        // NXP RF/clock/PMU configuration from the stock libnfc-nxp.conf.
+        // Without TVDD/RF config the PN553 acknowledges discovery but never
+        // energises the field or reports targets.
+        self.send_cfg("TVDD", Self::CFG_NXP_EXT_TVDD_CFG_2)?;
+        self.send_cfg("CORE", Self::CFG_NXP_CORE_CONF)?;
+        self.send_cfg("CORE_EXTN", Self::CFG_NXP_CORE_CONF_EXTN)?;
+        self.send_cfg("NFC_PROFILE", Self::CFG_NXP_NFC_PROFILE_EXTN)?;
+        self.send_cfg("RF1", Self::CFG_NXP_RF_CONF_BLK_1)?;
+        self.send_cfg("RF2", Self::CFG_NXP_RF_CONF_BLK_2)?;
+        self.send_cfg("RF3", Self::CFG_NXP_RF_CONF_BLK_3)?;
+        self.send_cfg("RF4", Self::CFG_NXP_RF_CONF_BLK_4)?;
+        self.send_cfg("RF5", Self::CFG_NXP_RF_CONF_BLK_5)?;
         // RF_DISCOVER_MAP_CMD: map the polling protocols to their interfaces
         // (mode 0x01 = poll; T1T/T2T/T3T/T5T -> frame, ISO-DEP -> ISO-DEP).
         let map = [0x05u8, 0x01, 0x01, 0x01, 0x02, 0x01, 0x01, 0x03, 0x01, 0x01, 0x04, 0x01, 0x02, 0x06, 0x01, 0x01];
@@ -439,6 +535,7 @@ impl Nci {
             self.init()?;
         }
         let start = std::time::Instant::now();
+        let mut found: Vec<(u8, u8, u8, Vec<u8>)> = Vec::new();
         loop {
             let elapsed = start.elapsed().as_millis() as u64;
             if elapsed >= timeout_ms {
@@ -452,7 +549,8 @@ impl Nci {
             let g = p[0] & 0x0f;
             let o = p[1];
             if mt == 3 && g == 1 && o == 3 {
-                // RF_DISCOVER_NTF
+                // RF_DISCOVER_NTF: discovery id, protocol, technology/mode,
+                // technology-specific parameters length, parameters, ntf type.
                 if p.len() < 8 {
                     continue;
                 }
@@ -460,13 +558,29 @@ impl Nci {
                 let protocol = p[4];
                 let tech = p[5];
                 let tlen = p[6] as usize;
-                let params = p.get(7..7 + tlen).unwrap_or(&[]);
-                if !params.is_empty() {
-                    let ntf_type = *p.get(7 + tlen).unwrap_or(&0);
-                    let _ = ntf_type;
+                let end = 7 + tlen;
+                if end > p.len() {
+                    continue;
                 }
+                let params = &p[7..end];
+                let ntf_type = *p.get(end).unwrap_or(&0);
                 let (uid, _sens, _sel) = parse_nfca_params(tech, params);
                 eprintln!("cheip-shell: NFC target protocol {protocol:02x} tech {tech:02x} uid {}", fmt_uid(&uid));
+                if found.iter().all(|c| c.0 != disc_id || c.1 != protocol) {
+                    found.push((disc_id, protocol, tech, params.to_vec()));
+                }
+                // MORE (0x02): more notifications for the same tag follow.
+                if ntf_type == 0x02 {
+                    continue;
+                }
+                // Prefer ISO-DEP when a tag exposes both Type 2 and Type 4.
+                if let Some(pos) = found.iter().position(|c| c.1 == 0x04) {
+                    found.swap(0, pos);
+                }
+                let Some((disc_id, protocol, tech, params)) = found.drain(..).next() else {
+                    continue;
+                };
+                let (uid, _, _) = parse_nfca_params(tech, &params);
                 if self.select_target(disc_id, protocol).is_err() {
                     self.deactivate_and_restart();
                     continue;
@@ -484,7 +598,12 @@ impl Nci {
                 let rf_prot = act[5];
                 let act_tech = act[6];
                 let tech_len = act[9] as usize;
-                let tech_params = act.get(10..10 + tech_len).unwrap_or(&[]);
+                let tech_end = 10 + tech_len;
+                if tech_end > act.len() {
+                    self.deactivate_and_restart();
+                    continue;
+                }
+                let tech_params = &act[10..tech_end];
                 let (uid2, _, _) = parse_nfca_params(act_tech, tech_params);
                 let uid = if uid2.is_empty() { uid } else { uid2 };
                 let res = self.read_tag(rf_prot, rf_intf, act_tech, &uid);
@@ -503,25 +622,25 @@ impl Nci {
     fn read_tag(&mut self, protocol: u8, interface: u8, tech: u8, uid: &[u8]) -> Result<TagInfo, String> {
         let uid_s = fmt_uid(uid);
         let tech_s = match protocol {
-            0x01 => "NFC-A · T1T".to_string(),
-            0x02 => "NFC-A · Type 2".to_string(),
-            0x03 => "NFC-F · Type 3".to_string(),
-            0x04 => "NFC-A/B · ISO-DEP (Type 4)".to_string(),
-            0x06 => "NFC-V · Type 5".to_string(),
-            _ if tech == 0x00 => "NFC-A".to_string(),
+            0x01 => tr("NFC-A · T1T"),
+            0x02 => tr("NFC-A · Type 2"),
+            0x03 => tr("NFC-F · Type 3"),
+            0x04 => tr("NFC-A/B · ISO-DEP (Type 4)"),
+            0x06 => tr("NFC-V · Type 5"),
+            _ if tech == 0x00 => tr("NFC-A"),
             _ => format!("NFC protocol {protocol:02x}"),
         };
         if protocol == 0x04 || interface == 0x02 {
             match self.read_type4() {
                 Ok(Some(text)) => {
                     let summary = first_line(&text);
-                    return Ok(TagInfo { summary, text, uid: uid_s, tech: tech_s, title: "NDEF tag".into() });
+                    return Ok(TagInfo { summary, text, uid: uid_s, tech: tech_s, title: tr("NDEF tag") });
                 }
                 Ok(None) => {
-                    return Ok(TagInfo { summary: format!("ISO-DEP tag · {}", tech_s), text: "No readable NDEF message on this tag.".into(), uid: uid_s, tech: tech_s, title: "NFC tag".into() });
+                    return Ok(TagInfo { summary: format!("{} · {}", tr("ISO-DEP tag"), tech_s), text: tr("No readable NDEF message on this tag."), uid: uid_s, tech: tech_s, title: tr("NFC tag") });
                 }
                 Err(_) => {
-                    return Ok(TagInfo { summary: format!("Tag detected · {}", tech_s), text: "Could not read the NDEF message.".into(), uid: uid_s, tech: tech_s, title: "NFC tag".into() });
+                    return Ok(TagInfo { summary: format!("{} · {}", tr("Tag detected"), tech_s), text: tr("Could not read the NDEF message."), uid: uid_s, tech: tech_s, title: tr("NFC tag") });
                 }
             }
         }
@@ -530,17 +649,17 @@ impl Nci {
             match self.read_type2() {
                 Ok(Some(text)) => {
                     let summary = first_line(&text);
-                    return Ok(TagInfo { summary, text, uid: uid_s, tech: tech_s, title: "NDEF tag".into() });
+                    return Ok(TagInfo { summary, text, uid: uid_s, tech: tech_s, title: tr("NDEF tag") });
                 }
                 Ok(None) => {
-                    return Ok(TagInfo { summary: format!("NFC tag · {}", uid_s), text: "No NDEF message on this tag.".into(), uid: uid_s, tech: tech_s, title: "NFC tag".into() });
+                    return Ok(TagInfo { summary: format!("{} · {}", tr("NFC tag"), uid_s), text: tr("No NDEF message on this tag."), uid: uid_s, tech: tech_s, title: tr("NFC tag") });
                 }
                 Err(_) => {
-                    return Ok(TagInfo { summary: format!("NFC tag · {}", uid_s), text: "Tag detected. Hold it still to read its content.".into(), uid: uid_s, tech: tech_s, title: "NFC tag".into() });
+                    return Ok(TagInfo { summary: format!("{} · {}", tr("NFC tag"), uid_s), text: tr("Tag detected. Hold it still to read its content."), uid: uid_s, tech: tech_s, title: tr("NFC tag") });
                 }
             }
         }
-        Ok(TagInfo { summary: format!("NFC tag · {}", uid_s), text: "Tag detected.".into(), uid: uid_s, tech: tech_s, title: "NFC tag".into() })
+        Ok(TagInfo { summary: format!("{} · {}", tr("NFC tag"), uid_s), text: tr("Tag detected."), uid: uid_s, tech: tech_s, title: tr("NFC tag") })
     }
 
     fn read_type2(&mut self) -> Result<Option<String>, String> {
