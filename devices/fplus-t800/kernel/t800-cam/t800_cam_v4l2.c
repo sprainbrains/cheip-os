@@ -13,6 +13,7 @@
  */
 
 #include <linux/module.h>
+#include <linux/kernel.h>
 #include <linux/slab.h>
 #include <linux/videodev2.h>
 #include <media/v4l2-ioctl.h>
@@ -31,17 +32,77 @@ static const struct {
 } cam_node_info[T800_CAM_SENSORS] = {
 	[0] = {
 		.name = "rear",
-		.width = 1920,
-		.height = 1080,
+		.width = 4208,
+		.height = 3120,
 		.pixelformat = V4L2_PIX_FMT_SRGGB10,
 	},
 	[1] = {
 		.name = "front",
-		.width = 1632,
-		.height = 1224,
+		.width = 3264,
+		.height = 2448,
 		.pixelformat = V4L2_PIX_FMT_SBGGR10,
 	},
 };
+
+/* Sensor output modes offered by the mainline drivers and the board wiring.
+ * rear IMX214: 1080p60 (2x2 binning, full FOV), 4K30, 13 MP30;
+ * front OV8858 (2 lanes): 1632x1224@30 and 3264x2448@15. */
+static const struct {
+	u32 width;
+	u32 height;
+} cam_modes[T800_CAM_SENSORS][4] = {
+	[0] = {
+		{ 1920, 1080 },
+		{ 3840, 2160 },
+		{ 4096, 2304 },
+		{ 4208, 3120 },
+	},
+	[1] = {
+		{ 1632, 1224 },
+		{ 3264, 2448 },
+	},
+};
+
+static const unsigned int cam_mode_count[T800_CAM_SENSORS] = { 4, 2 };
+
+static void cam_choose_mode(const struct t800_cam_node *node,
+			    u32 req_w, u32 req_h, u32 *mode_w, u32 *mode_h)
+{
+	unsigned int i, n = cam_mode_count[node->sensor];
+	const unsigned int sensor = node->sensor;
+
+	*mode_w = cam_modes[sensor][n - 1].width;
+	*mode_h = cam_modes[sensor][n - 1].height;
+	/* smallest sensor mode that can hold the requested frame */
+	for (i = 0; i < n; i++) {
+		if (cam_modes[sensor][i].width >= req_w &&
+		    cam_modes[sensor][i].height >= req_h) {
+			*mode_w = cam_modes[sensor][i].width;
+			*mode_h = cam_modes[sensor][i].height;
+			break;
+		}
+	}
+}
+
+static int cam_switch_sensor_mode(struct t800_cam_node *node,
+				  u32 mode_w, u32 mode_h)
+{
+	int (*set_mode)(unsigned int, u32, u32);
+	int ret;
+
+	if (node->sensor_w == mode_w && node->sensor_h == mode_h)
+		return 0;
+	set_mode = symbol_get(t800_camrx_set_sensor_mode);
+	if (!set_mode) {
+		dev_err(node->cam->dev,
+			"%s: t800_camrx mode switch unavailable\n",
+			node->name);
+		return -ENODEV;
+	}
+	ret = set_mode(node->sensor, mode_w, mode_h);
+	symbol_put(t800_camrx_set_sensor_mode);
+	return ret;
+}
 
 static struct cam_buffer *to_cam_buffer(struct vb2_v4l2_buffer *vb)
 {
@@ -294,18 +355,18 @@ static void cam_fill_pix(struct t800_cam_node *node,
 }
 
 static void cam_clamp_size(struct t800_cam_node *node,
-			   struct v4l2_pix_format *pix)
+			   struct v4l2_pix_format *pix, u32 mode_w, u32 mode_h)
 {
-	u32 width = pix->width ? pix->width : node->sensor_w;
-	u32 height = pix->height ? pix->height : node->sensor_h;
+	u32 width = pix->width ? pix->width : mode_w;
+	u32 height = pix->height ? pix->height : mode_h;
 
 	/*
-	 * The sensor mode is fixed per node; a smaller size is a centred
-	 * crop, so the preview can read fewer pixels than a still.  Even
+	 * A frame matching a sensor mode selects that mode; a smaller size
+	 * is a centred crop from the smallest mode that can hold it.  Even
 	 * sizes keep the Bayer phase of the top-left pixel.
 	 */
-	width = clamp_t(u32, width, 16, node->sensor_w) & ~1u;
-	height = clamp_t(u32, height, 16, node->sensor_h) & ~1u;
+	width = clamp_t(u32, width, 16, mode_w) & ~1u;
+	height = clamp_t(u32, height, 16, mode_h) & ~1u;
 	pix->width = width;
 	pix->height = height;
 	pix->field = V4L2_FIELD_NONE;
@@ -319,8 +380,12 @@ static int cam_vidioc_try_fmt(struct file *file, void *priv,
 			      struct v4l2_format *f)
 {
 	struct t800_cam_node *node = video_drvdata(file);
+	u32 req_w = f->fmt.pix.width ? f->fmt.pix.width : node->sensor_w;
+	u32 req_h = f->fmt.pix.height ? f->fmt.pix.height : node->sensor_h;
+	u32 mode_w, mode_h;
 
-	cam_clamp_size(node, &f->fmt.pix);
+	cam_choose_mode(node, req_w, req_h, &mode_w, &mode_h);
+	cam_clamp_size(node, &f->fmt.pix, mode_w, mode_h);
 
 	return 0;
 }
@@ -337,10 +402,12 @@ static int cam_vidioc_enum_framesizes(struct file *file, void *priv,
 
 	fsize->type = V4L2_FRMSIZE_TYPE_STEPWISE;
 	fsize->stepwise.min_width = 16;
-	fsize->stepwise.max_width = node->sensor_w;
+	fsize->stepwise.max_width =
+		cam_modes[node->sensor][cam_mode_count[node->sensor] - 1].width;
 	fsize->stepwise.step_width = 2;
 	fsize->stepwise.min_height = 16;
-	fsize->stepwise.max_height = node->sensor_h;
+	fsize->stepwise.max_height =
+		cam_modes[node->sensor][cam_mode_count[node->sensor] - 1].height;
 	fsize->stepwise.step_height = 2;
 
 	return 0;
@@ -358,11 +425,24 @@ static int cam_vidioc_s_fmt(struct file *file, void *priv,
 			    struct v4l2_format *f)
 {
 	struct t800_cam_node *node = video_drvdata(file);
+	u32 req_w = f->fmt.pix.width ? f->fmt.pix.width : node->sensor_w;
+	u32 req_h = f->fmt.pix.height ? f->fmt.pix.height : node->sensor_h;
+	u32 mode_w, mode_h;
+	int ret;
 
 	if (vb2_is_streaming(&node->vbq))
 		return -EBUSY;
 
-	cam_clamp_size(node, &f->fmt.pix);
+	cam_choose_mode(node, req_w, req_h, &mode_w, &mode_h);
+	ret = cam_switch_sensor_mode(node, mode_w, mode_h);
+	if (ret) {
+		dev_err(node->cam->dev, "%s: cannot switch sensor to %ux%u: %d\n",
+			node->name, mode_w, mode_h, ret);
+		return ret;
+	}
+	node->sensor_w = mode_w;
+	node->sensor_h = mode_h;
+	cam_clamp_size(node, &f->fmt.pix, mode_w, mode_h);
 	node->cap_w = f->fmt.pix.width;
 	node->cap_h = f->fmt.pix.height;
 	node->cap_x = ((node->sensor_w - node->cap_w) / 2) & ~1u;
@@ -432,14 +512,15 @@ int t800_cam_v4l2_register(struct t800_cam *cam)
 		node->sensor = i;
 		node->name = cam_node_info[i].name;
 		node->pixelformat = cam_node_info[i].pixelformat;
-		node->sensor_w = w;
-		node->sensor_h = h;
-		node->cap_w = w;
-		node->cap_h = h;
+		/* sensor starts in the preview mode selected by t800_camrx */
+		node->sensor_w = i == 0 ? 1920 : 1632;
+		node->sensor_h = i == 0 ? 1080 : 1224;
+		node->cap_w = node->sensor_w;
+		node->cap_h = node->sensor_h;
 		node->cap_x = 0;
 		node->cap_y = 0;
-		node->cap_bpl = w * 2;
-		node->cap_size = node->cap_bpl * h;
+		node->cap_bpl = node->cap_w * 2;
+		node->cap_size = node->cap_bpl * node->cap_h;
 		spin_lock_init(&node->qlock);
 		INIT_LIST_HEAD(&node->queued);
 

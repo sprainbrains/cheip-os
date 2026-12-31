@@ -23,13 +23,14 @@ fn state_and_status(ui: &AppWindow, state: u8, text: &str) {
 /// Queue a state change for the interface thread. `DELIVERED` records what the
 /// interface actually received, so a notification posted before the event loop
 /// is running (or dropped for any reason) is retried on the next poll round.
-fn push_status(ui: &AppWindow, state: u8, text: &'static str) -> bool {
+/// The worker thread has no access to the UI handle (it is thread-local in
+/// controller), so resolve it inside the event-loop closure.
+fn push_status(state: u8, text: &'static str) -> bool {
     if DELIVERED.load(Ordering::Acquire) == state {
         return true;
     }
-    let w = ui.as_weak();
     slint::invoke_from_event_loop(move || {
-        if let Some(ui) = w.upgrade() {
+        if let Some(ui) = controller::ui_handle() {
             state_and_status(&ui, state, text);
         }
     })
@@ -128,29 +129,21 @@ fn worker() {
             if let Some(mut d) = dev.take() {
                 d.power_off();
             }
-            if let Some(ui) = controller::ui_handle() {
-                let _ = push_status(&ui, 0, "NFC is off");
-            }
+            let _ = push_status(0, "NFC is off");
             std::thread::sleep(std::time::Duration::from_millis(150));
             continue;
         }
         if dev.is_none() {
-            if let Some(ui) = controller::ui_handle() {
-                let _ = push_status(&ui, 1, "Starting NFC…");
-            }
+            let _ = push_status(1, "Starting NFC…");
             match nfc::Nci::open() {
                 Ok(d) => {
                     dev = Some(d);
                     eprintln!("cheip-shell: NFC ready");
-                    if let Some(ui) = controller::ui_handle() {
-                        let _ = push_status(&ui, 2, "Hold a tag near the back of the phone");
-                    }
+                    let _ = push_status(2, "Hold a tag near the back of the phone");
                 }
                 Err(e) => {
                     eprintln!("cheip-shell: NFC open failed: {e}");
-                    if let Some(ui) = controller::ui_handle() {
-                        let _ = push_status(&ui, 4, "NFC is not available");
-                    }
+                    let _ = push_status(4, "NFC is not available");
                     std::thread::sleep(std::time::Duration::from_secs(2));
                     continue;
                 }
@@ -158,9 +151,7 @@ fn worker() {
         }
         // Retry the ready status until the event loop has taken it (the
         // first round can run before the interface starts).
-        if let Some(ui) = controller::ui_handle() {
-            let _ = push_status(&ui, 2, "Hold a tag near the back of the phone");
-        }
+        let _ = push_status(2, "Hold a tag near the back of the phone");
         let result = match dev.as_mut() {
             Some(d) => d.poll_tag(180),
             None => Ok(None),
@@ -168,14 +159,11 @@ fn worker() {
         match result {
             Ok(Some(tag)) => {
                 eprintln!("cheip-shell: NFC tag: {}", tag.summary);
-                let weak = controller::ui_handle().map(|ui| ui.as_weak());
-                if let Some(w) = weak {
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if let Some(ui) = w.upgrade() {
-                            send_tag(&ui, tag);
-                        }
-                    });
-                }
+                let _ = slint::invoke_from_event_loop(move || {
+                    if let Some(ui) = controller::ui_handle() {
+                        send_tag(&ui, tag);
+                    }
+                });
                 // give the reader a moment so a tag left on the phone does
                 // not refire notification banners continuously
                 std::thread::sleep(std::time::Duration::from_millis(1200));
@@ -187,9 +175,7 @@ fn worker() {
                     if let Some(mut d) = dev.take() {
                         d.power_off();
                     }
-                    if let Some(ui) = controller::ui_handle() {
-                        let _ = push_status(&ui, 1, "Starting NFC…");
-                    }
+                    let _ = push_status(1, "Starting NFC…");
                     std::thread::sleep(std::time::Duration::from_millis(600));
                 }
             }

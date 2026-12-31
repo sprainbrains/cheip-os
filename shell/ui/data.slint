@@ -500,6 +500,9 @@ export global Cam {
     in property <bool> live: false;
     // "12 MP · 4:3"
     in property <string> label: "";
+    // selected sensor mode ("1080p60", "4K30", "13MP" ...)
+    in property <string> quality-label: "";
+    callback quality-next();
     // the rear lens button ("1×", "0.5×"); "" when there is one rear lens
     in property <string> lens: "";
     in property <bool> front: false;

@@ -34,6 +34,8 @@ struct St {
     rec_audio: bool,
     tuning_open: bool,
     tune_front: Option<bool>,
+    /// sensor mode index for the current camera
+    mode: usize,
 }
 
 thread_local! {
@@ -82,11 +84,49 @@ fn preview_mirror(cam: &CamInfo, ui_rot: u32) -> Mirror {
     mirror_axis(cam.front, ui_rot)
 }
 
+/// Sensor modes offered by the camera app. Sizes are the actual sensor output
+/// modes requested from the V4L2 capture node (the kernel switches the sensor
+/// and TG geometry for them).
+fn camera_modes(cam: &CamInfo) -> Vec<(u32, u32, &'static str)> {
+    match (cam.front, cam.model.as_str()) {
+        (false, "imx214") => vec![
+            (1920, 1080, "1080p"),
+            (3840, 2160, "4K"),
+            (4208, 3120, "13M"),
+        ],
+        (true, "ov8858") => vec![
+            (1632, 1224, "2M"),
+            (3264, 2448, "8M"),
+        ],
+        _ => {
+            let w = cam.max.0.max(2) & !1;
+            let h = cam.max.1.max(2) & !1;
+            vec![(w, h, "Auto")]
+        }
+    }
+}
+
+fn mode_pref(front: bool) -> &'static str {
+    if front { "cam_mode_front" } else { "cam_mode_rear" }
+}
+
+fn mode_for(cam: &CamInfo, saved: usize) -> usize {
+    let n = camera_modes(cam).len();
+    if n == 0 { 0 } else { saved.min(n - 1) }
+}
+
+fn active_mode(cam: &CamInfo, idx: usize) -> (u32, u32, &'static str) {
+    let modes = camera_modes(cam);
+    if modes.is_empty() { (cam.max.0.max(2) & !1, cam.max.1.max(2) & !1, "Auto") } else { modes[idx.min(modes.len() - 1)] }
+}
+
 fn push_labels(ui: &AppWindow, s: &St) {
     let c = ui.global::<Cam>();
     let Some(cam) = s.cams.get(s.idx) else { return };
-    let mp = cam.mp();
+    let (mw, mh, mode_label) = active_mode(cam, s.mode);
+    let mp = ((mw as u64 * mh as u64 + 500_000) / 1_000_000) as u32;
     c.set_label(if mp > 0 { format!("{mp} MP · 4:3").into() } else { "4:3".into() });
+    c.set_quality_label(mode_label.into());
     c.set_front(cam.front);
     let rears = s.cams.iter().filter(|c| !c.front).count();
     c.set_lens(if !cam.front && rears > 1 { cam.lens_label().into() } else { "".into() });
@@ -137,6 +177,8 @@ fn start_preview(ui: &AppWindow, s: &mut St) {
     }
     s.ui_rot = crate::ctl_rotate::current();
     let rot = total_rot(&cam, s.ui_rot);
+    let (mw, mh, _) = active_mode(&cam, s.mode);
+    camera::set_capture_size(mw, mh);
     match Preview::start(&cam, rot, preview_mirror(&cam, s.ui_rot), None, on_frame) {
         Ok(p) => {
             s.preview = Some(p);
@@ -163,6 +205,8 @@ fn start_recording(ui: &AppWindow, s: &mut St) {
     let rot = total_rot(&cam, s.ui_rot);
     let audio = REC_AUDIO.load(Ordering::Relaxed) && crate::perms::allowed("camera", "mic");
     let rec = Rec { path: &path, rot, audio };
+    let (mw, mh, _) = active_mode(&cam, s.mode);
+    camera::set_capture_size(mw, mh);
     match Preview::start(&cam, rot, preview_mirror(&cam, s.ui_rot), Some(rec), on_frame) {
         Ok(p) => {
             eprintln!("camera: recording {} (audio {audio})", path.display());
@@ -220,6 +264,8 @@ fn take_photo(ui: &AppWindow, s: &mut St) {
     let wide = c.get_aspect() == 1;
     let flash = c.get_flash() == 1 && !cam.front;
     let torch = c.get_flash() == 2 && !cam.front;
+    let (mw, mh, _) = active_mode(&cam, s.mode);
+    camera::set_capture_size(mw, mh);
     std::thread::spawn(move || {
         if flash {
             camera::set_torch(true);
@@ -502,6 +548,11 @@ fn switch_to(ui: &AppWindow, idx: usize) {
         stop_preview(&mut s);
         camera::set_torch(false);
         s.idx = idx;
+        {
+            let front = s.cams[idx].front;
+            let saved = pref_i_def(mode_pref(front), 0).max(0) as usize;
+            s.mode = mode_for(&s.cams[idx], saved);
+        }
         camera::set_zoom(100);
         if !s.cams[idx].front {
             s.rear = idx;
@@ -532,6 +583,10 @@ pub fn wire(ui: &AppWindow, live: bool) {
     ST.with(|st| {
         let mut s = st.borrow_mut();
         s.cams = cams;
+        if let Some(cam) = s.cams.get(s.idx).cloned() {
+            let saved = pref_i_def(mode_pref(cam.front), 0).max(0) as usize;
+            s.mode = mode_for(&cam, saved);
+        }
         push_labels(ui, &s);
     });
     let initial_front = ST.with(|st| {
@@ -628,7 +683,7 @@ pub fn wire(ui: &AppWindow, live: bool) {
         c.set_focus_ring(true);
         FOCUS_RING_TIMER.with(|slot| {
             let timer = slint::Timer::default();
-            timer.start(slint::TimerMode::SingleShot, Duration::from_millis(1300), || {
+            timer.start(slint::TimerMode::SingleShot, Duration::from_millis(2200), || {
                 if let Some(ui) = ui_handle() {
                     ui.global::<Cam>().set_focus_ring(false);
                 }
@@ -646,8 +701,9 @@ pub fn wire(ui: &AppWindow, live: bool) {
             return;
         };
         let rot = total_rot(&cam, ui_rot);
-        let mw = (cam.max.0.max(2) & !1) as f32;
-        let mh = (cam.max.1.max(2) & !1) as f32;
+        let (mw, mh) = camera::capture_size().unwrap_or((cam.max.0.max(2) & !1, cam.max.1.max(2) & !1));
+        let mw = mw as f32;
+        let mh = mh as f32;
         let (ow, oh) = ((mw / 2.0).max(1.0), (mh / 2.0).max(1.0));
         let (dw, dh) = if rot == 90 || rot == 270 { (oh, ow) } else { (ow, oh) };
         let frame_aspect = dw / dh;
@@ -683,6 +739,34 @@ pub fn wire(ui: &AppWindow, live: bool) {
         let a = 1 - c.get_aspect().clamp(0, 1);
         c.set_aspect(a);
         set_pref_i("cam_aspect", a);
+    });
+    c.on_quality_next(|| {
+        let Some(ui) = ui_handle() else { return };
+        let c = ui.global::<Cam>();
+        if c.get_recording() || c.get_busy() {
+            return;
+        }
+        let (w, _h, front, mode) = ST.with(|st| {
+            let mut s = st.borrow_mut();
+            let Some(cam) = s.cams.get(s.idx).cloned() else { return (0, 0, false, 0) };
+            let n = camera_modes(&cam).len().max(1);
+            s.mode = (s.mode + 1) % n;
+            let (w, h, _) = active_mode(&cam, s.mode);
+            (w, h, cam.front, s.mode)
+        });
+        if w == 0 { return; }
+        if let Some(st) = crate::controller::shared() {
+            if let Ok(mut st) = st.try_borrow_mut() {
+                st.store.data.prefs.insert(mode_pref(front).into(), mode.to_string());
+                st.store.save();
+            }
+        }
+        ST.with(|st| {
+            let mut s = st.borrow_mut();
+            stop_preview(&mut s);
+            push_labels(&ui, &s);
+        });
+        c.set_live(false);
     });
     c.on_grid_toggle(|| {
         let Some(ui) = ui_handle() else { return };

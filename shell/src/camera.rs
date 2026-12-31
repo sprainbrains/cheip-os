@@ -32,6 +32,25 @@ pub fn zoom() -> u32 {
     ZOOM_PCT.load(Ordering::Relaxed)
 }
 
+/// Selected capture resolution (sensor mode) for the camera app. 0 means the
+/// camera's default (its biggest frame-size advertisement).
+static CAPTURE_SIZE: std::sync::Mutex<(u32, u32)> = std::sync::Mutex::new((0, 0));
+
+pub fn set_capture_size(w: u32, h: u32) {
+    if let Ok(mut c) = CAPTURE_SIZE.lock() {
+        *c = (w & !1, h & !1);
+    }
+}
+
+pub fn capture_size() -> Option<(u32, u32)> {
+    let c = *CAPTURE_SIZE.lock().unwrap_or_else(|e| e.into_inner());
+    (c.0 >= 16 && c.1 >= 16).then_some(c)
+}
+
+fn effective_size(cam: &CamInfo) -> (u32, u32) {
+    capture_size().unwrap_or((cam.max.0.max(2) & !1, cam.max.1.max(2) & !1))
+}
+
 
 /// Tap-to-focus point in normalized raw sensor coordinates (0..1). `FOCUS_GEN`
 /// wakes the running preview and restarts the contrast sweep around the point.
@@ -403,8 +422,8 @@ pub fn preview_point_to_raw(cam: &CamInfo, rot: u32, mirror: Mirror, zoom_pct: u
     let z = (zoom_pct.max(100) as f32) / 100.0;
     let ou = 0.5 + (u.clamp(0.0, 1.0) - 0.5) / z;
     let ov = 0.5 + (v.clamp(0.0, 1.0) - 0.5) / z;
-    let mw = (cam.max.0.max(2) & !1) as f32;
-    let mh = (cam.max.1.max(2) & !1) as f32;
+    let (mw, mh) = effective_size(cam);
+    let (mw, mh) = (mw as f32, mh as f32);
     let (ow, oh) = ((mw / 2.0).max(1.0), (mh / 2.0).max(1.0));
     let rot = (rot / 90 * 90) % 360;
     let (dw, dh) = if rot == 90 || rot == 270 { (oh, ow) } else { (ow, oh) };
@@ -686,23 +705,30 @@ mod real {
         Some((w, h, map[..len].to_vec()))
     }
 
-    /// Contrast-detection autofocus for the rear DW9714 VCM. A coarse sweep
-    /// over the lens range is followed by a fine sweep around the best point;
-    /// idle auto mode refocuses when contrast drops for about one second.
+    /// Contrast-detection autofocus for the rear DW9714 VCM. It starts at
+    /// the current lens position, probes for the focus direction, climbs to
+    /// the best contrast and refines around it; no reset to 0, no idle drift.
     struct Focuser {
         front: bool,
         started: bool,
         gen: u32,
-        phase: u8, // 0 idle, 1 coarse, 2 fine
+        /// 0 idle, 1 anchor/direction probe, 2 coarse climb,
+        /// 3 fine scan, 4 micro scan.
+        phase: u8,
+        /// Current VCM position (persisted between taps: a new tap starts
+        /// from where the lens already is instead of snapping back to 0).
         pos: i32,
+        dir: i32,
         step: i32,
-        end: i32,
-        settle: u8,
+        anchor_pos: i32,
+        anchor_score: u64,
+        probe: u8,
+        scan_pos: i32,
+        scan_end: i32,
         best_pos: i32,
         best_score: u64,
-        peak_score: u64,
-        idle: u32,
-        idle_skip: u32,
+        last_score: u64,
+        settle: u8,
     }
 
     impl Focuser {
@@ -713,34 +739,55 @@ mod real {
                 gen: u32::MAX,
                 phase: 0,
                 pos: 0,
-                step: 0,
-                end: 0,
-                settle: 0,
+                dir: 1,
+                step: 128,
+                anchor_pos: 0,
+                anchor_score: 0,
+                probe: 0,
+                scan_pos: 0,
+                scan_end: 0,
                 best_pos: 0,
                 best_score: 0,
-                peak_score: 0,
-                idle: 0,
-                idle_skip: 0,
+                last_score: 0,
+                settle: 0,
             }
         }
 
-        fn start_sweep(&mut self, cam: &super::CamInfo) {
-            self.phase = 1;
-            self.pos = 0;
-            self.step = 96;
-            self.end = 1023;
+        fn move_to(&mut self, cam: &super::CamInfo, pos: i32) {
+            self.pos = pos.clamp(0, 1023);
             self.settle = 1;
-            self.best_pos = 0;
+            super::focus_apply(cam, self.pos as u32);
+        }
+
+        fn begin_scan(&mut self, cam: &super::CamInfo, phase: u8, center: i32, radius: i32, step: i32) {
+            self.phase = phase;
+            self.step = step;
+            self.scan_pos = (center - radius).clamp(0, 1023);
+            self.scan_end = (center + radius).clamp(0, 1023);
+            self.move_to(cam, self.scan_pos);
+        }
+
+        fn start_sweep(&mut self, cam: &super::CamInfo) {
+            // Keep the current lens position and first probe toward + then
+            // -: the focus motor moves smoothly to the subject instead of
+            // resetting the whole frame to 0 every tap.
+            self.phase = 1;
+            self.dir = 1;
+            self.step = 128;
+            self.probe = 0;
+            self.anchor_pos = self.pos;
+            self.anchor_score = 0;
+            self.best_pos = self.pos;
             self.best_score = 0;
-            self.peak_score = 0;
-            self.idle = 0;
-            super::focus_apply(cam, 0);
+            self.last_score = 0;
+            self.move_to(cam, self.pos);
         }
 
         fn update(&mut self, cam: &super::CamInfo, raw: &[u8], w: u32, h: u32, pat: BayerPattern) {
             if self.front {
                 return;
             }
+            let _ = pat;
             let gen = super::FOCUS_GEN.load(Ordering::Relaxed);
             if !self.started || self.gen != gen {
                 self.started = true;
@@ -752,66 +799,122 @@ mod real {
                 self.settle -= 1;
                 return;
             }
-            if self.phase == 0 {
-                // Blur detection does not need every frame; checking every
-                // fourth frame keeps the idle cost near zero.
-                self.idle_skip = (self.idle_skip + 1) % 4;
-                if self.idle_skip != 0 {
-                    return;
-                }
-            }
             let score = raw_sharpness(raw, w, h, super::focus_point());
-            if self.phase == 0 {
-                if score > self.peak_score {
-                    self.peak_score = score;
-                }
-                if self.peak_score > 0 && score * 100 < self.peak_score * 45 {
-                    self.idle += 1;
-                    if self.idle > 15 {
-                        self.start_sweep(cam);
+            match self.phase {
+                1 => {
+                    // anchor, then +step, then -step if + did not improve
+                    if self.probe == 0 {
+                        self.anchor_pos = self.pos;
+                        self.anchor_score = score;
+                        self.best_pos = self.pos;
+                        self.best_score = score;
+                        self.last_score = score;
+                        self.probe = 1;
+                        let up = (self.pos + self.step).min(1023);
+                        if up > self.pos {
+                            self.dir = 1;
+                            self.move_to(cam, up);
+                        } else {
+                            self.probe = 2;
+                            let down = (self.pos - self.step).max(0);
+                            if down < self.pos {
+                                self.dir = -1;
+                                self.move_to(cam, down);
+                            } else {
+                                self.begin_scan(cam, 3, self.best_pos, 96, 24);
+                            }
+                        }
+                    } else if self.probe == 1 {
+                        if score > self.anchor_score {
+                            self.dir = 1;
+                            self.last_score = score;
+                            if score > self.best_score {
+                                self.best_score = score;
+                                self.best_pos = self.pos;
+                            }
+                            self.phase = 2;
+                            let next = self.pos + self.step;
+                            if next <= 1023 {
+                                self.move_to(cam, next);
+                            } else {
+                                self.begin_scan(cam, 3, self.best_pos, 96, 24);
+                            }
+                        } else {
+                            self.probe = 2;
+                            let down = (self.anchor_pos - self.step).max(0);
+                            if down < self.anchor_pos {
+                                self.dir = -1;
+                                self.move_to(cam, down);
+                            } else {
+                                self.begin_scan(cam, 3, self.best_pos, 96, 24);
+                            }
+                        }
+                    } else {
+                        // evaluated -step; start climbing only if it is
+                        // better than the anchor, else anchor is the peak
+                        if score > self.anchor_score {
+                            if score > self.best_score {
+                                self.best_score = score;
+                                self.best_pos = self.pos;
+                            }
+                            self.dir = -1;
+                            self.last_score = score;
+                            self.phase = 2;
+                            let next = self.pos - self.step;
+                            if next >= 0 {
+                                self.move_to(cam, next);
+                            } else {
+                                self.begin_scan(cam, 3, self.best_pos, 96, 24);
+                            }
+                        } else {
+                            self.begin_scan(cam, 3, self.best_pos, 96, 24);
+                        }
                     }
-                } else {
-                    self.idle = 0;
                 }
-                return;
-            }
-            if score > self.best_score {
-                self.best_score = score;
-                self.best_pos = self.pos;
-            }
-            if self.phase == 1 {
-                let next = self.pos + self.step;
-                if next <= self.end {
-                    self.pos = next;
-                    self.settle = 1;
-                    super::focus_apply(cam, next as u32);
-                    return;
+                2 => {
+                    if score > self.best_score {
+                        self.best_score = score;
+                        self.best_pos = self.pos;
+                    }
+                    if score >= self.last_score {
+                        self.last_score = score;
+                        let next = self.pos + self.dir * self.step;
+                        if (0..=1023).contains(&next) {
+                            self.move_to(cam, next);
+                        } else {
+                            self.begin_scan(cam, 3, self.best_pos, 96, 24);
+                        }
+                    } else {
+                        // passed the peak: refine around the best coarse point
+                        self.begin_scan(cam, 3, self.best_pos, 96, 24);
+                    }
                 }
-                self.phase = 2;
-                self.step = 24;
-                self.pos = (self.best_pos - 48).max(0);
-                self.end = (self.best_pos + 48).min(1023);
-                self.settle = 1;
-                super::focus_apply(cam, self.pos as u32);
-                return;
+                3 | 4 => {
+                    if score > self.best_score {
+                        self.best_score = score;
+                        self.best_pos = self.pos;
+                    }
+                    let next = self.scan_pos + self.step;
+                    if next <= self.scan_end {
+                        self.scan_pos = next;
+                        self.move_to(cam, next);
+                    } else if self.phase == 3 {
+                        // finer pass around the best point found so far
+                        self.begin_scan(cam, 4, self.best_pos, 24, 8);
+                    } else {
+                        self.phase = 0;
+                        self.move_to(cam, self.best_pos);
+                    }
+                }
+                _ => {}
             }
-            let next = self.pos + self.step;
-            if next <= self.end {
-                self.pos = next;
-                self.settle = 1;
-                super::focus_apply(cam, next as u32);
-                return;
-            }
-            self.peak_score = self.best_score;
-            self.idle = 0;
-            self.phase = 0;
-            self.pos = self.best_pos;
-            super::focus_apply(cam, self.best_pos as u32);
         }
     }
 
     /// Contrast score inside the focus rectangle centred on the tapped raw
-    /// point (normalized 0..1). The box is a quarter of the smaller dimension.
+    /// point (normalized 0..1). Same-colour neighbours (2 px Bayer period)
+    /// are compared horizontally and vertically so the score tracks focus,
+    /// not the colour pattern of the scene.
     #[inline]
     fn raw_sharpness(raw: &[u8], w: u32, h: u32, point: (f32, f32)) -> u64 {
         let ws = w as usize;
@@ -821,28 +924,39 @@ mod real {
         }
         let cx = (point.0.clamp(0.0, 1.0) * ws as f32) as usize;
         let cy = (point.1.clamp(0.0, 1.0) * hs as f32) as usize;
-        let half = (ws.min(hs) / 8).max(16);
+        let half = (ws.min(hs) / 8).max(24);
         let x0 = cx.saturating_sub(half).max(1);
         let x1 = cx.saturating_add(half).min(ws - 1);
         let y0 = cy.saturating_sub(half).max(1);
         let y1 = cy.saturating_add(half).min(hs - 1);
-        if x1 <= x0 + 1 || y1 <= y0 {
+        if x1 <= x0 + 2 || y1 <= y0 + 2 {
             return 0;
+        }
+        #[inline(always)]
+        unsafe fn val(raw: &[u8], idx: usize) -> i32 {
+            ((raw.as_ptr().add(idx * 2) as *const u16).read_unaligned() & 0x3ff) as i32
         }
         let mut sum = 0u64;
         let mut y = y0;
         while y < y1 {
             let row = y * ws;
             let mut x = x0;
-            while x + 1 < x1 {
-                let i = row + x;
-                let a = unsafe { *(raw.as_ptr().add(i * 2) as *const u16) };
-                let b = unsafe { *(raw.as_ptr().add((i + 1) * 2) as *const u16) };
-                let d = (a & 0x3ff) as i32 - (b & 0x3ff) as i32;
+            while x + 2 < x1 {
+                let d = unsafe { val(raw, row + x) - val(raw, row + x + 2) };
                 sum += d.unsigned_abs() as u64;
-                x += 4;
+                x += 2;
             }
-            y += 4;
+            y += 2;
+        }
+        let mut x = x0;
+        while x < x1 {
+            let mut y = y0;
+            while y + 2 < y1 {
+                let d = unsafe { val(raw, y * ws + x) - val(raw, (y + 2) * ws + x) };
+                sum += d.unsigned_abs() as u64;
+                y += 2;
+            }
+            x += 2;
         }
         sum
     }
@@ -1976,7 +2090,7 @@ mod real {
             // Raw Bayer capture node (T800 sensors): take the whole sensor
             // frame and demosaic/grade it here, full field of view.
             if let Some(pat) = bayer_pattern(cam) {
-                let (mw, mh) = if cam.max.0 >= 2 && cam.max.1 >= 2 { (cam.max.0 & !1, cam.max.1 & !1) } else { (1920, 1080) };
+                let (mw, mh) = super::effective_size(cam);
                 let (ow, oh) = (mw / 2, mh / 2);
                 let (ae, ae_stats) = match start_ae(cam) {
                     Some((a, s)) => (Some(a), Some(s)),
@@ -2162,7 +2276,7 @@ mod real {
             if !media::gst_ready() {
                 return Err("GStreamer not available".into());
             }
-            let (mw, mh) = if cam.max.0 > 0 { cam.max } else { (1280, 960) };
+            let (mw, mh) = if super::capture_size().is_some() { super::effective_size(cam) } else if cam.max.0 > 0 { cam.max } else { (1280, 960) };
             if let Some(pat) = bayer_pattern(cam) {
                 // raw Bayer: demosaic the full resolution ourselves so the
                 // photo has the same colour and gamma as the viewfinder

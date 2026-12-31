@@ -66,7 +66,12 @@ struct t800_camrx {
 	void __iomem		*ana;
 	struct phy		*phy;
 	bool			hw_ready;
+	/* Selected sensor output modes (0 = rear IMX214, 1 = front OV8858) */
+	u32			mode_w[T800_CAMRX_MAX_SENSORS];
+	u32			mode_h[T800_CAMRX_MAX_SENSORS];
 };
+
+static struct t800_camrx *t800_camrx_ctx;
 
 
 /* Vendor SENINF / CSI-PHY / ANA power-up sequence (proved on the T800).
@@ -409,43 +414,139 @@ static void t800_camrx_hw_init(struct t800_camrx *camrx, bool initial)
 	dev_info(dev, "SENINF/CSI/ANA ready (poll %d)\n", i);
 }
 
-static void t800_camrx_setup_sensor(struct device *dev,
-				    struct v4l2_subdev *sd)
+static unsigned int t800_camrx_slot(const char *name)
+{
+	if (strstr(name, "imx214"))
+		return 0;
+	if (strstr(name, "ov8858"))
+		return 1;
+	return ~0u;
+}
+
+static struct v4l2_subdev *t800_camrx_sensor(struct t800_camrx *camrx,
+					     unsigned int sensor)
+{
+	unsigned int i;
+
+	for (i = 0; i < camrx->n_sensors; i++) {
+		if (t800_camrx_slot(camrx->sensors[i]->name) == sensor)
+			return camrx->sensors[i];
+	}
+	return NULL;
+}
+
+static int t800_camrx_apply_sensor_mode(struct device *dev,
+					struct v4l2_subdev *sd,
+					u32 width, u32 height)
 {
 	struct v4l2_subdev_state *state;
 	struct v4l2_subdev_format fmt = {
 		.which = V4L2_SUBDEV_FORMAT_ACTIVE,
 		.pad = 0,
 		.format = {
-			.code = MEDIA_BUS_FMT_SRGGB10_1X10,
 			.field = V4L2_FIELD_NONE,
 			.colorspace = V4L2_COLORSPACE_SRGB,
 		},
 	};
 	int ret;
 
-	if (strstr(sd->name, "imx214")) {
-		fmt.format.width = 1920;
-		fmt.format.height = 1080;
+	if (t800_camrx_slot(sd->name) == 0)
 		fmt.format.code = MEDIA_BUS_FMT_SRGGB10_1X10;
-	} else if (strstr(sd->name, "ov8858")) {
-		fmt.format.width = 1632;
-		fmt.format.height = 1224;
+	else
 		fmt.format.code = MEDIA_BUS_FMT_SBGGR10_1X10;
-	} else {
-		return;
-	}
+	fmt.format.width = width;
+	fmt.format.height = height;
 
 	state = v4l2_subdev_lock_and_get_active_state(sd);
 	if (!state) {
 		dev_warn(dev, "%s: no active state for set_fmt\n", sd->name);
-		return;
+		return -EINVAL;
 	}
 	ret = v4l2_subdev_call(sd, pad, set_fmt, state, &fmt);
 	v4l2_subdev_unlock_state(state);
-	dev_info(dev, "set_fmt %s -> %d (%ux%u)\n", sd->name, ret,
-		 fmt.format.width, fmt.format.height);
+	if (ret < 0) {
+		dev_err(dev, "set_fmt %s %ux%u -> %d\n",
+			sd->name, width, height, ret);
+		return ret;
+	}
+	dev_info(dev, "set_fmt %s -> %ux%u\n",
+		 sd->name, fmt.format.width, fmt.format.height);
+	return 0;
 }
+
+static u32 t800_camrx_default_w(struct v4l2_subdev *sd)
+{
+	return t800_camrx_slot(sd->name) == 0 ? 1920 : 1632;
+}
+
+static u32 t800_camrx_default_h(struct v4l2_subdev *sd)
+{
+	return t800_camrx_slot(sd->name) == 0 ? 1080 : 1224;
+}
+
+static int t800_camrx_setup_sensor(struct device *dev,
+				   struct t800_camrx *camrx,
+				   struct v4l2_subdev *sd)
+{
+	unsigned int slot = t800_camrx_slot(sd->name);
+	u32 width, height;
+	int ret;
+
+	if (slot >= T800_CAMRX_MAX_SENSORS)
+		return 0;
+	width = camrx->mode_w[slot] ? camrx->mode_w[slot] : t800_camrx_default_w(sd);
+	height = camrx->mode_h[slot] ? camrx->mode_h[slot] : t800_camrx_default_h(sd);
+	ret = t800_camrx_apply_sensor_mode(dev, sd, width, height);
+	if (!ret) {
+		camrx->mode_w[slot] = width;
+		camrx->mode_h[slot] = height;
+	}
+	return ret;
+}
+
+/*
+ * Select the sensor output mode (e.g. 1080p60, 4K, 13 MP on IMX214 or
+ * 1632x1224 / 3264x2448 on OV8858).  Called from t800_cam's VIDIOC_S_FMT
+ * before streaming starts; the sensor is stopped, reformatted and restarted.
+ */
+int t800_camrx_set_sensor_mode(unsigned int sensor, u32 width, u32 height)
+{
+	struct t800_camrx *camrx = READ_ONCE(t800_camrx_ctx);
+	struct device *dev;
+	struct v4l2_subdev *sd;
+	int ret, ret2 = 0;
+
+	if (!camrx || sensor >= T800_CAMRX_MAX_SENSORS || !width || !height)
+		return -EINVAL;
+	dev = &camrx->pdev->dev;
+	sd = t800_camrx_sensor(camrx, sensor);
+	if (!sd)
+		return -ENODEV;
+	if (camrx->mode_w[sensor] == width && camrx->mode_h[sensor] == height)
+		return 0;
+
+	dev_info(dev, "switching %s to %ux%u\n", sd->name, width, height);
+	ret = v4l2_subdev_call(sd, video, s_stream, 0);
+	if (ret < 0 && ret != -ENOIOCTLCMD)
+		dev_warn(dev, "s_stream(0) %s -> %d\n", sd->name, ret);
+
+	ret = t800_camrx_apply_sensor_mode(dev, sd, width, height);
+	if (!ret) {
+		camrx->mode_w[sensor] = width;
+		camrx->mode_h[sensor] = height;
+	}
+
+	if (stream) {
+		ret2 = v4l2_subdev_call(sd, video, s_stream, 1);
+		if (ret2 < 0) {
+			dev_err(dev, "s_stream(1) %s -> %d\n", sd->name, ret2);
+			if (!ret)
+				ret = ret2;
+		}
+	}
+	return ret;
+}
+EXPORT_SYMBOL_GPL(t800_camrx_set_sensor_mode);
 
 static struct t800_camrx *camrx_from_notifier(struct v4l2_async_notifier *n)
 {
@@ -497,7 +598,7 @@ static int t800_camrx_notify_complete(struct v4l2_async_notifier *notifier)
 		return 0;
 
 	for (i = 0; i < camrx->n_sensors; i++)
-		t800_camrx_setup_sensor(&camrx->pdev->dev,
+		t800_camrx_setup_sensor(&camrx->pdev->dev, camrx,
 					camrx->sensors[i]);
 
 	/* Configure SENINF/CSI PHY before the sensors start their MIPI TX. */
@@ -539,7 +640,7 @@ static int t800_camrx_resume(struct device *dev)
 	for (i = 0; i < camrx->n_sensors; i++) {
 		struct v4l2_subdev *sd = camrx->sensors[i];
 
-		t800_camrx_setup_sensor(dev, sd);
+		t800_camrx_setup_sensor(dev, camrx, sd);
 		ret = v4l2_subdev_call(sd, video, s_stream, 1);
 		dev_info(dev, "s_stream(1) %s -> %d\n", sd->name, ret);
 	}
@@ -608,6 +709,7 @@ static int t800_camrx_probe(struct platform_device *pdev)
 
 	camrx->pdev = pdev;
 	platform_set_drvdata(pdev, camrx);
+	WRITE_ONCE(t800_camrx_ctx, camrx);
 
 	camrx->camsys = devm_ioremap(&pdev->dev, 0x1a000000, 0x1000);
 	if (!camrx->camsys) {
@@ -738,6 +840,8 @@ static void t800_camrx_remove(struct platform_device *pdev)
 {
 	struct t800_camrx *camrx = platform_get_drvdata(pdev);
 	unsigned int i;
+
+	WRITE_ONCE(t800_camrx_ctx, NULL);
 
 	for (i = 0; i < camrx->n_sensors; i++)
 		v4l2_subdev_call(camrx->sensors[i], video, s_stream, 0);

@@ -698,6 +698,11 @@ export component CameraApp inherits Rectangle {
         icon: Icons.apps; lit: Cam.grid;
         clicked => { Cam.grid-toggle(); }
     }
+    if !Cam.recording && Cam.quality-label != "": CamChip {
+        x: root.land ? 10px : 10px + (root.f + 3) * root.step; y: root.land ? 32px + (root.f + 3) * root.step : 32px;
+        label: Cam.quality-label;
+        clicked => { Cam.quality-next(); }
+    }
     if !Shell.lock-camera: AppGear { x: root.land ? root.cx - 22px : root.width - 54px; y: 32px; app: "camera"; tint: #fff; }
 
     // room for the picture
@@ -877,7 +882,10 @@ export component CamTuneApp inherits Rectangle {
     background: Theme.surface;
     Flickable {
         x: 0; y: 0; width: parent.width; height: parent.height;
-        viewport-height: body.preferred-height + 36px;
+        // vertical-only scroll: pin content width so dragging never shifts
+        // the settings (or their card backgrounds) sideways
+        content-width: parent.width;
+        content-height: max(parent.height, body.preferred-height + 36px);
         body := VerticalLayout {
             width: parent.width;
             padding-left: 14px; padding-right: 14px; padding-top: 36px; padding-bottom: 24px;
@@ -890,7 +898,7 @@ export component CamTuneApp inherits Rectangle {
                 }
             }
             Text {
-                width: parent.width; height: 20px;
+                height: 20px;
                 text: Cam.front ? @tr("ISO and colour are saved separately for the front camera") : @tr("ISO and colour are saved separately for the rear camera");
                 color: Theme.on-surface-variant; font-family: Theme.body; font-size: 12px;
                 horizontal-alignment: center; vertical-alignment: center;
@@ -951,7 +959,7 @@ export component CamTuneApp inherits Rectangle {
                 changed(k, v) => { Cam.tune-change(k, v); }
             }
             Text {
-                width: parent.width; height: 24px;
+                height: 24px;
                 text: Cam.can-focus ? @tr("Tap the picture in the Camera app to focus on a subject") : @tr("Front camera has fixed focus");
                 color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px;
                 horizontal-alignment: center; vertical-alignment: center;
@@ -962,7 +970,7 @@ export component CamTuneApp inherits Rectangle {
                 PillButton { label: @tr("Save as default"); solid: true; clicked => { Cam.tune-save(); } }
             }
             Text {
-                width: parent.width; height: 22px;
+                height: 22px;
                 text: Cam.tune-status;
                 color: Theme.on-surface-variant; font-family: Theme.body; font-size: 13px;
                 horizontal-alignment: center; vertical-alignment: center;

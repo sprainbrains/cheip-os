@@ -162,6 +162,22 @@ impl Nci {
     const CFG_NXP_NFC_PROFILE_EXTN: &[u8] = &[
         0x20, 0x02, 0x05, 0x01, 0xa0, 0x44, 0x01, 0x00,
     ];
+    /// NXP_ACT_PROP_EXTN from libnfc-nxp.conf: enables the NXP extensions.
+    const CMD_NXP_ACT_PROP_EXTN: &[u8] = &[0x2f, 0x02, 0x00];
+    /// NXP proprietary core parameter A0 07 = 03, sent by the stock HAL
+    /// right after activation.
+    const CFG_NXP_A007: &[u8] = &[0x20, 0x02, 0x05, 0x01, 0xa0, 0x07, 0x01, 0x03];
+    /// Clock configuration from phNxpNciHal_check_clock_config for the stock
+    /// NXP_SYS_CLK_SRC_SEL=2 (PLL) + NXP_SYS_CLK_FREQ_SEL=2 (19.2 MHz).
+    /// Without it the NFCC acknowledges commands but never emits RF
+    /// field/notification traffic or detects tags.
+    const CFG_NXP_CLOCK_PLL_19M2: &[u8] = &[
+        0x20, 0x02, 0x09, 0x02, 0xa0, 0x03, 0x01, 0x11, 0xa0, 0x04, 0x01, 0x02,
+    ];
+    /// RF_SET_LISTEN_MODE_ROUTING used by the stock HAL after the RF config.
+    const CMD_NXP_ROUTING: &[u8] = &[
+        0x21, 0x01, 0x07, 0x00, 0x01, 0x01, 0x03, 0x00, 0x01, 0x05,
+    ];
     /// NXP_RF_CONF_BLK_1 from the stock libnfc-nxp.conf (NCI 2.0 CORE_SET_CONFIG).
     const CFG_NXP_RF_CONF_BLK_1: &[u8] = &[
         0x20, 0x02, 0x4c, 0x09, 0xa0, 0x0d, 0x03, 0x78, 0x0d, 0x02, 0xa0, 0x0d, 0x03, 0x78, 0x14, 0x02,
@@ -334,15 +350,19 @@ impl Nci {
         }
     }
 
+    fn send_pkt(&mut self, name: &str, gid: u8, oid: u8, pkt: &[u8]) -> Result<(), String> {
+        self.write_raw(pkt)?;
+        let st = self.wait_rsp(gid, oid, 800)?;
+        if st != 0 {
+            return Err(format!("{name} failed: {st:02x}"));
+        }
+        Ok(())
+    }
+
     fn send_cfg(&mut self, name: &str, pkt: &[u8]) -> Result<(), String> {
         // The stock configuration blocks are complete NCI CORE_SET_CONFIG_CMD
         // packets (header, parameter count and TLVs included): send verbatim.
-        self.write_raw(pkt)?;
-        let st = self.wait_rsp(0, 2, 800)?;
-        if st != 0 {
-            return Err(format!("CORE_SET_CONFIG {name} failed: {st:02x}"));
-        }
-        Ok(())
+        self.send_pkt(name, 0, 2, pkt)
     }
 
     fn init(&mut self) -> Result<(), String> {
@@ -359,8 +379,9 @@ impl Nci {
             }
             let _ = self.read_packet();
         }
-        // CORE_RESET_CMD, reset configuration: start from a known state.
-        self.send_cmd(0, 0, &[0x01])?;
+        // CORE_RESET_CMD without resetting the configuration, like the
+        // stock NXP HAL (MinOpen sends 20 00 01 00).
+        self.send_cmd(0, 0, &[0x00])?;
         let start = std::time::Instant::now();
         let mut got_rsp = false;
         let mut got_ntf = false;
@@ -391,18 +412,24 @@ impl Nci {
         if st != 0 {
             return Err(format!("CORE_INIT failed: {st:02x}"));
         }
-        // NXP RF/clock/PMU configuration from the stock libnfc-nxp.conf.
-        // Without TVDD/RF config the PN553 acknowledges discovery but never
-        // energises the field or reports targets.
+        // Clock: the stock config selects the NXP PLL at 19.2 MHz. With the
+        // default XTAL value the chip answers NCI but its RF front-end stays
+        // silent (no RF notifications, no tags).
+        self.send_cfg("CLOCK", Self::CFG_NXP_CLOCK_PLL_19M2)?;
+        // NXP proprietary activation, then the RF/PMU configuration from the
+        // stock libnfc-nxp.conf in the same order as the stock HAL.
+        self.send_pkt("ACT_PROP", 0x0f, 0x02, Self::CMD_NXP_ACT_PROP_EXTN)?;
+        self.send_cfg("A007", Self::CFG_NXP_A007)?;
+        self.send_cfg("NFC_PROFILE", Self::CFG_NXP_NFC_PROFILE_EXTN)?;
         self.send_cfg("TVDD", Self::CFG_NXP_EXT_TVDD_CFG_2)?;
         self.send_cfg("CORE", Self::CFG_NXP_CORE_CONF)?;
-        self.send_cfg("CORE_EXTN", Self::CFG_NXP_CORE_CONF_EXTN)?;
-        self.send_cfg("NFC_PROFILE", Self::CFG_NXP_NFC_PROFILE_EXTN)?;
         self.send_cfg("RF1", Self::CFG_NXP_RF_CONF_BLK_1)?;
         self.send_cfg("RF2", Self::CFG_NXP_RF_CONF_BLK_2)?;
         self.send_cfg("RF3", Self::CFG_NXP_RF_CONF_BLK_3)?;
         self.send_cfg("RF4", Self::CFG_NXP_RF_CONF_BLK_4)?;
         self.send_cfg("RF5", Self::CFG_NXP_RF_CONF_BLK_5)?;
+        self.send_cfg("CORE_EXTN", Self::CFG_NXP_CORE_CONF_EXTN)?;
+        let _ = self.send_pkt("ROUTING", 1, 1, Self::CMD_NXP_ROUTING);
         // RF_DISCOVER_MAP_CMD: map the polling protocols to their interfaces
         // (mode 0x01 = poll; T1T/T2T/T3T/T5T -> frame, ISO-DEP -> ISO-DEP).
         let map = [0x05u8, 0x01, 0x01, 0x01, 0x02, 0x01, 0x01, 0x03, 0x01, 0x01, 0x04, 0x01, 0x02, 0x06, 0x01, 0x01];

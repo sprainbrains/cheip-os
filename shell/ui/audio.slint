@@ -208,14 +208,14 @@ component FmPanel inherits Rectangle {
                 alignment: start; spacing: 10px;
                 // frequency, station and RDS text
                 Text {
-                    width: parent.width; horizontal-alignment: center;
+                    horizontal-alignment: center;
                     text: Radio.fm-freq-label + " MHz";
                     color: Radio.fm-on ? Theme.on-surface : Theme.on-surface-variant;
                     font-family: Theme.display; font-size: 52px; font-weight: 500;
                     overflow: elide;
                 }
                 Text {
-                    width: parent.width; horizontal-alignment: center; height: 28px;
+                    horizontal-alignment: center; height: 28px;
                     text: Radio.fm-error != "" ? Radio.fm-error : Radio.fm-seeking ? @tr("Searching…")
                         : Radio.fm-on ? (Radio.fm-station != "" ? Radio.fm-station : @tr("FM radio"))
                         : !Radio.fm-available ? @tr("FM radio is not available") : @tr("FM radio off");
@@ -224,12 +224,12 @@ component FmPanel inherits Rectangle {
                     overflow: elide;
                 }
                 if Radio.fm-on && Radio.fm-text != "": Text {
-                    width: parent.width; horizontal-alignment: center;
+                    horizontal-alignment: center;
                     text: Radio.fm-text; color: Theme.on-surface-variant;
                     font-family: Theme.body; font-size: 14px; wrap: word-wrap;
                 }
                 if Radio.fm-stereo: HorizontalLayout {
-                    width: parent.width; height: 24px; alignment: center;
+                    height: 24px; alignment: center;
                     Rectangle {
                         height: 24px; width: st.preferred-width + 20px; border-radius: 12px;
                         background: Theme.secondary-container;
@@ -238,7 +238,7 @@ component FmPanel inherits Rectangle {
                 }
                 // transport: seek down, play/pause, seek up
                 HorizontalLayout {
-                    width: parent.width; height: 76px; alignment: center; spacing: 16px;
+                    height: 76px; alignment: center; spacing: 16px;
                     RoundButton {
                         icon: Icons.prev; size: 48px; opacity: root.on ? 1 : 0.38;
                         clicked => { if (root.on && !Radio.fm-seeking) { Radio.fm-seek(-1); } }
@@ -259,7 +259,7 @@ component FmPanel inherits Rectangle {
                 // power and output: FM power, and the speaker toggle while the
                 // headset stays connected as the antenna
                 HorizontalLayout {
-                    width: parent.width; height: 48px; alignment: center; spacing: 12px;
+                    height: 48px; alignment: center; spacing: 12px;
                     Rectangle {
                         width: 48px; height: 48px; border-radius: pw.pressed ? 16px : 24px;
                         background: pw.pressed ? Theme.primary.darker(0.1) : Theme.primary;
@@ -283,19 +283,19 @@ component FmPanel inherits Rectangle {
                 }
                 // fine tuning and saving
                 HorizontalLayout {
-                    width: parent.width; height: 44px; alignment: center; spacing: 8px;
+                    height: 44px; alignment: center; spacing: 8px;
                     PillButton { label: @tr("− 0.1"); pad: 14px; opacity: root.on ? 1 : 0.38; clicked => { if (root.on) { Radio.fm-step(-1); } } }
                     PillButton { label: @tr("+ 0.1"); pad: 14px; opacity: root.on ? 1 : 0.38; clicked => { if (root.on) { Radio.fm-step(1); } } }
                     PillButton { label: @tr("Save"); pad: 14px; icon: Icons.plus; opacity: root.on ? 1 : 0.38; clicked => { if (root.on) { Radio.fm-save-preset(); } } }
                 }
                 // presets
                 if Radio.fm-presets.length > 0: Text {
-                    width: parent.width; horizontal-alignment: center;
+                    horizontal-alignment: center;
                     text: @tr("Presets"); color: Theme.primary; font-family: Theme.body; font-size: 14px; font-weight: 600;
                     padding-top: 6px;
                 }
                 if Radio.fm-presets.length > 0: Flickable {
-                    width: parent.width; height: 44px;
+                    height: 44px;
                     content-width: max(parent.width, root.preset-row-w + 8px); content-height: 44px;
                     for p[i] in Radio.fm-presets: Rectangle {
                         x: max(0px, (parent.width - root.preset-row-w) / 2) + i * 76px; y: 2px; width: 68px; height: 40px; border-radius: 20px;

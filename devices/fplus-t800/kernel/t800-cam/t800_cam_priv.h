@@ -174,8 +174,13 @@ extern u32 g_reg_1018_val;
 #define UNI_RAWI_CON3_VAL		0x00a0a000
 
 #define T800_CAM_SENSORS		2
-/* Largest active frame mode: IMX214 1920x1080 RAW10 in 16-bit containers. */
-#define T800_CAM_STARVE_SIZE		(1920U * 1080U * 2U)
+/* Largest active frame mode: IMX214 4208x3120 RAW10 in 16-bit containers. */
+#define T800_CAM_STARVE_SIZE		(4208U * 3120U * 2U)
+
+/* Implemented by t800_camrx.ko; looked up with symbol_get so the capture
+ * module can load independently and fall back if the pipeline master is
+ * absent. */
+int t800_camrx_set_sensor_mode(unsigned int sensor, u32 width, u32 height);
 
 struct cam_buffer {
 	struct vb2_v4l2_buffer	vb;

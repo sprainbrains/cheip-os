@@ -47,7 +47,7 @@ The web installer steps are in [`install.json`](install.json).
 
 ## What's here
 
-- [`kernel/`](kernel): the 27 T800 kernel patches (panfrost OPP/IRQ fix,
+- [`kernel/`](kernel): the 28 T800 kernel patches (panfrost OPP/IRQ fix,
   Silead gslX680 bring-up, MT6771/MT6358 audio including the Hostless_Speech
   modem voice path and its PCM-pointer guard, cpufreq, thermal zones,
   MT6370 gauge/charger, xHCI IPPC, `phy-mtk-tphy` force-device-mode for
@@ -83,8 +83,13 @@ The web installer steps are in [`install.json`](install.json).
   the full Bayer frame with a fast 2x2 demosaic and LUT colour grade; the
   uncached DMA buffer is copied once with `memcpy`, then demosaic and
   display rotation run in one cached 4-thread pass (no extra RGBA turn), and
-  the Camera tuning app (`camcfg`) stores colour/gamma/ISO defaults
-  separately for the front and rear camera in prefs. The rear IMX214 has a
+  the Camera tuning app (`camcfg`, vertical-only scroll pinned to the card
+  width) stores colour/gamma/ISO defaults separately for the front and rear
+  camera in prefs. The Camera app has a sensor-mode chip: IMX214 1080p60,
+  3840×2160 4K and 4208×3120 13 MP; OV8858 1632×1224 and 3264×2448 8 MP.
+  `t800_camrx_set_sensor_mode` (driven from `t800_cam` `S_FMT`) switches
+  the sensor and TG geometry, with CMA raised to 192 MB for the larger raw
+  buffers. The rear IMX214 has a
   DW9714 VCM (`i2c-14`, `0x0c`): tap the preview picture to run contrast
   autofocus over that region (a focus ring marks the tap); the front OV8858
   is fixed-focus and the UI says so.  Classic FM
