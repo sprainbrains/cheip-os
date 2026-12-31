@@ -81,7 +81,8 @@ The web installer steps are in [`install.json`](install.json).
   rear IMX214 and front OV8858 V4L2 capture nodes appear automatically on
   boot with no runtime overlays or Python scripts. The shell preview uses
   the full Bayer frame with a fast 2x2 demosaic and LUT colour grade; the
-  uncached DMA buffer is copied once with `memcpy`, then demosaic and
+  V4L2 queue allocates cacheable non-coherent buffers (vb2 cache
+  maintenance), so the frame copy is a cached `memcpy`, then demosaic and
   display rotation run in one cached 4-thread pass (no extra RGBA turn), and
   the Camera tuning app (`camcfg`, vertical-only scroll pinned to the card
   width) stores colour/gamma/ISO defaults separately for the front and rear
@@ -89,7 +90,9 @@ The web installer steps are in [`install.json`](install.json).
   3840×2160 4K and 4208×3120 13 MP; OV8858 1632×1224 and 3264×2448 8 MP.
   `t800_camrx_set_sensor_mode` (driven from `t800_cam` `S_FMT`) switches
   the sensor and TG geometry, with CMA raised to 192 MB for the larger raw
-  buffers. The rear IMX214 has a
+  buffers. The 1920×1080 IMX214 mode uses the 3840×2160 analog window
+  (`184..4023 × 480..2639`), 2×2 BAYER binning and zero digital crop
+  offsets, preserving the full 16:9 field of view. The rear IMX214 has a
   DW9714 VCM (`i2c-14`, `0x0c`): tap the preview picture to run contrast
   autofocus over that region (a focus ring marks the tap); the front OV8858
   is fixed-focus and the UI says so.  Classic FM
@@ -227,4 +230,5 @@ through the `t800-deep-suspend` module and `fplus-t800-suspend`/
 `fplus-t800-modemd`. Display, touch, GPU, Wi-Fi/Bluetooth, flashlight,
 battery/charging, speaker/mic route, USB gadget, ambient light,
 fingerprint, FM radio, NFC and auto-rotate are wired; host OTG,
-GPS and hardware video decode are not enabled.
+GPS and hardware video decode/encode are not enabled (4K hardware video
+encoding is tracked in [`docs/TODO.md`](../../docs/TODO.md)).

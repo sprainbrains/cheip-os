@@ -119,6 +119,11 @@ static int cam_q_setup(struct vb2_queue *q, unsigned int *nbuffers,
 {
 	struct t800_cam_node *node = vb2_get_drv_priv(q);
 
+	/* Cacheable buffers (dma_alloc_noncontiguous) with explicit cache
+	 * maintenance by videobuf2; coherent CMA buffers are uncached on this
+	 * SoC and a 4 MB CPU copy takes >10 ms, starving the 60 fps preview. */
+	q->non_coherent_mem = 1;
+
 	if (*nplanes)
 		return sizes[0] < node->cap_size ? -EINVAL : 0;
 
@@ -532,6 +537,7 @@ int t800_cam_v4l2_register(struct t800_cam *cam)
 		q->ops = &cam_qops;
 		q->mem_ops = &vb2_dma_contig_memops;
 		q->timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC;
+		q->allow_cache_hints = 1;
 		q->min_queued_buffers = 1;
 		q->dev = cam->dev;
 

@@ -43,3 +43,14 @@ The live list is on the site and in [devices/](../devices/). Requests and votes:
 
 ## 6. Site and shop
 - [ ] Real photos of the Cheip 735 (Founder and VIP) for the shop
+
+## 7. Fplus T800 camera
+- [ ] 4K and 1080p60 hardware video encoding: bring up the MT6771 hardware
+  encoder / reverse-engineer the stock VENC/encoder path as a separate task.
+  Today video is software H.264 from the half-resolution preview branch
+  (1080p in 4K mode, 540p in 1080p mode).
+- [ ] Camera limitations to keep in mind: IMX214 stills/preview work up to
+  4208×3120 with 1080p at 3840×2160 analog window + 2×2 BAYER binning (no
+  digital/TG crop); OV8858 front only has 1632×1224 and 3264×2448 2-lane
+  modes because the 1080p60/720p90 BSP tables are absent from mainline and
+  stock kernel sources.

@@ -965,10 +965,9 @@ mod real {
     where
         F: Fn(u32, u32, &[u8]) + Send + Sync + 'static,
     {
-        // The V4L2 mmap buffers are DMA-coherent (uncached on this SoC):
-        // strided reads from them are very slow. Copy each frame once with
-        // the optimised sequential memcpy into a reuseable cached buffer,
-        // then demosaic/rotate from there.
+        // The V4L2 queue allocates cacheable non-coherent buffers with vb2
+        // cache maintenance (see t800_cam_v4l2.c); copy once into a reusable
+        // cached Vec and demosaic/rotate from there.
         let frame_buf = Mutex::new(Vec::<u8>::new());
         let sink = gst_app::AppSink::builder()
             .caps(&bayer_caps(pat, w, h))

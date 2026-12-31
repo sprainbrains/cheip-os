@@ -167,12 +167,14 @@ impl Nci {
     /// NXP proprietary core parameter A0 07 = 03, sent by the stock HAL
     /// right after activation.
     const CFG_NXP_A007: &[u8] = &[0x20, 0x02, 0x05, 0x01, 0xa0, 0x07, 0x01, 0x03];
-    /// Clock configuration from phNxpNciHal_check_clock_config for the stock
-    /// NXP_SYS_CLK_SRC_SEL=2 (PLL) + NXP_SYS_CLK_FREQ_SEL=2 (19.2 MHz).
-    /// Without it the NFCC acknowledges commands but never emits RF
-    /// field/notification traffic or detects tags.
-    const CFG_NXP_CLOCK_PLL_19M2: &[u8] = &[
-        0x20, 0x02, 0x09, 0x02, 0xa0, 0x03, 0x01, 0x11, 0xa0, 0x04, 0x01, 0x02,
+    /// Clock configuration from the stock T800 libnfc-nxp.conf:
+    /// NXP_SYS_CLK_SRC_SEL=1 (XTAL). `check_config_parameter()` maps that
+    /// to A0 03 = 0x08, and phNxpNciHal_check_clock_config sends only this
+    /// short CORE_SET_CONFIG. The PLL setting (A0 03 = 0x11) made the NFCC
+    /// emit the ignored 61 21 00 error notification every ~2 s and did not
+    /// detect tags; the stock XTAL setting is silent until a target appears.
+    const CFG_NXP_CLOCK_XTAL: &[u8] = &[
+        0x20, 0x02, 0x05, 0x01, 0xa0, 0x03, 0x01, 0x08,
     ];
     /// RF_SET_LISTEN_MODE_ROUTING used by the stock HAL after the RF config.
     const CMD_NXP_ROUTING: &[u8] = &[
@@ -412,10 +414,9 @@ impl Nci {
         if st != 0 {
             return Err(format!("CORE_INIT failed: {st:02x}"));
         }
-        // Clock: the stock config selects the NXP PLL at 19.2 MHz. With the
-        // default XTAL value the chip answers NCI but its RF front-end stays
-        // silent (no RF notifications, no tags).
-        self.send_cfg("CLOCK", Self::CFG_NXP_CLOCK_PLL_19M2)?;
+        // Clock: the stock T800 config selects XTAL (A0 03 = 0x08). The
+        // PLL value (0x11) made the chip emit ignored 61 21 00 errors.
+        self.send_cfg("CLOCK", Self::CFG_NXP_CLOCK_XTAL)?;
         // NXP proprietary activation, then the RF/PMU configuration from the
         // stock libnfc-nxp.conf in the same order as the stock HAL.
         self.send_pkt("ACT_PROP", 0x0f, 0x02, Self::CMD_NXP_ACT_PROP_EXTN)?;
@@ -443,8 +444,11 @@ impl Nci {
     }
 
     fn start_discovery(&mut self) -> Result<(), String> {
-        // NFC-A passive poll only (Type 2 / Type 4 tags use this).
-        self.send_cmd(1, 3, &[0x01, 0x00, 0x01])?;
+        // Poll all passive technologies like the stock config's
+        // POLLING_TECH_MASK (NFC-A/B/F at 212 and 424 kbps/NFC-V).
+        self.send_cmd(1, 3, &[
+            0x05, 0x00, 0x01, 0x01, 0x01, 0x02, 0x01, 0x02, 0x02, 0x06, 0x01,
+        ])?;
         let st = self.wait_rsp(1, 3, 800)?;
         if st != 0 && st != 0xa0 {
             return Err(format!("RF_DISCOVER failed: {st:02x}"));
