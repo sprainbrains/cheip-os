@@ -268,7 +268,8 @@ pub fn status_from(kv: &HashMap<String, String>) -> Status {
         operator: get("modem.3gpp.operator-name"),
         signal: get("modem.generic.signal-quality.value").parse().unwrap_or(0),
         state: get("modem.generic.state"),
-        tech: get("modem.generic.access-technologies.value[1]"),
+        // all of them: on 5G over a 4G cell (NSA) the first is lte
+        tech: (1..=4).filter_map(|i| kv.get(&format!("modem.generic.access-technologies.value[{i}]"))).filter(|v| *v != "--").cloned().collect::<Vec<_>>().join(","),
         lock: {
             let l = get("modem.generic.unlock-required");
             if l == "none" { String::new() } else { l }
@@ -288,6 +289,17 @@ pub fn status_from(kv: &HashMap<String, String>) -> Status {
         mode: String::new(),
         cs: String::new(),
     }
+}
+
+/// The network's name beside the bars: the best of what the modem uses
+pub fn tech_label(tech: &str) -> &'static str {
+    let t = tech.to_lowercase();
+    let has = |names: &[&str]| names.iter().any(|n| t.contains(n));
+    if has(&["5g"]) { "5G" }
+    else if has(&["lte"]) { "4G" }
+    else if has(&["hspa", "hsdpa", "hsupa", "umts", "evdo"]) { "3G" }
+    else if has(&["edge", "gprs", "gsm"]) { "2G" }
+    else { "" }
 }
 
 /// The SIM PIN: true when the SIM accepted it
@@ -722,6 +734,11 @@ modem.3gpp.operator-name                     : TIM";
         assert_eq!(s.signal, 67);
         assert_eq!(s.state, "registered");
         assert_eq!(s.tech, "lte");
+        assert_eq!(tech_label(&s.tech), "4G");
+        // 5G beside a 4G cell: both are listed, 4G first
+        let nsa = status_from(&parse_kv(&format!("{MODEM}\nmodem.generic.access-technologies.value[2]   : 5gnr")));
+        assert_eq!(tech_label(&nsa.tech), "5G");
+        assert_eq!((tech_label("umts"), tech_label("edge"), tech_label("")), ("3G", "2G", ""));
     }
 
     #[test]

@@ -4,7 +4,7 @@
 
 use std::cell::RefCell;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -19,6 +19,27 @@ static CAPTURING: AtomicBool = AtomicBool::new(false);
 static PENDING: AtomicBool = AtomicBool::new(false);
 /// The microphone works in recordings (off after one failed)
 static REC_AUDIO: AtomicBool = AtomicBool::new(true);
+/// Contrast autofocus is measuring preview frames
+static AF_PROBE: AtomicBool = AtomicBool::new(false);
+static FRAME_SEQ: AtomicU32 = AtomicU32::new(0);
+static SHARP_SCORE: AtomicU32 = AtomicU32::new(0);
+
+// Karma's VCM travels between DAC codes 150 (far stop) and 850 (near stop).
+const FOCUS_MIN: i32 = 150;
+const FOCUS_MAX: i32 = 850;
+const FOCUS_DEFAULT: i32 = 300;
+
+#[derive(Default)]
+struct Af {
+    active: bool,
+    fine: bool,
+    codes: Vec<i32>,
+    idx: usize,
+    best_code: i32,
+    best_score: u32,
+    wait_until: u32,
+    settle_at: Option<Instant>,
+}
 
 #[derive(Default)]
 struct St {
@@ -36,6 +57,7 @@ struct St {
     tune_front: Option<bool>,
     /// sensor mode index for the current camera
     mode: usize,
+    af: Af,
 }
 
 thread_local! {
@@ -49,6 +71,10 @@ fn image(w: u32, h: u32, data: &[u8]) -> Image {
 }
 
 fn on_frame(w: u32, h: u32, data: Arc<Vec<u8>>) {
+    if AF_PROBE.load(Ordering::Relaxed) {
+        SHARP_SCORE.store(camera::focus_score(w, h, data.as_slice()), Ordering::Relaxed);
+        FRAME_SEQ.fetch_add(1, Ordering::Relaxed);
+    }
     if PENDING.swap(true, Ordering::AcqRel) {
         return;
     }
@@ -151,10 +177,103 @@ fn push_labels(ui: &AppWindow, s: &St) {
     c.set_can_focus(camera::focus_available(cam));
 }
 
+fn stop_af(s: &mut St) {
+    if s.af.active {
+        if s.af.best_score > 0 {
+            if let Some(cam) = s.cams.get(s.idx) {
+                camera::set_focus(cam, s.af.best_code);
+            }
+        }
+        s.af.active = false;
+        AF_PROBE.store(false, Ordering::Relaxed);
+    }
+}
+
+fn start_af(s: &mut St) {
+    let Some(cam) = s.cams.get(s.idx) else { return };
+    if cam.focus_dev.is_none() {
+        return;
+    }
+    // coarse sweep over the whole travel, then a finer sweep around the peak
+    s.af = Af {
+        active: true,
+        fine: false,
+        codes: (FOCUS_MIN..=FOCUS_MAX).step_by(70).collect(),
+        idx: 0,
+        best_code: FOCUS_DEFAULT,
+        best_score: 0,
+        wait_until: 0,
+        // let auto-exposure/auto-gain settle before comparing sharpness
+        settle_at: Some(Instant::now() + Duration::from_millis(2000)),
+    };
+    // start from the resting (far) position rather than wherever it was left
+    camera::set_focus(cam, FOCUS_DEFAULT);
+    AF_PROBE.store(true, Ordering::Relaxed);
+}
+
 fn stop_preview(s: &mut St) {
+    stop_af(s);
     if let Some(p) = s.preview.take() {
         p.finish();
     }
+}
+
+fn step_af(cam: &CamInfo, af: &mut Af) {
+    if !af.active || af.codes.is_empty() {
+        return;
+    }
+    if let Some(t) = af.settle_at {
+        if Instant::now() < t {
+            return;
+        }
+        af.settle_at = None;
+    }
+    let seq = FRAME_SEQ.load(Ordering::Relaxed);
+    if af.wait_until == 0 {
+        if camera::set_focus(cam, af.codes[af.idx]) {
+            af.wait_until = seq + 2;
+        }
+        return;
+    }
+    if seq < af.wait_until {
+        return;
+    }
+    let score = SHARP_SCORE.load(Ordering::Relaxed);
+    if score > af.best_score {
+        af.best_score = score;
+        af.best_code = af.codes[af.idx];
+    }
+    af.idx += 1;
+    if af.idx < af.codes.len() {
+        if camera::set_focus(cam, af.codes[af.idx]) {
+            af.wait_until = seq + 2;
+        } else {
+            af.wait_until = 0;
+        }
+        return;
+    }
+    if !af.fine {
+        let mut fine: Vec<i32> = (-3..=3)
+            .map(|k| af.best_code + k * 20)
+            .filter(|&c| c >= FOCUS_MIN && c <= FOCUS_MAX && c != af.best_code)
+            .collect();
+        fine.sort_unstable();
+        if !fine.is_empty() {
+            af.fine = true;
+            af.codes = fine;
+            af.idx = 0;
+            if camera::set_focus(cam, af.codes[0]) {
+                af.wait_until = seq + 2;
+            } else {
+                af.wait_until = 0;
+            }
+            return;
+        }
+    }
+    camera::set_focus(cam, af.best_code);
+    eprintln!("camera: autofocus {} (score {})", af.best_code, af.best_score);
+    af.active = false;
+    AF_PROBE.store(false, Ordering::Relaxed);
 }
 
 /// Leaving the app or switching camera: a recording ends and is kept
@@ -183,6 +302,7 @@ fn start_preview(ui: &AppWindow, s: &mut St) {
         Ok(p) => {
             s.preview = Some(p);
             s.retry_at = None;
+            start_af(s);
             let c = ui.global::<Cam>();
             c.set_message("".into());
             if c.get_flash() == 2 && !cam.front {
@@ -213,6 +333,7 @@ fn start_recording(ui: &AppWindow, s: &mut St) {
             s.preview = Some(p);
             s.rec_path = Some(path);
             s.rec_audio = audio;
+            start_af(s);
             let c = ui.global::<Cam>();
             c.set_recording(true);
             c.set_rec_time("0:00".into());
@@ -259,21 +380,19 @@ fn take_photo(ui: &AppWindow, s: &mut St) {
     }
     c.set_busy(true);
     CAPTURING.store(true, Ordering::Release);
+    let flash = c.get_flash() == 1 && !cam.front;
+    let torch = c.get_flash() == 2 && !cam.front;
+    // never leave the LED on across the preview-stop/stream-start gap
+    if torch {
+        camera::set_torch(false);
+    }
     stop_preview(s);
     let rot = total_rot(&cam, crate::ctl_rotate::current());
     let wide = c.get_aspect() == 1;
-    let flash = c.get_flash() == 1 && !cam.front;
-    let torch = c.get_flash() == 2 && !cam.front;
     let (mw, mh, _) = active_mode(&cam, s.mode);
     camera::set_capture_size(mw, mh);
     std::thread::spawn(move || {
-        if flash {
-            camera::set_torch(true);
-        }
-        let got = Still::grab(&cam, 8);
-        if flash {
-            camera::set_torch(false);
-        }
+        let got = Still::grab(&cam, 8, flash || torch);
         // the camera is free: the preview comes back while the photo is saved
         CAPTURING.store(false, Ordering::Release);
         let res = got.and_then(|(w, h, data)| {
@@ -296,9 +415,6 @@ fn take_photo(ui: &AppWindow, s: &mut St) {
                     eprintln!("camera: photo failed: {e}");
                     c.set_message(crate::i18n::tr("The photo could not be taken").into());
                 }
-            }
-            if torch {
-                camera::set_torch(true);
             }
         });
     });
@@ -529,6 +645,10 @@ fn tick() {
             } else if crate::ctl_rotate::current() != s.ui_rot {
                 // the phone turned: the picture turns with it
                 stop_preview(&mut s);
+            } else if s.af.active {
+                if let Some(cam) = s.cams.get(s.idx).cloned() {
+                    step_af(&cam, &mut s.af);
+                }
             }
             return;
         }
@@ -835,6 +955,14 @@ pub fn wire(ui: &AppWindow, live: bool) {
         c.set_flash(m);
         let running = ST.with(|st| st.borrow().preview.is_some());
         camera::set_torch(m == 2 && running && !c.get_front());
+    });
+    c.on_focus(|| {
+        ST.with(|st| {
+            let mut s = st.borrow_mut();
+            if s.preview.is_some() && !s.preview.as_ref().is_some_and(|p| p.recording) {
+                start_af(&mut s);
+            }
+        });
     });
     c.on_set_mode(|m| {
         let Some(ui) = ui_handle() else { return };

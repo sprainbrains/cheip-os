@@ -44,6 +44,16 @@ fn main() -> Result<(), slint::PlatformError> {
     // in CHEIP_RENDERER (it falls back to the CPU when the GPU path fails)
     let backend = std::env::var("SLINT_BACKEND").unwrap_or_default();
     let on_cpu = backend.contains("software") || std::env::var("CHEIP_RENDERER").map(|r| r == "software").unwrap_or(false);
+    // The plain linuxkms-femtovg backend does not export CHEIP_RENDERER (only
+    // the MDP one does), but the Wayland compositor and the Linux apps read it
+    // to decide whether the shell can import GPU buffers and GTK apps may use
+    // GL. Publish the backend's real choice here, before controller::wire()
+    // starts the compositor.
+    if backend.contains("software") {
+        std::env::set_var("CHEIP_RENDERER", "software");
+    } else if std::env::var("CHEIP_RENDERER").is_err() {
+        std::env::set_var("CHEIP_RENDERER", "gpu");
+    }
     eprintln!("cheip-shell: backend {backend}, renderer {}", if on_cpu { "CPU" } else { "GPU" });
     if on_cpu {
         // Software rendering: instant transitions, flat shadows

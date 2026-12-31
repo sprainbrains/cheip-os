@@ -187,6 +187,8 @@ pub struct CamInfo {
     pub max: (u32, u32),
     /// A V4L2 capture node read directly, without libcamera (CHEIP_CAMERA_DEV)
     pub dev: Option<String>,
+    /// The sensor subdevice when it exposes V4L2_CID_FOCUS_ABSOLUTE
+    pub focus_dev: Option<PathBuf>,
 }
 
 impl CamInfo {
@@ -224,8 +226,10 @@ pub fn list() -> Vec<CamInfo> {
             .and_then(|c| c.split(|b| *b == 0).next().map(|s| String::from_utf8_lossy(s).to_string()))
             .map(|c| c.rsplit(',').next().unwrap_or("").to_string())
             .unwrap_or_default();
-        let max = max_size(&Path::new("/dev").join(&name)).unwrap_or((0, 0));
-        out.push(CamInfo { id, front: orient == 0, rotation: read_u32(&node.join("rotation")).unwrap_or(0) % 360, model, max, dev: None });
+        let subdev = Path::new("/dev").join(&name);
+        let max = max_size(&subdev).unwrap_or((0, 0));
+        let focus_dev = has_focus(&subdev).then_some(subdev);
+        out.push(CamInfo { id, front: orient == 0, rotation: read_u32(&node.join("rotation")).unwrap_or(0) % 360, model, max, dev: None, focus_dev });
     }
     // Where the pictures of every camera come out turned (#265: the device
     // tree's degrees are counter-clockwise, and some ports already make up for
@@ -266,7 +270,7 @@ pub fn list() -> Vec<CamInfo> {
                     rotation = turned(rotation, t);
                 }
                 let model = std::env::var(model_env).unwrap_or_else(|_| "v4l2".into());
-                out.push(CamInfo { id: dev.clone(), front, rotation, model, max, dev: Some(dev) });
+                out.push(CamInfo { id: dev.clone(), front, rotation, model, max, dev: Some(dev), focus_dev: None });
             }
         };
         assign(false, "CHEIP_CAMERA_DEV", "CHEIP_CAMERA_ROTATE", "CHEIP_CAMERA_MODEL");
@@ -318,6 +322,113 @@ fn v4l2_pix_fmt(dev: &Path) -> Option<(u32, u32, u32)> {
 #[cfg(not(feature = "native"))]
 fn v4l2_pix_fmt(_dev: &Path) -> Option<(u32, u32, u32)> {
     None
+}
+
+/// Whether the V4L2 subdevice has an absolute focus control
+#[cfg(feature = "native")]
+fn has_focus(dev: &Path) -> bool {
+    use std::os::fd::AsRawFd;
+    #[repr(C)]
+    struct QueryCtrl {
+        id: u32,
+        type_: u32,
+        name: [u8; 32],
+        minimum: i32,
+        maximum: i32,
+        step: i32,
+        default_value: i32,
+        flags: u32,
+        reserved: [u32; 2],
+    }
+    // _IOWR('V', 36, struct v4l2_queryctrl)
+    const QUERYCTRL: u64 = 0xc0445624;
+    const FOCUS_ABSOLUTE: u32 = 0x009a090a;
+    let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(dev) else { return false };
+    let mut q = QueryCtrl { id: FOCUS_ABSOLUTE, type_: 0, name: [0; 32], minimum: 0, maximum: 0, step: 0, default_value: 0, flags: 0, reserved: [0; 2] };
+    // SAFETY: the structure matches the kernel's struct v4l2_queryctrl
+    unsafe { libc::ioctl(f.as_raw_fd(), QUERYCTRL as _, &mut q) == 0 }
+}
+
+#[cfg(not(feature = "native"))]
+fn has_focus(_dev: &Path) -> bool {
+    false
+}
+
+/// Move the lens to an absolute focus position (sensor driver units)
+#[cfg(feature = "native")]
+pub fn set_focus(cam: &CamInfo, position: i32) -> bool {
+    use std::os::fd::AsRawFd;
+    let Some(dev) = &cam.focus_dev else { return false };
+    let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).open(dev) else { return false };
+    #[repr(C)]
+    struct Control {
+        id: u32,
+        value: i32,
+    }
+    // _IOWR('V', 28, struct v4l2_control)
+    const S_CTRL: u64 = 0xc008561c;
+    const FOCUS_ABSOLUTE: u32 = 0x009a090a;
+    let mut ctrl = Control { id: FOCUS_ABSOLUTE, value: position };
+    // SAFETY: the structure matches the kernel's struct v4l2_control
+    unsafe { libc::ioctl(f.as_raw_fd(), S_CTRL as _, &mut ctrl) == 0 }
+}
+
+#[cfg(not(feature = "native"))]
+pub fn set_focus(_cam: &CamInfo, _position: i32) -> bool {
+    false
+}
+
+/// Contrast score of a preview frame for contrast-detect autofocus: 8x8
+/// block-averaged luminance gradients over the central area, normalised by
+/// mean luminance so AGC gain changes do not bias the scan.  The large
+/// blocks average out the high sensor noise at max gain, where 2x2 blocks
+/// were dominated by noise instead of focus.
+pub fn focus_score(w: u32, h: u32, rgba: &[u8]) -> u32 {
+    let (w, h) = (w as usize, h as usize);
+    const B: usize = 8;
+    if w < 32 || h < 32 || rgba.len() < w * h * 4 {
+        return 0;
+    }
+    let x0 = w / 5;
+    let x1 = (w * 4 / 5).max(x0 + B);
+    let y0 = h / 5;
+    let y1 = (h * 4 / 5).max(y0 + B);
+    let mut sum_diff = 0u64;
+    let mut sum_luma = 0u64;
+    let mut prev_row: Vec<u32> = Vec::new();
+    let mut y = y0;
+    while y + B <= y1 {
+        let mut row: Vec<u32> = Vec::new();
+        let mut prev_x: Option<u32> = None;
+        let mut x = x0;
+        while x + B <= x1 {
+            let mut s = 0u32;
+            for dy in 0..B {
+                let base = ((y + dy) * w + x) * 4;
+                for dx in 0..B {
+                    let i = base + dx * 4;
+                    s += (rgba[i] as u32 + 2 * rgba[i + 1] as u32 + rgba[i + 2] as u32) >> 2;
+                }
+            }
+            let l = s / (B * B) as u32;
+            sum_luma += l as u64;
+            if let Some(p) = prev_x {
+                sum_diff += l.abs_diff(p) as u64;
+            }
+            if let Some(&up) = prev_row.get(row.len()) {
+                sum_diff += l.abs_diff(up) as u64;
+            }
+            row.push(l);
+            prev_x = Some(l);
+            x += B;
+        }
+        prev_row = row;
+        y += B;
+    }
+    if sum_luma == 0 {
+        return 0;
+    }
+    (sum_diff.saturating_mul(10_000) / sum_luma) as u32
 }
 
 /// Degrees clockwise, plus a quarter, half or three quarter turn
@@ -2271,7 +2382,9 @@ mod real {
     pub struct Still;
 
     impl Still {
-        pub fn grab(cam: &CamInfo, settle: u32) -> Result<(u32, u32, Vec<u8>), String> {
+        /// `light` turns the torch/flash on after the first sensor frame
+        /// (turning it on before stream start faults the shared camera rails).
+        pub fn grab(cam: &CamInfo, settle: u32, light: bool) -> Result<(u32, u32, Vec<u8>), String> {
             if !media::gst_ready() {
                 return Err("GStreamer not available".into());
             }
@@ -2282,13 +2395,14 @@ mod real {
                 return Self::grab_bayer(cam, pat, mw & !1, mh & !1, settle.min(2));
             }
             if cam.dev.is_some() {
-                return Self::try_size(cam, mw, mh, settle);
+                // a camera with its own ISP gives its full size as it is
+                return Self::try_size(cam, mw, mh, settle, light);
             }
             // the software ISP leaves a few columns out at the edge: try the
             // sensor's size less 8, then smaller steps
             let mut last_err = String::new();
             for (w, h) in [((mw - 8) & !3, mh & !1), ((mw - 16) & !3, (mh - 8) & !1), (mw / 2 & !3, mh / 2 & !1)] {
-                match Self::try_size(cam, w, h, settle) {
+                match Self::try_size(cam, w, h, settle, light) {
                     Ok(f) => return Ok(f),
                     Err(e) => last_err = e,
                 }
@@ -2343,7 +2457,7 @@ mod real {
             frame.ok_or_else(|| format!("{w}x{h}: no frame"))
         }
 
-        fn try_size(cam: &CamInfo, w: u32, h: u32, settle: u32) -> Result<(u32, u32, Vec<u8>), String> {
+        fn try_size(cam: &CamInfo, w: u32, h: u32, settle: u32, light: bool) -> Result<(u32, u32, Vec<u8>), String> {
             let pipe = gst::Pipeline::new();
             let src = source(cam, None)?;
             let caps = make("capsfilter")?;
@@ -2353,6 +2467,9 @@ mod real {
             gst::Element::link_many([&src, &caps, sink.upcast_ref()]).map_err(|e| e.to_string())?;
             let stop = |p: &gst::Pipeline| {
                 let _ = p.set_state(gst::State::Null);
+                if light {
+                    super::set_torch(false);
+                }
             };
             if pipe.set_state(gst::State::Playing).is_err() {
                 stop(&pipe);
@@ -2360,6 +2477,7 @@ mod real {
             }
             let t0 = Instant::now();
             let mut n = 0;
+            let mut lit = false;
             let mut got = None;
             while t0.elapsed() < Duration::from_secs(4) {
                 if let Some(bus) = pipe.bus() {
@@ -2371,6 +2489,11 @@ mod real {
                     }
                 }
                 if let Some(s) = sink.try_pull_sample(gst::ClockTime::from_mseconds(200)) {
+                    if light && !lit {
+                        super::set_torch(true);
+                        lit = true;
+                        n = 0;
+                    }
                     n += 1;
                     got = Some(s);
                     if n > settle {
@@ -2503,6 +2626,7 @@ mod tests {
             model: String::new(),
             max: (1920, 1080),
             dev: None,
+            focus_dev: None,
         };
         let (u, v) = super::preview_point_to_raw(&cam, 90, super::Mirror::None, 100, 0.5, 0.5);
         assert!((u - 0.5).abs() < 0.01 && (v - 0.5).abs() < 0.01, "{u} {v}");
