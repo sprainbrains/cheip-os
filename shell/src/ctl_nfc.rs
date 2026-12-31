@@ -125,6 +125,15 @@ fn send_tag(ui: &AppWindow, tag: TagInfo) {
 fn worker() {
     let mut dev: Option<nfc::Nci> = None;
     loop {
+        // The separate NFC test app owns the PN553 while its lock is held:
+        // release VEN/IRQ and the I2C bus, then reopen when it has gone.
+        if nfc::test_app_active() {
+            if let Some(mut d) = dev.take() {
+                d.power_off();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            continue;
+        }
         if !ENABLED.load(Ordering::SeqCst) {
             if let Some(mut d) = dev.take() {
                 d.power_off();

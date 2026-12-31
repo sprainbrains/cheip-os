@@ -36,6 +36,11 @@ pub const CURATED: &[Curated] = &[
     Curated { pkg: "komikku", name: "Komikku", summary: "Read manga and comics", category: "Books", desktop: "info.febvre.Komikku", about: "Reads manga, webtoons and comics from many online sources or from files, made for phones.", hidden: false },
     Curated { pkg: "solanum", name: "Solanum", summary: "Focus timer", category: "Tools", desktop: "org.gnome.Solanum", about: "Work in short focused sessions with breaks in between, the Pomodoro way.", hidden: false },
     Curated { pkg: "gnome-mines", name: "Mines", summary: "Clear the field, mind the mines", category: "Games", desktop: "org.gnome.Mines", about: "The puzzle of the hidden mines, in small, medium and large fields.", hidden: true },
+    // Local T800 apps installed outside the Store: listed when their desktop
+    // file is there so they appear on the home screen.
+    Curated { pkg: "nfctest", name: "NFC Test", summary: "Scan NFC tags with live diagnostics", category: "Tools", desktop: "cheip-nfctest", about: "Tests the Fplus T800 PN553 NFC reader: live status, tag UID, technology, NDEF and log.", hidden: true },
+    Curated { pkg: "yamusic", name: "Яндекс Музыка", summary: "Unofficial Yandex Music client", category: "Music", desktop: "yamusic-rs", about: "Yamusic-rs: native Slint/Skia Yandex Music client.", hidden: true },
+    Curated { pkg: "aeri", name: "Aeri", summary: "YouTube Music client", category: "Music", desktop: "ytm-rs", about: "Aeri (ytm-rs): native egui YouTube Music client.", hidden: true },
 ];
 
 pub fn shell_id(pkg: &str) -> String {

@@ -1,0 +1,28 @@
+[package]
+name = "cheip-nfctest"
+version = "1.0.0"
+edition = "2021"
+description = "Cheip OS NFC test: standalone PN553 tag reader and diagnostics"
+license = "GPL-3.0-or-later"
+build = "build.rs"
+
+[[bin]]
+name = "cheip-nfctest"
+path = "src/main.rs"
+
+[features]
+default = ["native"]
+native = []
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-18", "backend-winit-wayland", "renderer-software"] }
+libc = "0.2"
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+panic = "abort"

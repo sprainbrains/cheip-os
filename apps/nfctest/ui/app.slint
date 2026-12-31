@@ -1,0 +1,245 @@
+// NFC test: a separate app window for the Fplus T800 PN553 reader. It takes
+// the NFC lock, so the shell's background reader releases the controller
+// while this app is open, then reopens it when the app closes.
+import { Theme } from "../../../shell/ui/theme.slint";
+export { Theme }
+
+export global NfcTest {
+    in-out property <bool> scanning: false;
+    in-out property <string> status: "Запуск…";
+    in-out property <string> detail: "";
+    in-out property <string> clock-info: "";
+    in-out property <bool> has-tag: false;
+    in-out property <string> tag-title: "";
+    in-out property <string> tag-uid: "";
+    in-out property <string> tag-tech: "";
+    in-out property <string> tag-text: "";
+    in-out property <string> tag-time: "";
+    in-out property <string> log-text: "";
+    in-out property <string> found-text: "Найдено: 0";
+    in-out property <int> found-count: 0;
+    callback toggle-scan();
+    callback clear-log();
+}
+
+component NfcButton inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary: true;
+    callback clicked;
+    height: 64px;
+    border-radius: 32px;
+    background: root.primary
+        ? (ta.pressed ? Theme.primary-container : Theme.primary)
+        : (ta.pressed ? Theme.container-highest : Theme.container-high);
+    animate background { duration: 120ms; }
+    Text {
+        text: root.label;
+        color: root.primary ? Theme.on-primary : Theme.on-surface;
+        font-family: Theme.body;
+        font-size: 22px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    ta := TouchArea { clicked => { root.clicked(); } }
+}
+
+export component NfcTestWindow inherits Window {
+    title: "NFC-тест";
+    no-frame: true;
+    preferred-width: 720px;
+    preferred-height: 1200px;
+    background: Theme.surface;
+
+    property <length> pad: min(root.width, root.height) < 900px ? 20px : 28px;
+    property <length> cw: min(root.width - 2 * root.pad, 1100px);
+    property <length> cx: (root.width - root.cw) / 2;
+    property <length> y0: root.pad;
+    property <length> header-h: 84px;
+    property <length> status-y: root.y0 + root.header-h + 16px;
+    property <length> status-h: 148px;
+    property <length> tag-y: root.status-y + root.status-h + 16px;
+    property <length> tag-h: NfcTest.has-tag ? 214px : 112px;
+    property <length> hint-y: root.tag-y + root.tag-h + 12px;
+    property <length> hint-h: 72px;
+    property <length> buttons-y: root.hint-y + root.hint-h + 12px;
+    property <length> buttons-h: 64px;
+    property <length> log-y: root.buttons-y + root.buttons-h + 16px;
+    property <length> log-h: max(110px, root.height - root.log-y - root.pad);
+
+    // Header: app name and the Found counter
+    Text {
+        x: root.cx; y: root.y0; width: root.cw * 0.65; height: root.header-h;
+        text: "NFC-тест";
+        color: Theme.on-surface;
+        font-family: Theme.display;
+        font-size: 40px;
+        font-weight: 700;
+        vertical-alignment: center;
+    }
+    Rectangle {
+        x: root.cx + root.cw - 250px; y: root.y0 + 16px; width: 250px; height: 52px;
+        border-radius: 26px;
+        background: Theme.container-high;
+        Text {
+            width: parent.width;
+            text: NfcTest.found-text;
+            color: Theme.on-surface-variant;
+            font-family: Theme.body;
+            font-size: 20px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // Live status card
+    Rectangle {
+        x: root.cx; y: root.status-y; width: root.cw; height: root.status-h;
+        border-radius: 28px;
+        background: Theme.container;
+        Rectangle {
+            x: 22px; y: 24px; width: 100px; height: 100px;
+            border-radius: 50px;
+            background: NfcTest.scanning ? Theme.primary : Theme.container-high;
+            Text {
+                width: parent.width;
+                text: "NFC";
+                color: NfcTest.scanning ? Theme.on-primary : Theme.on-surface-variant;
+                font-family: Theme.body;
+                font-size: 26px;
+                font-weight: 700;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+        }
+        Text {
+            x: 148px; y: 22px; width: parent.width - 172px; height: 46px;
+            text: NfcTest.status;
+            color: Theme.on-surface;
+            font-family: Theme.display;
+            font-size: 30px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            x: 148px; y: 68px; width: parent.width - 172px; height: 58px;
+            text: NfcTest.detail;
+            color: Theme.on-surface-variant;
+            font-family: Theme.body;
+            font-size: 19px;
+            wrap: word-wrap;
+            vertical-alignment: top;
+        }
+    }
+
+    // Last tag card (or a short placeholder)
+    Rectangle {
+        x: root.cx; y: root.tag-y; width: root.cw; height: root.tag-h;
+        border-radius: 28px;
+        background: NfcTest.has-tag ? Theme.container-high : Theme.container-low;
+        if NfcTest.has-tag: Text {
+            x: 24px; y: 18px; width: parent.width - 210px; height: 38px;
+            text: NfcTest.tag-title + " · " + NfcTest.tag-tech;
+            color: Theme.primary;
+            font-family: Theme.body;
+            font-size: 21px;
+            font-weight: 600;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if NfcTest.has-tag: Text {
+            x: parent.width - 184px; y: 18px; width: 160px; height: 38px;
+            text: NfcTest.tag-time;
+            color: Theme.on-surface-variant;
+            font-family: Theme.body;
+            font-size: 16px;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+        }
+        if NfcTest.has-tag: Text {
+            x: 24px; y: 60px; width: parent.width - 48px; height: 44px;
+            text: NfcTest.tag-uid;
+            color: Theme.on-surface;
+            font-family: Theme.body;
+            font-size: 30px;
+            font-weight: 700;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        if NfcTest.has-tag: Text {
+            x: 24px; y: 112px; width: parent.width - 48px; height: 84px;
+            text: NfcTest.tag-text;
+            color: Theme.on-surface-variant;
+            font-family: Theme.body;
+            font-size: 20px;
+            wrap: word-wrap;
+            vertical-alignment: top;
+        }
+        if !NfcTest.has-tag: Text {
+            x: 24px; y: 26px; width: parent.width - 48px; height: 60px;
+            text: "Метки пока не найдены";
+            color: Theme.on-surface-variant;
+            font-family: Theme.body;
+            font-size: 22px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    // Where to hold the tag
+    Text {
+        x: root.cx + 8px; y: root.hint-y; width: root.cw - 16px; height: root.hint-h;
+        text: "Поднесите метку или карту к стеклу экрана либо к пластиковой вставке на задней крышке и подержите 2–3 секунды.";
+        color: Theme.on-surface-variant;
+        font-family: Theme.body;
+        font-size: 18px;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        wrap: word-wrap;
+    }
+
+    // Touch buttons
+    NfcButton {
+        x: root.cx; y: root.buttons-y; width: (root.cw - 16px) / 2; height: root.buttons-h;
+        label: NfcTest.scanning ? "Остановить" : "Сканировать";
+        primary: !NfcTest.scanning;
+        clicked => { NfcTest.toggle-scan(); }
+    }
+    NfcButton {
+        x: root.cx + (root.cw - 16px) / 2 + 16px; y: root.buttons-y;
+        width: (root.cw - 16px) / 2; height: root.buttons-h;
+        label: "Очистить журнал";
+        primary: false;
+        clicked => { NfcTest.clear-log(); }
+    }
+
+    // Live log
+    Rectangle {
+        x: root.cx; y: root.log-y; width: root.cw; height: root.log-h;
+        border-radius: 24px;
+        background: Theme.container-lowest;
+        border-width: 1px;
+        border-color: Theme.outline-variant;
+        Text {
+            x: 20px; y: 16px; width: parent.width - 40px; height: 28px;
+            text: "Журнал";
+            color: Theme.outline;
+            font-family: Theme.body;
+            font-size: 17px;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+        Text {
+            x: 20px; y: 50px; width: parent.width - 40px; height: parent.height - 64px;
+            text: NfcTest.log-text;
+            color: Theme.on-surface-variant;
+            font-family: Theme.body;
+            font-size: 16px;
+            wrap: word-wrap;
+            vertical-alignment: top;
+            overflow: elide;
+        }
+    }
+}

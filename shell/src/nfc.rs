@@ -32,6 +32,53 @@ impl Nci {
     }
 }
 
+/// The lock held by the separate NFC test app while it owns the controller.
+/// It lives in the user's runtime directory, so the shell and the app agree
+/// without a daemon or a root helper.
+#[cfg(feature = "native")]
+pub fn test_lock_path() -> std::path::PathBuf {
+    std::path::Path::new(&std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into())).join("cheip-nfc-test.lock")
+}
+
+/// Take the NFC test lock (kept open for the lifetime of the test app).
+#[cfg(feature = "native")]
+pub fn acquire_test_lock() -> Result<std::fs::File, String> {
+    use std::os::fd::AsRawFd;
+    let path = test_lock_path();
+    let f = std::fs::OpenOptions::new().read(true).write(true).create(true).open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let r = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if r != 0 {
+        return Err("another NFC test app is already running".into());
+    }
+    Ok(f)
+}
+
+/// True while an NFC test app holds its lock: the shell releases the GPIOs
+/// and I2C bus, and takes the controller back when the app exits or crashes.
+#[cfg(feature = "native")]
+pub fn test_app_active() -> bool {
+    use std::os::fd::AsRawFd;
+    let path = test_lock_path();
+    let Ok(f) = std::fs::OpenOptions::new().read(true).write(true).create(true).open(&path) else { return false };
+    let r = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+    if r == 0 {
+        let _ = unsafe { libc::flock(f.as_raw_fd(), libc::LOCK_UN) };
+        false
+    } else {
+        true
+    }
+}
+
+#[cfg(not(feature = "native"))]
+pub fn acquire_test_lock() -> Result<std::fs::File, String> {
+    Err("NFC is not available in the web demo".into())
+}
+
+#[cfg(not(feature = "native"))]
+pub fn test_app_active() -> bool {
+    false
+}
+
 #[derive(Clone, Debug)]
 pub struct TagInfo {
     /// Short line for the notification card, e.g. "NDEF text · 04:A1:..."
@@ -50,6 +97,8 @@ pub struct Nci {
     fw: std::fs::File,
     irq: std::fs::File,
     powered: bool,
+    /// Notifications that arrived while waiting for a command response.
+    pending: std::collections::VecDeque<Vec<u8>>,
 }
 
 #[cfg(feature = "native")]
@@ -242,7 +291,7 @@ impl Nci {
         let fw = gpio_line(&chip, Self::FW_LINE, GPIOHANDLE_REQUEST_OUTPUT, 0, "cheip-nfc-fw").map_err(|e| format!("FW gpio: {e}"))?;
         let irq = gpio_line(&chip, Self::IRQ_LINE, GPIOHANDLE_REQUEST_INPUT, 0, "cheip-nfc-irq").map_err(|e| format!("IRQ gpio: {e}"))?;
         let i2c = std::fs::OpenOptions::new().read(true).write(true).open("/dev/i2c-3").map_err(|e| format!("i2c-3: {e}"))?;
-        let mut dev = Self { i2c, ven, fw, irq, powered: false };
+        let mut dev = Self { i2c, ven, fw, irq, powered: false, pending: std::collections::VecDeque::new() };
         if let Err(e) = dev.init() {
             dev.power_off();
             return Err(e);
@@ -300,8 +349,8 @@ impl Nci {
         hw::gpio_get(&self.irq, Self::IRQ_LINE).unwrap_or(0) != 0
     }
 
-    /// Wait for one NCI packet for up to `timeout_ms`.
-    fn wait_packet(&mut self, timeout_ms: u64) -> Result<Option<Vec<u8>>, String> {
+    /// Wait for one NCI packet from the IRQ, up to `timeout_ms`.
+    fn wait_packet_raw(&mut self, timeout_ms: u64) -> Result<Option<Vec<u8>>, String> {
         let start = std::time::Instant::now();
         loop {
             if self.irq_high() {
@@ -323,6 +372,16 @@ impl Nci {
         }
     }
 
+    /// Wait for one NCI packet, taking notifications buffered while a command
+    /// response was awaited first (so a tag notification that raced ahead of
+    /// RF_DISCOVER_RSP is not lost).
+    fn wait_packet(&mut self, timeout_ms: u64) -> Result<Option<Vec<u8>>, String> {
+        if let Some(p) = self.pending.pop_front() {
+            return Ok(Some(p));
+        }
+        self.wait_packet_raw(timeout_ms)
+    }
+
     fn send_cmd(&mut self, gid: u8, oid: u8, payload: &[u8]) -> Result<(), String> {
         let mut pkt = Vec::with_capacity(3 + payload.len());
         pkt.push(0x20 | (gid & 0x0f));
@@ -339,7 +398,7 @@ impl Nci {
             if elapsed >= timeout_ms {
                 return Err(format!("NCI response {:02x}{:02x} timeout", gid, oid));
             }
-            let Some(p) = self.wait_packet((timeout_ms - elapsed).min(100))? else { continue };
+            let Some(p) = self.wait_packet_raw((timeout_ms - elapsed).min(100))? else { continue };
             if p.len() < 3 {
                 continue;
             }
@@ -348,7 +407,10 @@ impl Nci {
             if mt == 2 && g == gid && p[1] == oid {
                 return Ok(*p.get(3).unwrap_or(&0xff));
             }
-            // reset notifications can arrive asynchronously; ignore others
+            // Notifications can arrive asynchronously, even between a command
+            // and its response (e.g. a tag found right after RF_DISCOVER_CMD):
+            // keep them for poll_tag/wait_activated instead of dropping them.
+            self.pending.push_back(p);
         }
     }
 
@@ -742,20 +804,40 @@ impl Nci {
         if !apdu_ok(&r) {
             return Ok(None);
         }
-        let read_cc = [0x00u8, 0xB0, 0x00, 0x00, 0x0F];
-        let cc = self.transceive(&read_cc, 900)?;
-        if !apdu_ok(&cc) || cc.len() < 4 {
+        // Capacity Container (CC) file E103: CCLEN(2), Mapping Version(1),
+        // MLe(2), MLc(2), then TLVs from offset 7. Read the full CCLEN so
+        // extra TLVs before the NDEF File Control TLV are not cut off.
+        let cc_len_resp = self.transceive(&[0x00, 0xB0, 0x00, 0x00, 0x02], 900)?;
+        if !apdu_ok(&cc_len_resp) || cc_len_resp.len() < 4 {
             return Ok(None);
         }
-        let data = &cc[..cc.len() - 2];
-        if data.len() < 4 {
+        let cc_len = ((cc_len_resp[0] as usize) << 8) | cc_len_resp[1] as usize;
+        if cc_len < 7 || cc_len > 0xFFFE {
             return Ok(None);
         }
-        let cc_len = ((data[0] as usize) << 8) | data[1] as usize;
+        let mut data = Vec::with_capacity(cc_len);
+        let mut off = 0usize;
+        while off < cc_len {
+            let chunk = (cc_len - off).min(0xF0);
+            let cmd = [0x00, 0xB0, ((off >> 8) & 0x7f) as u8, (off & 0xff) as u8, chunk as u8];
+            let r = self.transceive(&cmd, 900)?;
+            if !apdu_ok(&r) || r.len() < 2 {
+                return Ok(None);
+            }
+            let body = &r[..r.len() - 2];
+            if body.is_empty() {
+                break;
+            }
+            data.extend_from_slice(body);
+            off += body.len();
+        }
+        if data.len() < 7 {
+            return Ok(None);
+        }
         let mut file_id: Option<u16> = None;
         let mut max_size: usize = 0;
-        let mut pos = 4usize.min(data.len());
-        while pos + 2 <= data.len() && pos < cc_len.min(data.len()) + 2 {
+        let mut pos = 7usize;
+        while pos + 2 <= data.len() {
             let t = data[pos];
             let l = data[pos + 1] as usize;
             pos += 2;
@@ -814,9 +896,8 @@ fn parse_nfca_params(tech: u8, p: &[u8]) -> (Vec<u8>, u16, u8) {
         return (Vec::new(), sens, 0);
     }
     let uid = p[3..3 + ulen].to_vec();
-    let sel_idx = 3 + ulen;
-    let sel_len = *p.get(sel_idx).unwrap_or(&0) as usize;
-    let sel = if sel_len > 0 { *p.get(sel_idx + 1).unwrap_or(&0) } else { 0 };
+    // After NFCID1 comes a single SEL_RES byte (not length-prefixed).
+    let sel = *p.get(3 + ulen).unwrap_or(&0);
     (uid, sens, sel)
 }
 

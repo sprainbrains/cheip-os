@@ -100,7 +100,11 @@ The web installer steps are in [`install.json`](install.json).
   CONNSYS I2S/ASRC `Capture_FM` PCM (patch 0027) and the Radio & stations
   app; the PN553 NFC reader is driven in userspace over `i2c-3` and
   `gpiochip0` with Settings > NFC, a quick toggle and tag cards (udev rule
-  `99-fplus-t800-nfc.rules`).  `fplus-t800-audio` also routes CONNSYS I2S
+  `99-fplus-t800-nfc.rules`). A separate **NFC Test** app
+  (`apps/nfctest`, installed as `/usr/bin/cheip-nfctest`) takes an
+  exclusive lock so the shell releases the PN553, and shows live scanning,
+  tag UID/technology/NDEF and a log for hands-on tag tests; the shell
+  reopens NFC when the app closes. `fplus-t800-audio` also routes CONNSYS I2S
   into UL3, and `fplus-t800-connectivity` loads `fmradio_drv` at boot
   after WMT/CONSYS power-on. The MT6358 headphone jack is detected by the
   out-of-tree `t800-accdet` module (built by `linux-fplus-t800` and loaded

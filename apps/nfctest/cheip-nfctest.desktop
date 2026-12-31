@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=NFC Test
+GenericName=NFC tag scanner
+Comment=Scan NFC tags with live PN553 diagnostics
+Exec=/usr/bin/cheip-nfctest
+Icon=cheip-nfctest
+Terminal=false
+Categories=Utility;Tools;
+StartupWMClass=org.cheipos.nfctest
