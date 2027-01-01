@@ -20,10 +20,11 @@ if [ ! -S "$XDG_RUNTIME_DIR/bus" ] && command -v dbus-daemon >/dev/null; then
 fi
 # Secret store for Linux apps (Flare, Fractal, Tuba, Yandex Music keep
 # their logins there; without it Flare stops at start with "libsecret
-# failed"). One persistent keyring with an empty password, created and
-# unlocked here: no password prompt. The newline is the empty password:
-# with stdin at EOF gnome-keyring never creates login.keyring and keeps
-# the secrets in a session collection that is lost on reboot.
+# failed"). One persistent passwordless-for-the-user keyring, created and
+# unlocked here: no password prompt. gnome-keyring reads the password to
+# EOF and a zero-length stdin means "no password" (it then never creates
+# login.keyring and keeps secrets in a session collection lost on reboot),
+# so the one newline below is the convention that creates/unlocks it.
 if command -v gnome-keyring-daemon >/dev/null; then
 	printf '\n' | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1
 	gnome-keyring-daemon --start --components=secrets >/dev/null 2>&1

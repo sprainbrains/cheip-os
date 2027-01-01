@@ -124,7 +124,8 @@ if [ ! -S "$XDG_RUNTIME_DIR/bus" ] && command -v dbus-daemon >/dev/null; then
 	dbus-daemon --session --fork --nopidfile --address="$DBUS_SESSION_BUS_ADDRESS" >/dev/null 2>&1 || true
 fi
 if command -v gnome-keyring-daemon >/dev/null; then
-	printf "" | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1 || true
+	# one newline = password read from stdin; zero bytes leaves secrets in RAM
+	printf '\n' | gnome-keyring-daemon --unlock --components=secrets >/dev/null 2>&1 || true
 	gnome-keyring-daemon --start --components=secrets >/dev/null 2>&1 || true
 fi
 
