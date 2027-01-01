@@ -341,11 +341,15 @@ fn show_call(ui: &AppWindow, st: &mut State) {
         crate::controller::stop_ring(st);
     }
     let p = ui.global::<Phone>();
-    // Open the call audio path only once the call is active (answered_at is
-    // set by the poll when AT+CLCC reports active, or after ATA succeeds):
-    // opening Hostless_Speech while ATD is still running disturbs the modem.
     let call_active = st.call.as_ref().is_some_and(|c| c.answered_at.is_some());
-    if st.live && call_active && !st.voice_on {
+    if st.live {
+        crate::voice::talking(call_active);
+    }
+    // On MT6771 (Fplus T800) open Hostless_Speech only once the call is
+    // active (answered_at is set by the poll when AT+CLCC reports active, or
+    // after ATA succeeds): opening it while ATD is still running disturbs the
+    // modem. Other devices open the path from dial/answer for ringback.
+    if st.live && st.call.is_some() && !ringing_now && !st.voice_on && (call_active || !crate::voice::waits_for_answer()) {
         st.voice_on = true;
         let speaker = p.get_call_speaker();
         std::thread::spawn(move || crate::voice::start(speaker));
@@ -359,13 +363,7 @@ fn show_call(ui: &AppWindow, st: &mut State) {
             let ringing = c.incoming && c.answered_at.is_none();
             p.set_incoming(ringing);
             p.set_in_call(!ringing);
-            match c.answered_at {
-                Some(t) => {
-                    let secs = (now_ts() - t).max(0);
-                    p.set_call_time(format!("{:02}:{:02}", secs / 60, secs % 60).into());
-                }
-                None => p.set_call_time("".into()),
-            }
+            call_clock(ui, c.answered_at);
             if !st.modem_ok && st.live {
                 p.set_call_state(crate::i18n::tr("Modem not available").into());
             } else if c.answered_at.is_none() && !c.incoming {
@@ -373,15 +371,56 @@ fn show_call(ui: &AppWindow, st: &mut State) {
             }
         }
         None => {
+            call_clock(ui, None);
             p.set_incoming(false);
             p.set_in_call(false);
         }
     }
 }
 
+fn call_time(secs: i64) -> String {
+    let secs = secs.max(0);
+    format!("{:02}:{:02}", secs / 60, secs % 60)
+}
+
+thread_local! {
+    static CLOCK: (slint::Timer, std::cell::Cell<Option<i64>>) = Default::default();
+    // Goes up when the user dials, answers or ends a call: what the modem
+    // said before that no longer counts
+    static CALL_TURN: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static CALLS_ASKED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    static ON_CALLS: std::cell::RefCell<Option<Box<dyn Fn(Vec<modem::Call>)>>> = const { std::cell::RefCell::new(None) };
+}
+
+fn new_call_turn() {
+    CALL_TURN.with(|t| t.set(t.get() + 1));
+}
+
+/// The minutes and seconds of the call run by themselves, not with the
+/// answers of the modem: those come late, and seconds were skipped
+fn call_clock(ui: &AppWindow, answered: Option<i64>) {
+    CLOCK.with(|(timer, since)| {
+        ui.global::<Phone>().set_call_time(answered.map(|t| call_time(now_ts() - t)).unwrap_or_default().into());
+        if since.replace(answered) == answered {
+            return;
+        }
+        let Some(t) = answered else { return timer.stop() };
+        let ui = ui.as_weak();
+        timer.start(slint::TimerMode::Repeated, std::time::Duration::from_millis(200), move || {
+            if let Some(ui) = ui.upgrade() {
+                ui.global::<Phone>().set_call_time(call_time(now_ts() - t).into());
+            }
+        });
+    });
+}
+
 /// Fine chiamata: registro, eventuale notifica di chiamata persa
 fn end_call(ui: &AppWindow, st: &mut State) {
     let Some(c) = st.call.take() else { return };
+    if st.live && !c.path.is_empty() {
+        let path = c.path.clone();
+        std::thread::spawn(move || modem::forget_call(&path));
+    }
     if st.voice_on {
         st.voice_on = false;
         std::thread::spawn(crate::voice::stop);
@@ -420,9 +459,7 @@ fn end_call(ui: &AppWindow, st: &mut State) {
 fn store_incoming(ui: &AppWindow, st: &mut State, list: Vec<modem::Sms>) {
     let mut fresh = 0;
     for sms in list {
-        let ts = chrono::DateTime::parse_from_rfc3339(&sms.timestamp)
-            .map(|d| d.timestamp())
-            .ok()
+        let ts = modem::sms_time(&sms.timestamp)
             .or_else(|| {
                 chrono::NaiveDateTime::parse_from_str(&sms.timestamp, "%y-%m-%d %H:%M:%S")
                     .ok()
@@ -703,6 +740,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         if s.call.is_some() || number.trim().is_empty() {
             return;
         }
+        new_call_turn();
         let number_str = modem::normalize_number(&number);
         if number_str.is_empty() {
             return;
@@ -762,6 +800,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         show_call(&ui, &mut s);
     }));
     p.on_answer(with!(ui, st, |ui, s| {
+        new_call_turn();
         let live = s.live;
         let mut start = None;
         if let Some(c) = s.call.as_mut() {
@@ -805,6 +844,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         }
     }));
     p.on_hangup(with!(ui, st, |ui, s| {
+        new_call_turn();
         if let Some(c) = &s.call {
             if s.live && !c.path.is_empty() {
                 let path = c.path.clone();
@@ -1102,60 +1142,78 @@ pub fn timers(ui: &AppWindow, st: &Shared) -> Vec<slint::Timer> {
             }
         }),
     );
+    // mmcli takes a tenth of a second and more: asked in the background
+    let on_calls = with!(ui, st, |ui, s, list| {
+        let list: Vec<modem::Call> = list;
+        let active = list.into_iter().find(|c| c.state != "terminated" && c.state != "unknown");
+        match (s.call.is_some(), active) {
+            (false, Some(c)) if c.incoming && c.state == "ringing-in" && s.store.is_blocked(&c.number) => {
+                // rejected once: the modem may still list it for a second
+                if REJECTED.with(|r| r.replace(c.path.clone())) != c.path {
+                    let path = c.path.clone();
+                    std::thread::spawn(move || modem::hangup(&path));
+                    log_blocked(&ui, &mut s, &c.number);
+                }
+                return;
+            }
+            (false, Some(c)) if c.incoming && c.state == "ringing-in" => {
+                s.call = Some(CallState {
+                    id: new_call_id(),
+                    path: c.path,
+                    number: modem::normalize_number(&c.number),
+                    incoming: true,
+                    answered_at: None,
+                    started_at: now_ts(),
+                    ..Default::default()
+                });
+            }
+            (true, Some(c)) => {
+                if let Some(cs) = s.call.as_mut() {
+                    if cs.path.is_empty() {
+                        cs.path = c.path.clone();
+                    }
+                    if c.state == "active" && cs.answered_at.is_none() {
+                        cs.answered_at = Some(now_ts());
+                    }
+                }
+            }
+            (true, None) => {
+                // A local ATD/ATA command may still be in flight; the
+                // cached list is then legitimately empty. Only end the
+                // call once the modem has actually reported it gone.
+                if s.call.as_ref().is_some_and(|c| c.dial_pending || c.answer_pending) {
+                    return;
+                }
+                end_call(&ui, &mut s);
+                return;
+            }
+            _ => return,
+        }
+        show_call(&ui, &mut s);
+    });
+    ON_CALLS.with(|f| *f.borrow_mut() = Some(Box::new(on_calls)));
     let calls = slint::Timer::default();
     calls.start(
         slint::TimerMode::Repeated,
         std::time::Duration::from_secs(1),
-        with!(ui, st, |ui, s| {
-            if !s.modem_ok {
+        with!(ui, st, |_ui, s| {
+            if !s.modem_ok || CALLS_ASKED.with(|a| a.replace(true)) {
                 return;
             }
-            let list = modem::calls();
-            let active = list.into_iter().find(|c| c.state != "terminated" && c.state != "unknown");
-            match (s.call.is_some(), active) {
-                (false, Some(c)) if c.incoming && c.state == "ringing-in" && s.store.is_blocked(&c.number) => {
-                    // rejected once: the modem may still list it for a second
-                    if REJECTED.with(|r| r.replace(c.path.clone())) != c.path {
-                        let path = c.path.clone();
-                        std::thread::spawn(move || modem::hangup(&path));
-                        log_blocked(&ui, &mut s, &c.number);
+            let turn = CALL_TURN.with(|t| t.get());
+            std::thread::spawn(move || {
+                let list = modem::calls();
+                let _ = slint::invoke_from_event_loop(move || {
+                    CALLS_ASKED.with(|a| a.set(false));
+                    if CALL_TURN.with(|t| t.get()) == turn {
+                        ON_CALLS.with(|f| {
+                            if let Some(f) = f.borrow().as_ref() {
+                                f(list);
+                            }
+                        });
                     }
-                    return;
-                }
-                (false, Some(c)) if c.incoming && c.state == "ringing-in" => {
-                    s.call = Some(CallState {
-                        id: new_call_id(),
-                        path: c.path,
-                        number: modem::normalize_number(&c.number),
-                        incoming: true,
-                        answered_at: None,
-                        started_at: now_ts(),
-                        ..Default::default()
-                    });
-                }
-                (true, Some(c)) => {
-                    if let Some(cs) = s.call.as_mut() {
-                        if cs.path.is_empty() {
-                            cs.path = c.path.clone();
-                        }
-                        if c.state == "active" && cs.answered_at.is_none() {
-                            cs.answered_at = Some(now_ts());
-                        }
-                    }
-                }
-                (true, None) => {
-                    // A local ATD/ATA command may still be in flight; the
-                    // cached list is then legitimately empty.  Only end the
-                    // call once the modem has actually reported it gone.
-                    if s.call.as_ref().is_some_and(|c| c.dial_pending || c.answer_pending) {
-                        return;
-                    }
-                    end_call(&ui, &mut s);
-                    return;
-                }
-                _ => return,
-            }
-            show_call(&ui, &mut s);
+                });
+            });
         }),
     );
     let sms = slint::Timer::default();
@@ -1254,4 +1312,14 @@ fn save_vcf(list: &[crate::store::Contact]) -> Option<String> {
     }
     std::fs::write(&path, crate::vcard::write(list)).ok()?;
     Some(path.file_name()?.to_string_lossy().to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn call_time_text() {
+        assert_eq!(super::call_time(0), "00:00");
+        assert_eq!(super::call_time(115), "01:55");
+        assert_eq!(super::call_time(-3), "00:00");
+    }
 }

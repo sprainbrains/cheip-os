@@ -160,9 +160,8 @@ fn set_pref(key: &str, val: &str) {
 
 fn toast(ui: &AppWindow, t: &str) {
     let g = ui.global::<MailG>();
-    let t = crate::i18n::tr(t);
-    g.set_toast(t.clone().into());
-    let shown = t.to_string();
+    let shown = crate::i18n::tr(t);
+    g.set_toast(shown.as_str().into());
     slint::Timer::single_shot(std::time::Duration::from_millis(3200), move || {
         if let Some(ui) = handle() {
             if ui.global::<MailG>().get_toast() == shown.as_str() {

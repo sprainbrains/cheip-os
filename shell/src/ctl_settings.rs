@@ -90,7 +90,7 @@ fn apply_tether() {
     }
 }
 
-/// 20 s scan; the list refreshes every 3 s while it runs
+/// Half a minute of scan; the list refreshes every 3 s while it runs
 fn bt_scan(ui: &AppWindow) {
     let weak = ui.as_weak();
     let tick = slint::Timer::default();
@@ -103,7 +103,7 @@ fn bt_scan(ui: &AppWindow) {
     ui.global::<Settings>().set_busy_key("act:btscan".into());
     let weak = ui.as_weak();
     std::thread::spawn(move || {
-        sys::bt_scan(20);
+        sys::bt_scan();
         let _ = slint::invoke_from_event_loop(move || {
             BT_TICK.with(|t| *t.borrow_mut() = None);
             BT_SCANNING.with(|b| b.set(false));
@@ -119,7 +119,7 @@ fn bt_scan(ui: &AppWindow) {
 
 /// Runs a Bluetooth job off the UI thread, then reloads the device list and
 /// the page; `msg` is shown as a toast when the job returns one
-fn bt_job(ui: &AppWindow, job: impl FnOnce() -> Option<String> + Send + 'static) {
+pub fn bt_job(ui: &AppWindow, job: impl FnOnce() -> Option<String> + Send + 'static) {
     let weak = ui.as_weak();
     std::thread::spawn(move || {
         let msg = job();
@@ -803,6 +803,9 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                 nav("nav:apn", "Access Point Names", &apn_sum, i.get_data_f()),
                 val("", "Data connection", data_label),
             ]);
+            if sys::lumia_400() {
+                v.push(sw("x:lumiamodem", "SIM, calls and mobile data (testing)", "Starts the phone's modem. From the next restart; the first time it may need two. With the modem on the phone does not go into deep sleep yet", std::path::Path::new("/var/lib/cheip/modem-on").exists()));
+            }
             ("Network & internet".into(), v)
         }
         "apn" => {
@@ -845,7 +848,7 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                     v.push(note("No paired devices"));
                 }
                 for d in &paired {
-                    let sub = if forget {
+                    let sub = tr(if forget {
                         "Tap to forget"
                     } else if BT_BUSY.with(|b| b.borrow().as_deref() == Some(d.mac.as_str())) {
                         "Connecting…"
@@ -853,8 +856,8 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                         "Connected · tap to disconnect"
                     } else {
                         "Tap to connect"
-                    };
-                    v.push(nav(&format!("bt:{}", d.mac), &d.name, sub, i.get_bluetooth_f()));
+                    });
+                    v.push(nav(&format!("bt:{}", d.mac), &d.name, &sub, i.get_bluetooth_f()));
                 }
                 if !paired.is_empty() {
                     v.push(act("act:btforget", if forget { "Done" } else { "Forget a device" }, "", i.get_bluetooth_f()));
@@ -862,8 +865,8 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                 v.push(h("Available devices"));
                 let scanning = BT_SCANNING.with(|b| b.get());
                 for d in devs.iter().filter(|d| !d.paired) {
-                    let sub = if BT_BUSY.with(|b| b.borrow().as_deref() == Some(d.mac.as_str())) { "Pairing…" } else { "Tap to pair" };
-                    v.push(nav(&format!("bt:{}", d.mac), &d.name, sub, i.get_bluetooth_f()));
+                    let sub = tr(if BT_BUSY.with(|b| b.borrow().as_deref() == Some(d.mac.as_str())) { "Pairing…" } else { "Tap to pair" });
+                    v.push(nav(&format!("bt:{}", d.mac), &d.name, &sub, i.get_bluetooth_f()));
                 }
                 v.push(act("act:btscan", if scanning { "Searching…" } else { "Pair new device" }, "Put the device in pairing mode first", i.get_search()));
             }
@@ -890,7 +893,7 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             }
             let n = catalog().len();
             v.push(nav("nav:apps_all", &trf("See all %1 apps", &[&n.to_string()]), "", i.get_apps()));
-            v.push(nav("nav:android", "Android apps", "Waydroid layer", i.get_android_f()));
+            v.push(nav("nav:android", "Android apps", "Cheip Bridge", i.get_android_f()));
             ("Apps".into(), v)
         }
         "apps_all" => {
@@ -905,7 +908,10 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
         }
         "notifications" => {
             // Do Not Disturb, then every app with its own switch
-            let mut v = vec![sw("t:dnd", "Do Not Disturb", "Silences calls and alerts", t("dnd"))];
+            let mut v = vec![
+                sw("t:dnd", "Do Not Disturb", "Silences calls and alerts", t("dnd")),
+                sw("p:notifwake", "Wake the screen", "A new message or a missed call turns the screen on for a few seconds", pb(st, "notifwake", true)),
+            ];
             if crate::system::notif_led().is_some() || !st.live {
                 v.push(sw("p:notiflight", "Notification light", "Blinks with the screen off when something new is there", pb(st, "notiflight", true)));
             }
@@ -956,7 +962,7 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             ("Night Light".into(), v)
         }
         "a11y" => ("Accessibility".into(), vec![
-            sw("p:noanim", "Remove animations", crate::system::dev_str("Instant transitions, smoother on this phone"), pb(st, "noanim", false)),
+            sw("p:noanim", "Reduce animations", "Every movement takes half the time", pb(st, "noanim", false)),
         ]),
         "security" => {
             let mut v = vec![
@@ -1090,7 +1096,9 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
             let lumia = gpu_oc_available() || !st.live;
             v.push(off("Graphics overclock", if lumia { crate::system::dev_str("Not safe on this phone yet: it could stop it from starting") } else { crate::system::dev_str("Not available on this phone yet") }));
             let deep = idle_states();
-            v.push(if lumia {
+            v.push(if sys::lumia_400() {
+                sw("x:lumiasleep", "Deep sleep (testing)", "With the screen off and no cable the phone stops almost completely: it wakes with the power key, the charger and alarms. From the next restart", std::path::Path::new("/usr/libexec/cheip/cheip-sleep").exists())
+            } else if lumia {
                 off("Deep sleep", crate::system::dev_str("Not safe on this phone yet: it could stop it from starting"))
             } else if deep.is_empty() {
                 off("Deep sleep", crate::system::dev_str("Not available on this phone yet"))
@@ -1224,17 +1232,11 @@ fn compute_usage() -> Usage {
     let (used, total) = files::disk_usage(&home).or_else(|| files::disk_usage(std::path::Path::new("/"))).unwrap_or((0, 0));
     let mut items = Vec::new();
 
-    // Android apps: APK, data and media per app, from the helper
-    let names: std::collections::HashMap<String, String> = sys::android_apps().into_iter().map(|(p, n, _)| (p, n)).collect();
-    let apps: Vec<(String, u64)> = sys::helper_out(&["android", "du"])
-        .map(|o| files::parse_du_lines(&o))
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|(p, _)| !sys::is_android_system_app(p))
-        .collect();
+    // Android apps: each one's APK and its own home
+    let apps = crate::bridge::sizes();
     let android: u64 = apps.iter().map(|a| a.1).sum();
     let detail = match apps.first() {
-        Some((p, b)) => trf("%1, the largest is %2 (%3)", &[&plural_apps(apps.len()), &names.get(p).cloned().unwrap_or_else(|| p.clone()), &files::human_size(*b)]),
+        Some((name, b)) => trf("%1, the largest is %2 (%3)", &[&plural_apps(apps.len()), name, &files::human_size(*b)]),
         None => tr("No Android apps installed"),
     };
     items.push(UsageItem("android", "Android apps", android, detail));
@@ -1259,9 +1261,6 @@ fn compute_usage() -> Usage {
     items.push(UsageItem("music", "Music", hu.music, tr("Songs and recordings")));
     items.push(UsageItem("docs", "Documents", hu.docs, tr("Documents and other files")));
     items.push(UsageItem("downloads", "Downloads", hu.downloads, tr("The Downloads folder")));
-    let images = files::dir_size(std::path::Path::new("/var/lib/waydroid/images"));
-    items.push(UsageItem("images", "Android system", images, tr("The Android system images")));
-
     // the rest of what is used: Cheip OS itself, caches, app data
     let known: u64 = items.iter().map(|i| i.2).sum();
     items.push(UsageItem("system", "System", used.saturating_sub(known), tr("Cheip OS, caches and app settings")));
@@ -1277,7 +1276,6 @@ fn demo_usage() -> Usage {
         UsageItem("music", "Music", 184 * M, tr("Songs and recordings")),
         UsageItem("docs", "Documents", 21 * M, tr("Documents and other files")),
         UsageItem("downloads", "Downloads", 58 * M, tr("The Downloads folder")),
-        UsageItem("images", "Android system", 880 * M, tr("The Android system images")),
         UsageItem("system", "System", 1129 * M, tr("Cheip OS, caches and app settings")),
     ];
     Usage { used: items.iter().map(|i| i.2).sum(), total: 6010 * M, items }
@@ -1323,7 +1321,6 @@ fn push_storage(ui: &AppWindow, mut u: Usage, sd: &SdInfo) {
                 "music" => (ic.get_music_f(), 3),
                 "docs" => (ic.get_doc_f(), 4),
                 "downloads" => (ic.get_download_f(), 5),
-                "images" => (ic.get_disk_f(), 6),
                 _ => (ic.get_phone_device_f(), 7),
             };
             let r = StorageRow { label: tr(i.1).into(), size: human_size(i.2).into(), detail: tr(&i.3).into(), frac, start, icon, hue };
@@ -1382,6 +1379,8 @@ fn show(ui: &AppWindow, st: &State) {
                 match p.as_str() {
                     "wifi" => scan(ui, None),
                     "storage" => storage_scan(ui, st),
+                    // also read again after a change: a write that failed shows
+                    "battery" => ui.global::<Sys>().set_charge_limit(sys::charge_limit()),
                     _ => {}
                 }
             }
@@ -1454,9 +1453,9 @@ const GEN_PAGES: [&str; 17] = ["network", "apn", "devices", "apps", "notificatio
 const CUSTOM_INDEX: [(&str, &str, &str); 12] = [
     ("wifi", "Wi-Fi", "internet wireless network password connect"),
     ("sound", "Sound & vibration", "volume ringtone ringer vibrate vibration silent mute sounds"),
-    ("battery", "Battery", "charge charging level power percentage saver"),
+    ("battery", "Battery", "charge charging level power percentage saver protect limit"),
     ("storage", "Storage", "disk space files memory free"),
-    ("android", "Android apps", "waydroid android apk"),
+    ("android", "Android apps", "android apk bridge"),
     ("update", "System update", "ota version update upgrade"),
     ("style", "Wallpaper & home", "labels names widget home theme dark light colors colour icons wallpaper grid background"),
     ("display", "Display & touch", "brightness adaptive screen timeout navigation buttons gestures hardware keys sleep rotate rotation night frame rate fps refresh hz smooth"),
@@ -1516,62 +1515,13 @@ fn perm_row(key: &str, label: &str, hint: &str, on: bool) -> crate::OptRow {
     crate::OptRow { key: key.into(), label: tr(label).into(), hint: tr(hint).into(), kind: 0, on, choices: slint::ModelRc::default(), sel: 0 }
 }
 
-/// What an Android app can be given, as Android names it to people
-const ANDROID_PERMS: [(&str, &str); 8] = [
-    ("cam", "Camera"),
-    ("mic", "Microphone"),
-    ("loc", "Location"),
-    ("contacts", "Contacts"),
-    ("files", "Photos and files"),
-    ("notif", "Notifications"),
-    ("phone", "Phone"),
-    ("sms", "SMS"),
-];
-
-/// The permissions of the app on the App info page. A Linux app: camera,
-/// microphone and network, kept by the sandbox it starts in. An Android
-/// app: what it asks for, read from Android (which has to be running) and
-/// switched there
-fn app_perms(ui: &AppWindow, id: &str, android: bool) {
+/// The permissions of the app on the App info page: camera, microphone and
+/// network, kept by the sandbox an outside app starts in
+fn app_perms(ui: &AppWindow, id: &str) {
     let set = ui.global::<Settings>();
-    if !android {
-        let rows: Vec<crate::OptRow> = crate::perms::of(id).into_iter().map(|(k, name, hint)| perm_row(k, &name, &hint, crate::perms::allowed(id, k))).collect();
-        set.set_info_perm_note(if rows.is_empty() { String::new() } else { tr("A change counts the next time the app starts") }.into());
-        set.set_info_perms(slint::ModelRc::new(slint::VecModel::from(rows)));
-        return;
-    }
-    set.set_info_perms(slint::ModelRc::default());
-    #[cfg(feature = "native")]
-    {
-        if !crate::system::android_booted() {
-            set.set_info_perm_note(crate::i18n::tr("Start Android (open any Android app) to see and change what this app may use").into());
-            return;
-        }
-        set.set_info_perm_note(crate::i18n::tr("Reading from Android…").into());
-        let pkg = id.to_string();
-        std::thread::spawn(move || {
-            let out = std::process::Command::new("doas").args(["-n", "/usr/libexec/cheip/cheip-helper", "android", "perms", &pkg]).output();
-            let text = out.ok().filter(|o| o.status.success()).map(|o| String::from_utf8_lossy(&o.stdout).to_string());
-            let _ = slint::invoke_from_event_loop(move || {
-                let Some(ui) = crate::controller::ui_handle() else { return };
-                let set = ui.global::<Settings>();
-                // the page may show another app by now
-                if set.get_info_id().as_str() != pkg {
-                    return;
-                }
-                let Some(text) = text else {
-                    set.set_info_perm_note(crate::i18n::tr("Android did not answer. Open the app once and come back").into());
-                    return;
-                };
-                let has = |w: &str, k: &str| text.lines().any(|l| l.trim() == format!("{w} {k}"));
-                let rows: Vec<crate::OptRow> = ANDROID_PERMS.iter().filter(|(k, _)| has("req", k)).map(|(k, name)| perm_row(k, name, "", has("on", k))).collect();
-                set.set_info_perm_note(if rows.is_empty() { tr("This app asks for nothing") } else { tr("Network cannot be switched for one Android app") }.into());
-                set.set_info_perms(slint::ModelRc::new(slint::VecModel::from(rows)));
-            });
-        });
-    }
-    #[cfg(not(feature = "native"))]
-    set.set_info_perm_note("".into());
+    let rows: Vec<crate::OptRow> = crate::perms::of(id).into_iter().map(|(k, name, hint)| perm_row(k, &name, &hint, crate::perms::allowed(id, k))).collect();
+    set.set_info_perm_note(if rows.is_empty() { String::new() } else { tr("A change counts the next time the app starts") }.into());
+    set.set_info_perms(slint::ModelRc::new(slint::VecModel::from(rows)));
 }
 
 /// The name this device goes by: About, Bluetooth, the network
@@ -1833,28 +1783,8 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         let Some(ui) = crate::controller::ui_handle() else { return };
         let set = ui.global::<Settings>();
         let id = set.get_info_id().to_string();
-        let android = set.get_info_android();
-        if !android {
-            crate::perms::set(&id, key.as_str(), on);
-            app_perms(&ui, &id, false);
-            return;
-        }
-        #[cfg(feature = "native")]
-        {
-            let key = key.to_string();
-            std::thread::spawn(move || {
-                let ok = crate::system::helper(&["android", "perm", &id, &key, if on { "on" } else { "off" }]);
-                let _ = slint::invoke_from_event_loop(move || {
-                    let Some(ui) = crate::controller::ui_handle() else { return };
-                    if !ok {
-                        toast(&ui, "Android did not change it");
-                    }
-                    if ui.global::<Settings>().get_info_id().as_str() == id {
-                        app_perms(&ui, &id, true);
-                    }
-                });
-            });
-        }
+        crate::perms::set(&id, key.as_str(), on);
+        app_perms(&ui, &id);
     });
     ui.global::<Settings>().on_name_done({
         let w = ui.as_weak();
@@ -2002,7 +1932,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         s.store.data.prefs.insert("lock_hash".into(), if in_vault { "vault".into() } else { lock_hash(code.as_str()) });
         s.store.save();
         apply_lock(&ui, &s);
-        toast(&ui, if kind == 1 { "PIN set" } else { "Pattern set" });
+        toast(&ui, &tr(if kind == 1 { "PIN set" } else { "Pattern set" }));
         show(&ui, &s);
     }));
     s.on_search(with!(ui, st, |ui, s, q| {
@@ -2014,6 +1944,15 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
     apply_frame_rate(ui, &st.borrow());
     // Auto-rotate on the Display page: only with a sensor that has a driver
     ui.global::<Sys>().set_has_accel(!st.borrow().live || hw().accel);
+    ui.global::<Sys>().on_set_charge_limit({
+        let w = ui.as_weak();
+        move |v| {
+            if let Some(ui) = w.upgrade() {
+                ui.global::<Sys>().set_charge_limit(v);
+            }
+            busy_then("x:chargelimit", move || (!sys::helper(&["charge-limit", &v.to_string()])).then(|| crate::i18n::tr("Could not set the battery limit")));
+        }
+    });
 
     s.on_storage_scan(with!(ui, st, |ui, s| {
         storage_scan(&ui, &s);
@@ -2074,7 +2013,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
             set.set_info_bridge(crate::bridge::is(id));
             set.set_info_kind(tr(if android { "Android app" } else if id.starts_with("linux.") { "Linux app" } else { "System app" }).into());
             set.set_info_glyph(glyph(&ui, id));
-            app_perms(&ui, id, android);
+            app_perms(&ui, id);
             push_page(&ui, &s, "appinfo");
         } else if let Some(k) = key.strip_prefix("opt:") {
             // a list to choose from, as a sheet (was: tap to cycle)
@@ -2130,7 +2069,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
         } else if key == "act:wifirestart" {
             if s.live && !busy_now() {
                 busy_then("act:wifirestart", || {
-                    Some(if sys::helper(&["wifi-restart"]) { "Wi-Fi restarted" } else { crate::system::dev_str("Wi-Fi did not come back: restart the phone") }.to_string())
+                    Some(if sys::helper(&["wifi-restart"]) { tr("Wi-Fi restarted") } else { tr(crate::system::dev_str("Wi-Fi did not come back: restart the phone")) })
                 });
             }
         } else if let Some(v) = key.strip_prefix("navbtn:") {
@@ -2148,7 +2087,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 WIN_ARMED.with(|e| e.set(false));
                 if s.live && !busy_now() {
                     busy_then("act:windows", || {
-                        Some(if sys::helper(&["windows"]) { "Restarting into Windows Phone" } else { "Boot menu not found: set it up again from the installer page" }.to_string())
+                        Some(tr(if sys::helper(&["windows"]) { "Restarting into Windows Phone" } else { "Boot menu not found: set it up again from the installer page" }))
                     });
                 }
             }
@@ -2312,11 +2251,11 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 busy_then("ch:test", move || {
                     let ch = if on { "test" } else { "stable" };
                     Some(if !sys::helper(&["channel", ch]) {
-                        "Could not change the update channel".to_string()
+                        tr("Could not change the update channel")
                     } else if on {
-                        "Test updates on: check for updates".to_string()
+                        tr("Test updates on: check for updates")
                     } else {
-                        "Back to stable updates".to_string()
+                        tr("Back to stable updates")
                     })
                 });
             }
@@ -2342,7 +2281,16 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 if live {
                     busy_while("x:deepsleep", move || { crate::system::helper(&["deepsleep", if on { "on" } else { "off" }]); });
                 }
-                toast(&ui, if on { "Deep sleep on from the next restart" } else { "Deep sleep off from the next restart" });
+                toast(&ui, &tr(if on { "Deep sleep on from the next restart" } else { "Deep sleep off from the next restart" }));
+            }
+        } else if key == "x:lumiamodem" || key == "x:lumiasleep" {
+            let what = if key == "x:lumiamodem" { "modem" } else { "sleep" };
+            if sys::lumia_400() {
+                let k = key.to_string();
+                busy_while(&k, move || {
+                    let ok = crate::system::helper(&["lumia", what, if on { "on" } else { "off" }]);
+                    crate::controller::toast_any(if ok { "Restart the phone to finish" } else { "Could not change it" });
+                });
             }
         } else if key == "x:autosleep" {
             if let Some(st) = shared() {
@@ -2363,7 +2311,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                     crate::system::flag("oc-gpu-crashed", false);
                     busy_while("x:gpuoc", move || { crate::system::helper(&["gpu-overclock", if on { "on" } else { "off" }]); });
                 }
-                toast(&ui, if on { "Graphics overclock on from the next restart" } else { "Graphics overclock off from the next restart" });
+                toast(&ui, &tr(if on { "Graphics overclock on from the next restart" } else { "Graphics overclock off from the next restart" }));
             }
         } else if key == "x:remote" {
             crate::system::flag("remote-on", on);
@@ -2394,7 +2342,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                         }
                     });
                 }
-                toast(&ui, if on { "Overclock on: the faster steps are on the CPU slider" } else { "Overclock off" });
+                toast(&ui, &tr(if on { "Overclock on: the faster steps are on the CPU slider" } else { "Overclock off" }));
             }
         } else if key == "x:autobright" {
             crate::ctl_bright::set(&ui, on);
@@ -2413,7 +2361,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                     crate::controller::set_h24(on);
                 }
                 if k == "noanim" {
-                    crate::controller::set_lite_pref(&ui, on);
+                    crate::controller::set_reduce_animations(&ui, on);
                 }
                 if k == "labels" {
                     ui.global::<Style>().set_labels(on);

@@ -562,7 +562,7 @@ pub fn wire(ui: &AppWindow, st: &Shared) {
                 }
                 ui.global::<Clock>().set_local_city(n.as_str().into());
                 ui.global::<Settings>().set_timezone(tz.as_str().into());
-                crate::controller::toast(&ui, &crate::i18n::trf("Time zone: %1", &[n.as_str()]));
+                crate::controller::toast(&ui, &crate::i18n::trf("Time zone: %1", &[&n]));
                 crate::controller::push_clock_force(&ui);
             }
             ui.global::<Clock>().set_city_picking(false);
