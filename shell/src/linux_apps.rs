@@ -44,6 +44,10 @@ pub const CURATED: &[Curated] = &[
     Curated { pkg: "aeri", name: "Aeri", summary: "YouTube Music client", category: "Music", desktop: "ytm-rs", about: "Aeri (ytm-rs): native egui YouTube Music client.", hidden: true },
 ];
 
+/// Local music apps that keep playing when their window is left, out of the
+/// box: the user can still turn them off in Settings > Battery > Keep running
+pub const KEEP_RUNNING: &[&str] = &["linux.aeri", "linux.yamusic"];
+
 pub fn shell_id(pkg: &str) -> String {
     format!("linux.{pkg}")
 }

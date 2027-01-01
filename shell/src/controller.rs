@@ -1120,7 +1120,17 @@ pub fn standby_kept() -> Vec<String> {
 }
 
 fn standby_keep(st: &State) -> Vec<String> {
-    let mut v: Vec<String> = st.store.data.prefs.get("standby_keep").map(|v| v.split(',').filter(|x| !x.is_empty()).map(String::from).collect()).unwrap_or_default();
+    standby_keep_list(st.store.data.prefs.get("standby_keep").map(String::as_str))
+}
+
+/// Apps kept running in the background. Until the user changes the list, the
+/// local music apps are on, so a song goes on when the player is left; the
+/// choice is saved and can turn them off like any other app
+fn standby_keep_list(saved: Option<&str>) -> Vec<String> {
+    let mut v: Vec<String> = match saved {
+        Some(v) => v.split(',').filter(|x| !x.is_empty()).map(String::from).collect(),
+        None => crate::linux_apps::KEEP_RUNNING.iter().map(|a| (*a).to_string()).collect(),
+    };
     for a in ["phone", "messages"] {
         if !v.iter().any(|x| x == a) {
             v.push(a.into());
@@ -4711,6 +4721,13 @@ pub fn clip_copied(t: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn music_apps_are_kept_by_default_and_can_be_turned_off() {
+        assert_eq!(super::standby_keep_list(None), ["linux.aeri", "linux.yamusic", "phone", "messages"]);
+        assert_eq!(super::standby_keep_list(Some("linux.yamusic")), ["linux.yamusic", "phone", "messages"]);
+        assert_eq!(super::standby_keep_list(Some("")), ["phone", "messages"]);
+    }
 
     #[test]
     fn screen_on_for_a_notification() {
