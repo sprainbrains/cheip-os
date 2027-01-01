@@ -33,29 +33,25 @@ fn read(dir: &std::path::Path, axis: &str) -> Option<f32> {
 
 const IDENTITY: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
+/// One device-tree sensor mount matrix of the IIO node by property name
+fn dt_prop(dir: &std::path::Path, prop: &str) -> Option<[[f32; 3]; 3]> {
+    let b = std::fs::read(dir.join("of_node").join(prop)).ok()?;
+    if b.len() != 36 {
+        return None;
+    }
+    let v: Vec<i32> = b.chunks_exact(4).map(|c| i32::from_be_bytes([c[0], c[1], c[2], c[3]])).collect();
+    (v.len() == 9).then(|| [
+        [v[0] as f32, v[1] as f32, v[2] as f32],
+        [v[3] as f32, v[4] as f32, v[5] as f32],
+        [v[6] as f32, v[7] as f32, v[8] as f32],
+    ])
+}
+
 /// Device-tree sensor mount matrix of the IIO node: the standard
 /// "mount-matrix" property or the older "invensense,mount-matrix" (the
 /// mainline inv_icm42607 driver ignores the latter, as on the T800).
 fn dt_matrix(dir: &std::path::Path) -> Option<[[f32; 3]; 3]> {
-    let of = dir.join("of_node");
-    for prop in ["mount-matrix", "invensense,mount-matrix"] {
-        if let Ok(b) = std::fs::read(of.join(prop)) {
-            if b.len() == 36 {
-                let v: Vec<i32> = b
-                    .chunks_exact(4)
-                    .map(|c| i32::from_be_bytes([c[0], c[1], c[2], c[3]]))
-                    .collect();
-                if v.len() == 9 {
-                    return Some([
-                        [v[0] as f32, v[1] as f32, v[2] as f32],
-                        [v[3] as f32, v[4] as f32, v[5] as f32],
-                        [v[6] as f32, v[7] as f32, v[8] as f32],
-                    ]);
-                }
-            }
-        }
-    }
-    None
+    dt_prop(dir, "mount-matrix").or_else(|| dt_prop(dir, "invensense,mount-matrix"))
 }
 
 /// Sensor mount matrix from the device tree or the sysfs files
@@ -92,12 +88,23 @@ fn standard_matrix(dir: &std::path::Path) -> Option<std::path::PathBuf> {
     ["in_mount_matrix", "mount_matrix"].iter().map(|n| dir.join(n)).find(|p| p.exists())
 }
 
-/// The chip's mount matrix, and whether the device tree turned it: then the
-/// axes follow the standard (x > 0: right edge up), otherwise x reads the
-/// other way, as on the Lumia 735
+/// The chip's mount matrix, and whether the axes were turned to the standard
+/// (x > 0: right edge up); otherwise x reads the other way, as on the Lumia
+/// 735.
+///
+/// The T800's older "invensense,mount-matrix" is read here only because the
+/// mainline inv_icm42607 ignores it. It is not a standard mount matrix: the
+/// kernel still writes the identity to mount_matrix, and applying this
+/// legacy one keeps the old sign. Counting it as standard flipped landscape
+/// by 180 degrees.
 fn chip(dir: &std::path::Path) -> ([[f32; 3]; 3], bool) {
     let m = mount_matrix(dir);
-    (m, dt_matrix(dir).is_some() || (standard_matrix(dir).is_some() && m != IDENTITY))
+    let standard_dt = dt_prop(dir, "mount-matrix").is_some();
+    let legacy_dt = dt_prop(dir, "invensense,mount-matrix").is_some();
+    if legacy_dt && !standard_dt {
+        return (m, false);
+    }
+    (m, (standard_dt || standard_matrix(dir).is_some()) && m != IDENTITY)
 }
 
 /// How far the phone leans from level, in degrees (0 = upright or exactly
@@ -451,6 +458,26 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!(turned, ([[-1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]], true));
         assert_eq!(plain, (IDENTITY, false));
+    }
+
+    #[test]
+    fn legacy_dt_matrix_does_not_flip_t800_landscape() {
+        let dir = std::env::temp_dir().join(format!("cheip-rotate-dt-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("of_node")).unwrap();
+        let bytes: Vec<u8> = [-1i32, 0, 0, 0, -1, 0, 0, 0, 1].iter().flat_map(|v| v.to_be_bytes()).collect();
+        std::fs::write(dir.join("of_node/invensense,mount-matrix"), &bytes).unwrap();
+        // the mainline driver ignored the legacy property and wrote identity
+        std::fs::write(dir.join("mount_matrix"), "1, 0, 0; 0, 1, 0; 0, 0, 1\n").unwrap();
+        let (m, mounted) = chip(&dir);
+        assert_eq!(m, [[-1.0, 0.0, 0.0], [0.0, -1.0, 0.0], [0.0, 0.0, 1.0]]);
+        assert!(!mounted);
+        // a T800 reading on its side: the matrix negates x, mounted keeps it at 90
+        assert_eq!(orientation(-5855.0, -3419.0, 4770.0, mounted, true), Some(90));
+        // a standard DT mount-matrix still marks the axes standard
+        std::fs::remove_file(dir.join("of_node/invensense,mount-matrix")).unwrap();
+        std::fs::write(dir.join("of_node/mount-matrix"), &bytes).unwrap();
+        assert!(chip(&dir).1);
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
