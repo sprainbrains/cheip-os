@@ -594,9 +594,16 @@ impl XdgShellHandler for State {
         })
         .unwrap_or_default();
         if let Some(w) = self.wins.iter_mut().find(|w| w.top == surface) {
+            let changed = w.app_id != app_id;
             w.app_id = app_id;
             if w.android() {
                 w.dirty = true;
+                let (id, app_id) = (w.id, w.app_id.clone());
+                (self.ui)(ToUi::Opened { id, app_id, title: String::new() });
+            } else if changed && !w.app_id.is_empty() {
+                // The app_id is usually set after the xdg_toplevel is created:
+                // tell the shell again so a second window (sign-in dialog etc.)
+                // is matched to its app even when no launch is pending.
                 let (id, app_id) = (w.id, w.app_id.clone());
                 (self.ui)(ToUi::Opened { id, app_id, title: String::new() });
             }

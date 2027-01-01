@@ -49,6 +49,8 @@ struct Wl {
     handle: Option<wl::Handle>,
     /// shell app id -> compositor window id
     windows: HashMap<String, u32>,
+    /// extra windows of an app (sign-in dialogs, etc.): compositor id -> shell app id
+    aux: HashMap<u32, String>,
     /// launched, window not there yet
     pending: Option<String>,
     shown: Option<u32>,
@@ -473,11 +475,17 @@ fn on_event(ui: &AppWindow, ev: ToUi) {
                     // in the background is the browser, not the app being
                     // opened (0.5.6: K-9 Mail showed the browser)
                     .or_else(|| if lower.is_empty() { PRELOAD.lock().ok().and_then(|mut p| p.take()).map(|a| a.to_string()) } else { None })
-                    .or_else(|| w.pending.clone().filter(|p| lower.is_empty() || !p.contains('.') || lower.contains(&p.to_lowercase())));
+                    .or_else(|| w.pending.clone().filter(|p| lower.is_empty() || !p.contains('.') || lower.contains(&p.to_lowercase())))
+                    .or_else(|| g.get_app_open().then(|| g.get_app_id().to_string()).filter(|a| !a.is_empty()));
                 if let Some(app) = app {
                     // an Android app comes back in a new window after another
                     // screen of Android covered it: that one from now on
-                    if !w.windows.contains_key(&app) || lower.starts_with("waydroid.") {
+                    let existing = w.windows.get(&app).copied();
+                    if existing.is_some_and(|old| old != id) && !lower.starts_with("waydroid.") {
+                        // a second window of the same app (Aeri's sign-in dialog): keep it
+                        // as an auxiliary window so closing it returns to the main one
+                        w.aux.insert(id, app.clone());
+                    } else if existing.is_none() || lower.starts_with("waydroid.") {
                         w.windows.insert(app.clone(), id);
                     }
                     if w.pending.as_deref() == Some(app.as_str()) {
@@ -684,14 +692,31 @@ fn on_event(ui: &AppWindow, ev: ToUi) {
         }
         ToUi::Closed { id } => {
             let mut was_shown = false;
+            let mut restore = None;
             WL.with(|w| {
                 let mut w = w.borrow_mut();
                 w.windows.retain(|_, v| *v != id);
-                if w.shown == Some(id) {
+                if let Some(app) = w.aux.remove(&id) {
+                    // an auxiliary window (e.g. a sign-in dialog) closed: show the app's
+                    // main window again instead of treating it as the app closing
+                    if w.shown == Some(id) {
+                        if let Some(&main) = w.windows.get(&app) {
+                            w.shown = Some(main);
+                            restore = Some(main);
+                        } else {
+                            w.shown = None;
+                            was_shown = true;
+                        }
+                    }
+                } else if w.shown == Some(id) {
                     w.shown = None;
                     was_shown = true;
                 }
             });
+            if let Some(main) = restore {
+                g.set_wl_has_frame(false);
+                send(ToWl::Show(Some(main)));
+            }
             if was_shown {
                 g.set_wl_has_frame(false);
                 if g.get_app_open() {
