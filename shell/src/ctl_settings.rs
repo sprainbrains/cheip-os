@@ -1290,12 +1290,10 @@ fn push_sd(g: &Settings, sd: &SdInfo) {
     if sd.mounted && sd.total > 0 {
         g.set_sd_used(human_size(sd.used).into());
         g.set_sd_total(human_size(sd.total).into());
-        g.set_sd_free(format!("{} free", human_size(sd.total.saturating_sub(sd.used))).into());
         g.set_sd_ratio(sd.used as f32 / sd.total as f32);
     } else {
         g.set_sd_used("".into());
         g.set_sd_total("".into());
-        g.set_sd_free("".into());
         g.set_sd_ratio(0.0);
     }
 }

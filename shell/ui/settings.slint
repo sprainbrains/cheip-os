@@ -323,7 +323,7 @@ component FingerprintEnroll inherits Rectangle {
                 Rectangle {
                     x: 0; y: 0; height: parent.height; border-radius: 4px; background: Theme.primary;
                     width: parent.width * max(0.03, min(1, Settings.fp-enroll-step * 1.0 / max(1, Settings.fp-enroll-total)));
-                    animate width { duration: 300ms; easing: Theme.ease; }
+                    animate width { duration: 300ms * Theme.pace; easing: Theme.ease; }
                 }
             }
             Text {
@@ -663,13 +663,13 @@ export component SettingsApp inherits Rectangle {
             Rectangle {
                 x: (parent.width - 112px) / 2; y: 22px; width: 112px; height: 112px; border-radius: 56px;
                 background: Nfc.enabled ? Theme.primary-container : Theme.container-highest;
-                animate background { duration: 260ms; }
+                animate background { duration: 260ms * Theme.pace; }
                 if Nfc.enabled && Nfc.state == 2: Rectangle {
                     x: 0; y: 0; width: 112px; height: 112px; border-radius: 56px;
                     border-width: 2px; border-color: Theme.primary;
                     property <float> t: mod(animation-tick() / 1ms, 1800) / 1800;
                     opacity: 1 - self.t;
-                    animate opacity { duration: 60ms; }
+                    animate opacity { duration: 60ms * Theme.pace; }
                 }
                 Icon { d: Icons.nfc-f; size: 48px; tint: Nfc.enabled ? Theme.on-primary-container : Theme.on-surface-variant.with-alpha(0.5); }
             }

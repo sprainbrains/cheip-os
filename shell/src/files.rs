@@ -419,7 +419,7 @@ pub fn sdcard_label() -> String {
             }
         }
     }
-    "SD card".to_string()
+    String::new()
 }
 
 pub fn sdcard_readonly() -> bool {

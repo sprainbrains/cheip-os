@@ -258,7 +258,7 @@ component FmPanel inherits Rectangle {
                         width: 72px; height: 72px; border-radius: pl.pressed ? 22px : 36px;
                         background: root.on ? (pl.pressed ? Theme.primary.darker(0.1) : Theme.primary) : Theme.container-highest;
                         opacity: root.on ? 1 : 0.4;
-                        animate border-radius { duration: 300ms; easing: spring(0.3); }
+                        animate border-radius { duration: 300ms * Theme.pace; easing: spring(0.3); }
                         Icon { d: Radio.fm-playing ? Icons.pause : Icons.play; size: 34px; tint: root.on ? Theme.on-primary : Theme.on-surface-variant; }
                         pl := TouchArea { clicked => { if (root.on) { Radio.fm-pause(); } } }
                     }
@@ -274,7 +274,7 @@ component FmPanel inherits Rectangle {
                     Rectangle {
                         width: 48px; height: 48px; border-radius: pw.pressed ? 16px : 24px;
                         background: pw.pressed ? Theme.primary.darker(0.1) : Theme.primary;
-                        animate border-radius { duration: 260ms; easing: spring(0.3); }
+                        animate border-radius { duration: 260ms * Theme.pace; easing: spring(0.3); }
                         Icon { d: Icons.power; size: 24px; tint: Theme.on-primary; }
                         pw := TouchArea { clicked => { Radio.fm-toggle(); } }
                     }
@@ -348,6 +348,7 @@ export component RadioApp inherits Rectangle {
     if root.wide: Tab { x: 12px; y: 194px; width: root.lx - 24px; height: 44px; label: @tr("Radio stations"); on: Radio.tab == 1; clicked => { Radio.pod-open = false; Radio.tab = 1; Radio.load(); } }
     if root.wide: Tab { x: 12px; y: 240px; width: root.lx - 24px; height: 44px; label: @tr("Podcasts"); on: Radio.tab == 2; clicked => { Radio.pod-open = false; Radio.tab = 2; Radio.load(); } }
     find := Field {
+        visible: !root.fm;
         x: 16px; y: root.wide ? 88px : 144px; width: (root.wide ? root.lx : parent.width) - 32px; height: 48px;
         placeholder: Radio.tab == 1 ? @tr("Search stations") : @tr("Search podcasts");
         accepted(t) => { Radio.search(t); }

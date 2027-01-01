@@ -83,7 +83,7 @@ def strings():
     return rust_strings(seen)
 
 RUST = [os.path.join(ROOT, "shell", "src", x) for x in ("ctl_settings.rs", "ctl_appopts.rs", "perms.rs")]
-HELPERS = r"\b(h|nav|sw|val|radio|act|note|off|sl|dev_str|tr|trf|switch|choice|action|perm|toast|toast_any|post|notify|work_notif|android_phase)\("
+HELPERS = r"\b(h|nav|sw|val|radio|act|note|off|sl|dev_str|tr|trf|switch|choice|action|perm|toast|toast_any|post|notify|work_notif)\("
 
 def rust_strings(seen):
     """String literals the Settings page helpers show, and tr("...") anywhere"""
@@ -92,7 +92,7 @@ def rust_strings(seen):
         src = open(f, encoding="utf-8").read()
         settings = f in RUST
         for m in re.finditer(HELPERS, src):
-            if not settings and m.group(1) not in ("tr", "trf", "toast", "toast_any", "post", "notify", "work_notif", "android_phase"):
+            if not settings and m.group(1) not in ("tr", "trf", "toast", "toast_any", "post", "notify", "work_notif"):
                 continue
             # HTTP clients call agent.post(...), not the notification helper
             if m.group(1) == "post" and m.start() > 0 and src[m.start() - 1] == ".":
@@ -132,39 +132,39 @@ def rust_strings(seen):
 
 # Words the Rust code picks from tables (dates, the weather): always in the template
 FIXED = [
-         "January", "February", "March", "April", "May", "June", "July", "August",
-         "September", "October", "November", "December", "Monday", "Tuesday", "Wednesday", "Thursday",
-         "Friday", "Saturday", "Sunday", "Android apps", "Linux apps", "Photos and videos", "Music", "Documents",
-         "Downloads", "Android system", "System", "All apps", "Erase all data", "Show all notifications", "Don't show notifications", "None",
-         "Off", "On", "4 columns, rows that fit", "4 x 4 (columns x rows)", "2 columns, big icons", "As many columns as fit", "7 columns", "6 columns",
-         "5 columns", "4 columns", "3 columns", "Sunset to sunrise", "Waydroid not installed", "About 600 MB over Wi-Fi, downloaded once", "About 1.1 GB over Wi-Fi, downloaded once", "Running. It suspends after 2 minutes with no Android apps",
-         "Suspended. It starts by itself when you open an Android app", "Setting up Android…", "Not reported", "Not reported by the driver", "System and updates", "Updates of Cheip OS, Android", "App updates", "Notes, messages, contacts, alarms",
-         "Tap again to erase notes, messages, calls and alarms", "In", "nothing", "Once", "Every day", "Weekdays", "Weekends", "Clear",
-         "Mostly clear", "Partly cloudy", "Cloudy", "Fog", "Drizzle", "Rain", "Heavy rain", "Snow",
-         "Showers", "Heavy showers", "Snow showers", "Thunderstorm", "Not set", "Connected", "Disconnected", "Connecting…",
-         "MMS APN", "LTE", "3G", "2G", "Auto", "Modem mode", "Tap to forget", "Connected · tap to disconnect",
-         "Tap to connect", "Pairing…", "Tap to pair", "On · Tap a tag", "Wi-Fi restarted", "Wi-Fi did not come back: restart the phone", "Restarting into Windows Phone", "Boot menu not found: set it up again from the installer page",
-         "Could not change the update channel", "Test updates on: check for updates", "Back to stable updates", "graphics top speed not reported", "Value", "Notifications on the lock screen", "Press power twice to open", "Night Light turns on",
-         "Choose", "Photos and files", "SMS", "Linux app", "Android app", "System app", "Starting the download…", "Starting, about a minute",
-         "Suspending…", "Ready: Android apps open at once", "Set up. Open an Android app or the Store", "Set up failed. Check the Wi-Fi and tap Set up again", "Set up failed, check the Wi-Fi and try again", "Ready to install", "Untitled", "last opened",
-         "Android, paused", "paused", "Charged", "Estimating, it takes a few minutes", "Not reported by this battery", "Now", "%1 min", "%1 h",
-         "%1 h %2 min", "%1 of %2 on, Battery Saver", "%1 of %2 on", "%1 now, top %2", "%1 now", "Full in about %1", "About %1 left", "Charging at %1 mA",
-         "Using %1 mA", "%1 since Cheip OS was installed", "In %1 min", "In %1 h", "In %1 h %2 min", "%1, at %2", "Share mobile data over USB", "Mobile data settings for this SIM",
-         "Mobile data settings for %1", "Leave a field not set to use the operator default.", "Invalid value", "Network mode", "Access Point Names", "Voice network", "Registered", "Searching…",
-         "Denied by network", "Not registered", "Unknown", "APN", "Username", "Password", "MMS", "MMSC",
-         "MMS proxy", "one", "two", "three", "four", "five", "six", "seven",
-         "eight", "nine", "ten", "eleven", "twelve", "twenty", "item", "items",
-         "moved", "copied", "deleted", "ahead", "behind", "Downloads", "Images", "Videos",
-         "Audio", "Documents", "System files can't be changed", "Built in", "Enrolled: tap to remove", "Hotspot", "Needs mobile data and tethering support", "Security & privacy",
-         "Tap again to remove", "Touch the fingerprint sensor", "Touch the sensor to enroll", "space", "Italy", "France", "Germany", "Spain",
-         "Portugal", "United Kingdom", "Ireland", "Switzerland", "Austria", "Belgium", "Netherlands", "Luxembourg",
-         "Denmark", "Sweden", "Norway", "Finland", "Poland", "Czechia", "Slovakia", "Hungary",
-         "Romania", "Bulgaria", "Greece", "Croatia", "Slovenia", "Serbia", "Albania", "Malta",
-         "San Marino", "Vatican City", "Monaco", "Ukraine", "Moldova", "Russia", "Turkey", "Tunisia",
-         "Morocco", "Algeria", "Libya", "Egypt", "Senegal", "Nigeria", "Ghana", "South Africa",
-         "United States", "Canada", "Mexico", "Brazil", "Argentina", "Colombia", "Peru", "Chile",
-         "China", "India", "Pakistan", "Bangladesh", "Sri Lanka", "Philippines", "Japan", "South Korea",
-         "Australia", "New Zealand", "United Arab Emirates", "Saudi Arabia", "Israel", "Lebanon", "Jordan", "Iran",
+    "January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November",
+    "December", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday", "Android apps",
+    "Linux apps", "Photos and videos", "Music", "Documents", "Downloads", "System", "All apps", "Erase all data",
+    "Show all notifications", "Don't show notifications", "None", "Off", "On", "4 columns, rows that fit",
+    "4 x 4 (columns x rows)", "2 columns, big icons", "As many columns as fit", "7 columns", "6 columns", "5 columns",
+    "4 columns", "3 columns", "Sunset to sunrise", "Not reported", "Not reported by the driver", "System and updates",
+    "Updates of Cheip OS, Android", "App updates", "In", "nothing", "Once", "Every day", "Weekdays", "Weekends",
+    "Clear", "Mostly clear", "Partly cloudy", "Cloudy", "Fog", "Drizzle", "Rain", "Heavy rain", "Snow", "Showers",
+    "Heavy showers", "Snow showers", "Thunderstorm", "Notes, messages, contacts, alarms", "Not set", "Connected",
+    "Disconnected", "Connecting…", "MMS APN", "LTE", "3G", "2G", "Auto", "Modem mode", "Tap to forget",
+    "Connected · tap to disconnect", "Tap to connect", "Pairing…", "Tap to pair", "On · Tap a tag", "Wi-Fi restarted",
+    "Wi-Fi did not come back: restart the phone", "Restarting into Windows Phone",
+    "Boot menu not found: set it up again from the installer page", "Could not change the update channel",
+    "Test updates on: check for updates", "Back to stable updates", "graphics top speed not reported", "Value",
+    "Notifications on the lock screen", "Press power twice to open", "Night Light turns on", "Choose", "SMS",
+    "Linux app", "Android app", "System app", "Ready to install", "Untitled", "last opened", "Android, paused",
+    "paused", "Charged", "Estimating, it takes a few minutes", "Not reported by this battery", "Now", "%1 min", "%1 h",
+    "%1 h %2 min", "%1 of %2 on, Battery Saver", "%1 of %2 on", "%1 now, top %2", "%1 now", "Full in about %1",
+    "About %1 left", "Charging at %1 mA", "Using %1 mA", "%1 since Cheip OS was installed", "In %1 min", "In %1 h",
+    "In %1 h %2 min", "%1, at %2", "Share mobile data over USB", "Mobile data settings for this SIM",
+    "Mobile data settings for %1", "Leave a field not set to use the operator default.", "Invalid value",
+    "Network mode", "Access Point Names", "Voice network", "Registered", "Searching…", "Denied by network",
+    "Not registered", "Unknown", "APN", "Username", "Password", "MMS", "MMSC", "MMS proxy", "one", "two", "three",
+    "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "twenty", "item", "items", "moved",
+    "copied", "deleted", "ahead", "behind", "Images", "Videos", "Audio", "System files can't be changed", "Built in",
+    "Enrolled: tap to remove", "Security & privacy", "Tap again to remove", "space", "Italy", "France", "Germany",
+    "Spain", "Portugal", "United Kingdom", "Ireland", "Switzerland", "Austria", "Belgium", "Netherlands", "Luxembourg",
+    "Denmark", "Sweden", "Norway", "Finland", "Poland", "Czechia", "Slovakia", "Hungary", "Romania", "Bulgaria",
+    "Greece", "Croatia", "Slovenia", "Serbia", "Albania", "Malta", "San Marino", "Vatican City", "Monaco", "Ukraine",
+    "Moldova", "Russia", "Turkey", "Tunisia", "Morocco", "Algeria", "Libya", "Egypt", "Senegal", "Nigeria", "Ghana",
+    "South Africa", "United States", "Canada", "Mexico", "Brazil", "Argentina", "Colombia", "Peru", "Chile", "China",
+    "India", "Pakistan", "Bangladesh", "Sri Lanka", "Philippines", "Japan", "South Korea", "Australia", "New Zealand",
+    "United Arab Emirates", "Saudi Arabia", "Israel", "Lebanon", "Jordan", "Iran",
 ]
 
 def entry(k):

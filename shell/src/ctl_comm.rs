@@ -5,7 +5,7 @@ use crate::modem;
 use crate::store::Message;
 use crate::with;
 use crate::*;
-use chrono::{Datelike, Local, TimeZone, Timelike};
+use chrono::{Datelike, Local, Timelike};
 use slint::{ComponentHandle, Model};
 
 fn now_ts() -> i64 {
@@ -417,7 +417,9 @@ fn call_clock(ui: &AppWindow, answered: Option<i64>) {
 /// Fine chiamata: registro, eventuale notifica di chiamata persa
 fn end_call(ui: &AppWindow, st: &mut State) {
     let Some(c) = st.call.take() else { return };
-    if st.live && !c.path.is_empty() {
+    // ModemManager keeps ended calls until they are deleted; the T800
+    // modemd path is "call" and has nothing to clean in mmcli.
+    if st.live && c.path.starts_with('/') {
         let path = c.path.clone();
         std::thread::spawn(move || modem::forget_call(&path));
     }

@@ -165,7 +165,7 @@ export component FilesApp inherits Rectangle {
                 x: 16px; y: 16px; width: 40px; height: 40px; border-radius: 20px; background: Theme.raised;
                 Icon { d: Icons.sd; size: 20px; }
             }
-            Text { x: 68px; y: 18px; width: parent.width - 84px; text: Files.sd-label; color: Theme.text; font-family: Theme.body; font-size: 15px; font-weight: 600; overflow: elide; }
+            Text { x: 68px; y: 18px; width: parent.width - 84px; text: Files.sd-label != "" ? Files.sd-label : @tr("SD card"); color: Theme.text; font-family: Theme.body; font-size: 15px; font-weight: 600; overflow: elide; }
             Text { x: 68px; y: 38px; width: parent.width - 84px; overflow: elide; text: Files.sd-storage; color: Theme.muted; font-family: Theme.body; font-size: 12px; }
             Rectangle {
                 x: 16px; y: 70px; width: parent.width - 32px; height: 6px; border-radius: 3px; background: Theme.raised; clip: true;

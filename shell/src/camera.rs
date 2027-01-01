@@ -2270,7 +2270,6 @@ mod real {
 
             // Everything else: libcamera / an ISP node, already RGBA after
             // scaling and conversion.
-            let (out_w, out_h) = (1280, 960);
             let src = source(cam, None)?;
             let caps = make("capsfilter")?;
             // a CHEIP_CAMERA_DEV node is scaled by its own pipeline

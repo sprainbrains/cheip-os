@@ -33,17 +33,9 @@ fn read(dir: &std::path::Path, axis: &str) -> Option<f32> {
 
 const IDENTITY: [[f32; 3]; 3] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
-/// Sensor mount matrix: the device-tree property of the IIO node (standard
-/// "mount-matrix" or the older "invensense,mount-matrix"; the mainline
-/// inv_icm42607 driver ignores the latter, as on the T800), or the sysfs
-/// in_mount_matrix / mount_matrix / in_accel_mount_matrix text. Identity
-/// when none is given.
-///
-/// kxcjk-1013 (the Lumias' Kionix) names the file in_accel_mount_matrix and
-/// went unread: orientation() and roll_deg() were tuned on the Lumia 735's
-/// raw readings.  Its matrix (1, -1, 1 on the diagonal) is applied with the
-/// y row turned back, so the 735 reads exactly as before and a Lumia whose
-/// chip sits another way round (the 636: -1, 1, 1) reads like the 735.
+/// Device-tree sensor mount matrix of the IIO node: the standard
+/// "mount-matrix" property or the older "invensense,mount-matrix" (the
+/// mainline inv_icm42607 driver ignores the latter, as on the T800).
 fn dt_matrix(dir: &std::path::Path) -> Option<[[f32; 3]; 3]> {
     let of = dir.join("of_node");
     for prop in ["mount-matrix", "invensense,mount-matrix"] {
@@ -66,6 +58,15 @@ fn dt_matrix(dir: &std::path::Path) -> Option<[[f32; 3]; 3]> {
     None
 }
 
+/// Sensor mount matrix from the device tree or the sysfs files
+/// (in_mount_matrix / mount_matrix / in_accel_mount_matrix); identity when
+/// none is given.
+///
+/// kxcjk-1013 (the Lumias' Kionix) names the file in_accel_mount_matrix and
+/// went unread: orientation() and roll_deg() were tuned on the Lumia 735's
+/// raw readings. Its matrix (1, -1, 1 on the diagonal) is applied with the
+/// y row turned back, so the 735 reads exactly as before and a Lumia whose
+/// chip sits another way round (the 636: -1, 1, 1) reads like the 735.
 fn mount_matrix(dir: &std::path::Path) -> [[f32; 3]; 3] {
     let parse = |t: String| -> Option<[[f32; 3]; 3]> {
         let v: Vec<f32> = t.split(|c| c == ',' || c == ';').filter_map(|x| x.trim().parse().ok()).collect();
@@ -83,6 +84,7 @@ fn mount_matrix(dir: &std::path::Path) -> [[f32; 3]; 3] {
     }
     m
 }
+
 /// The mount matrix under the names that are read as they are: in_mount_matrix,
 /// or mount_matrix (st_accel, so ST's chips and Silan's SC7A20; st_lsm6dsx and
 /// InvenSense's inv_icm426xx and inv_icm45600)

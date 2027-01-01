@@ -8,7 +8,7 @@
 //! Each output keeps its own volume level, applied as the master gain of the
 //! active output.
 
-use crate::controller::{self, shared, State};
+use crate::controller::{self, State};
 use crate::{AppWindow, Sys};
 use slint::ComponentHandle;
 use std::sync::atomic::{AtomicBool, Ordering};
