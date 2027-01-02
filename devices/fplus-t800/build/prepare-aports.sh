@@ -36,6 +36,9 @@ done
 cp "$DEV/kernel/t800-cam/Kbuild" "$K/t800-cam-Kbuild"
 cp "$DEV/kernel/t800-camrx/t800_camrx.c" "$K/t800_camrx.c"
 cp "$DEV/kernel/t800-camrx/Kbuild" "$K/t800-camrx-Kbuild"
+# Out-of-tree VENC resource driver (/dev/Vcodec, power/IRQ/DMA).
+cp "$DEV/kernel/t800-venc/t800_venc.c" "$K/t800_venc.c"
+cp "$DEV/kernel/t800-venc/Kbuild" "$K/t800-venc-Kbuild"
 # Out-of-tree MT6631 FM radio module (GPLv2 vendor source, ported to 7.x).
 for f in "$DEV"/kernel/t800-fm/*; do
 	base=$(basename "$f")
@@ -44,6 +47,10 @@ for f in "$DEV"/kernel/t800-fm/*; do
 done
 # Standalone modemd sources are shipped in modemd/; flatten for abuild.
 for f in "$D"/modemd/*.c "$D"/modemd/*.h; do
+	cp "$f" "$D/$(basename "$f")"
+done
+# 32-bit VENC HAL shim and helper sources live in venc/; flatten too.
+for f in "$D"/venc/t800_venc_*; do
 	cp "$f" "$D/$(basename "$f")"
 done
 echo "prepared $K and $D"

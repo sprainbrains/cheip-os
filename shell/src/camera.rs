@@ -704,7 +704,9 @@ mod real {
     use gstreamer as gst;
     use gstreamer::prelude::*;
     use gstreamer_app as gst_app;
+    use std::os::fd::AsRawFd;
     use std::path::Path;
+    use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
     use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};
@@ -2032,14 +2034,203 @@ mod real {
         }
     }
 
+    const VENC_DIR: &str = "/usr/lib/fplus-t800-venc";
+
+    fn hw_venc_available() -> bool {
+        const FILES: [&str; 20] = [
+            "linker", "t800-venc-enc", "libc.so", "libm.so", "libdl.so",
+            "libc++.so", "libvcodecdrv.so", "libvcodec_utility.so",
+            "libvcodec_oal.so", "libmp4enc_sa.ca7.so", "libvp8dec_sa.ca7.so",
+            "libvc1dec_sa.ca7.so", "libcutils.so", "liblog.so", "libbwc.so",
+            "libmtk_drvb.so", "libpowerhalwrap_vendor.so",
+            "libmtkperf_client_vendor.so", "libion.so", "libion_mtk.so",
+        ];
+        Path::new("/dev/Vcodec").exists() && FILES.iter().all(|f| Path::new(VENC_DIR).join(f).exists())
+    }
+
+    /// H.264 level 4.1: at most 8192 macroblocks (1920x1088, 1088x1920,
+    /// 1632x1224, ...). The MT6771 VENC rejects larger frames.
+    fn hw_venc_supports(w: u32, h: u32) -> bool {
+        if w < 16 || h < 16 || (w & 1) != 0 || (h & 1) != 0 {
+            return false;
+        }
+        let bw = (w + 15) & !15;
+        let bh = (h + 15) & !15;
+        (bw / 16) * (bh / 16) <= 8192
+    }
+
+    fn recording_fps(w: u32, h: u32) -> u32 {
+        let (a, b) = if w >= h { (w, h) } else { (h, w) };
+        match (a, b) {
+            (960, 540) => 60,
+            (1632, 1224) => 15,
+            _ => 30,
+        }
+    }
+
+    fn frame_duration(fps: u32) -> gst::ClockTime {
+        gst::ClockTime::from_nseconds(1_000_000_000u64 / fps.max(1) as u64)
+    }
+
+    fn poll_fd(fd: i32, events: libc::c_short, deadline: Instant) -> std::io::Result<()> {
+        loop {
+            let now = Instant::now();
+            if now >= deadline {
+                return Err(std::io::Error::new(std::io::ErrorKind::TimedOut, "t800-venc pipe timeout"));
+            }
+            let remain = deadline.duration_since(now).as_millis().min(i32::MAX as u128) as i32;
+            let mut pfd = libc::pollfd { fd, events, revents: 0 };
+            // SAFETY: pfd is valid for the duration of the call.
+            let r = unsafe { libc::poll(&mut pfd, 1, remain.max(1)) };
+            if r < 0 {
+                let e = std::io::Error::last_os_error();
+                if e.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(e);
+            }
+            if r > 0 {
+                return Ok(());
+            }
+        }
+    }
+
+    fn read_exact_deadline(fd: i32, buf: &mut [u8], timeout_ms: u64) -> std::io::Result<()> {
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        let mut off = 0;
+        while off < buf.len() {
+            poll_fd(fd, libc::POLLIN, deadline)?;
+            // SAFETY: buf[off..] is writable and its length is passed to read.
+            let n = unsafe { libc::read(fd, buf[off..].as_mut_ptr() as *mut libc::c_void, buf.len() - off) };
+            if n < 0 {
+                let e = std::io::Error::last_os_error();
+                if e.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(e);
+            }
+            if n == 0 {
+                return Err(std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "t800-venc helper closed"));
+            }
+            off += n as usize;
+        }
+        Ok(())
+    }
+
+    fn write_all_deadline(fd: i32, buf: &[u8], timeout_ms: u64) -> std::io::Result<()> {
+        let deadline = Instant::now() + Duration::from_millis(timeout_ms);
+        let mut off = 0;
+        while off < buf.len() {
+            poll_fd(fd, libc::POLLOUT, deadline)?;
+            // SAFETY: buf[off..] is readable and its length is passed to write.
+            let n = unsafe { libc::write(fd, buf[off..].as_ptr() as *const libc::c_void, buf.len() - off) };
+            if n < 0 {
+                let e = std::io::Error::last_os_error();
+                if e.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(e);
+            }
+            if n == 0 {
+                return Err(std::io::Error::new(std::io::ErrorKind::WriteZero, "t800-venc short write"));
+            }
+            off += n as usize;
+        }
+        Ok(())
+    }
+
+    fn wait_child_status_timeout(child: &mut Child, ms: u64) -> Option<std::process::ExitStatus> {
+        let deadline = Instant::now() + Duration::from_millis(ms);
+        loop {
+            match child.try_wait() {
+                Ok(Some(status)) => return Some(status),
+                Ok(None) => {}
+                Err(_) => return None,
+            }
+            if Instant::now() >= deadline {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn sample_i420(sample: &gst::Sample) -> Option<(u32, u32, Vec<u8>)> {
+        use gstreamer_video::VideoFrameExt;
+        let info = gstreamer_video::VideoInfo::from_caps(sample.caps()?).ok()?;
+        let frame = gstreamer_video::VideoFrameRef::from_buffer_ref_readable(sample.buffer()?, &info).ok()?;
+        let w = info.width() as usize;
+        let h = info.height() as usize;
+        if w < 2 || h < 2 || (w & 1) != 0 || (h & 1) != 0 {
+            return None;
+        }
+        let mut out = Vec::with_capacity(w * h * 3 / 2);
+        for plane in 0..3 {
+            let (pw, ph) = if plane == 0 { (w, h) } else { (w / 2, h / 2) };
+            let (map, stride) = (frame.plane_data(plane).ok()?, frame.plane_stride()[plane as usize] as usize);
+            if stride < pw {
+                return None;
+            }
+            for y in 0..ph {
+                let start = y * stride;
+                out.extend_from_slice(map.get(start..start + pw)?);
+            }
+        }
+        Some((w as u32, h as u32, out))
+    }
+
+    struct EncFrame {
+        data: Vec<u8>,
+        pts: gst::ClockTime,
+        duration: gst::ClockTime,
+    }
+
+    struct HwEncState {
+        enc_tx: Arc<Mutex<Option<std::sync::mpsc::SyncSender<EncFrame>>>>,
+        enc_thread: Option<std::thread::JoinHandle<()>>,
+        err: Arc<Mutex<Option<String>>>,
+    }
+
+    /// Kills the helper if recording setup fails before the encoder thread
+    /// takes ownership of the process.
+    struct ChildGuard(Option<Child>);
+    impl Drop for ChildGuard {
+        fn drop(&mut self) {
+            if let Some(mut child) = self.0.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+    }
+
     struct RawRec {
         pipe: gst::Pipeline,
+        conv_pipe: Option<gst::Pipeline>,
         tx: RecSender,
         thread: Option<std::thread::JoinHandle<()>>,
+        hw: Option<HwEncState>,
         done: bool,
     }
 
     impl RawRec {
+        fn error(&self) -> Option<String> {
+            if let Some(hw) = &self.hw {
+                if let Ok(g) = hw.err.lock() {
+                    if let Some(e) = g.as_ref() {
+                        return Some(e.clone());
+                    }
+                }
+            }
+            for pipe in std::iter::once(&self.pipe).chain(self.conv_pipe.iter()) {
+                let Some(bus) = pipe.bus() else { continue };
+                while let Some(msg) = bus.pop() {
+                    if let gst::MessageView::Error(e) = msg.view() {
+                        return Some(format!("{} ({})", e.error(), e.debug().map(|d| d.to_string()).unwrap_or_default()));
+                    }
+                }
+            }
+            None
+        }
+
         fn stop(&mut self) {
             if self.done {
                 return;
@@ -2050,6 +2241,20 @@ mod real {
             }
             if let Some(h) = self.thread.take() {
                 let _ = h.join();
+            }
+            if let Some(conv) = self.conv_pipe.take() {
+                if let Some(bus) = conv.bus() {
+                    let _ = bus.timed_pop_filtered(gst::ClockTime::from_seconds(3), &[gst::MessageType::Eos, gst::MessageType::Error]);
+                }
+                let _ = conv.set_state(gst::State::Null);
+            }
+            if let Some(mut hw) = self.hw.take() {
+                if let Ok(mut g) = hw.enc_tx.lock() {
+                    g.take();
+                }
+                if let Some(t) = hw.enc_thread.take() {
+                    let _ = t.join();
+                }
             }
             // the video branch ended on its appsrc EOS; end the whole pipeline
             // too, otherwise a live audio branch keeps mp4mux from writing moov
@@ -2067,10 +2272,249 @@ mod real {
         }
     }
 
-    /// Recording of the decoded, already upright RGBA frames from the raw
-    /// Bayer preview pipeline (shared with the viewfinder by Arc, so the
-    /// callback does not copy the frame). Video is never mirrored.
-    fn start_raw_recorder(r: &super::Rec, w: u32, h: u32) -> Result<RawRec, String> {
+    fn spawn_rgba_pump(src: gst_app::AppSrc, rx: std::sync::mpsc::Receiver<Arc<Vec<u8>>>, duration: gst::ClockTime) -> std::thread::JoinHandle<()> {
+        let start = Instant::now();
+        std::thread::spawn(move || {
+            while let Ok(data) = rx.recv() {
+                let pts = start.elapsed().as_nanos().min(u64::MAX as u128) as u64;
+                let mut buf = gst::Buffer::from_slice(RawFrame(data));
+                if let Some(b) = buf.get_mut() {
+                    b.set_pts(gst::ClockTime::from_nseconds(pts));
+                    b.set_duration(duration);
+                }
+                if src.push_buffer(buf).is_err() {
+                    break;
+                }
+            }
+            let _ = src.end_of_stream();
+        })
+    }
+
+    fn add_audio_branch(pipe: &gst::Pipeline, mux: &gst::Element) -> Result<(), String> {
+        let asrc = make("alsasrc")?;
+        let aconv = make("audioconvert")?;
+        let ares = make("audioresample")?;
+        let acaps = make("capsfilter")?;
+        acaps.set_property("caps", gst::Caps::builder("audio/x-raw").field("rate", 48000i32).field("channels", 1i32).build());
+        let aq = make("queue")?;
+        let aenc = make("fdkaacenc").or_else(|_| make("avenc_aac"))?;
+        pipe.add_many([&asrc, &aconv, &ares, &acaps, &aq, &aenc]).map_err(|e| e.to_string())?;
+        gst::Element::link_many([&asrc, &aconv, &ares, &acaps, &aq, &aenc, mux]).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    /// Hardware H.264 recording: RGBA frames go through videoconvert to a
+    /// fixed I420 appsink, the 32-bit helper encodes them with the MT6771
+    /// VENC and the resulting Annex-B frames are pushed to a second appsrc
+    /// that feeds h264parse/mp4mux (and the audio branch).  The helper
+    /// handshake is a bounded preflight (up to 3 s on a hung helper) before
+    /// the pipelines start, so init failures cleanly fall back to software.
+    fn start_raw_recorder_hw(r: &super::Rec, w: u32, h: u32) -> Result<RawRec, String> {
+        let fps = recording_fps(w, h);
+        let bitrate = 6_000_000u32;
+        let duration = frame_duration(fps);
+        let child = Command::new(Path::new(VENC_DIR).join("linker"))
+            .arg(Path::new(VENC_DIR).join("t800-venc-enc"))
+            .arg(w.to_string())
+            .arg(h.to_string())
+            .arg(fps.to_string())
+            .arg(bitrate.to_string())
+            .env("LD_LIBRARY_PATH", VENC_DIR)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(|e| format!("t800-venc spawn: {e}"))?;
+        let mut guard = ChildGuard(Some(child));
+        let (stdin, stdout) = {
+            let child = guard.0.as_mut().ok_or("t800-venc: no child")?;
+            let stdin = child.stdin.take().ok_or("t800-venc: no stdin")?;
+            let stdout = child.stdout.take().ok_or("t800-venc: no stdout")?;
+            (stdin, stdout)
+        };
+
+        // Wait for the helper's init handshake before starting any pipeline
+        // or opening the audio device: a bounded preflight keeps normal
+        // startup fast while letting init failures fall back to software
+        // without opening the same output/audio path twice.
+        let mut magic = [0u8; 4];
+        if let Err(e) = read_exact_deadline(stdout.as_raw_fd(), &mut magic, 3000) {
+            return Err(format!("t800-venc init: {e}"));
+        }
+        if &magic != b"VEN1" {
+            return Err("t800-venc init failed".into());
+        }
+
+        // Mux pipeline: hardware H.264 + optional AAC into MP4.
+        let mux_pipe = gst::Pipeline::new();
+        let h264_caps = gst::Caps::builder("video/x-h264").field("stream-format", "byte-stream").field("alignment", "au").build();
+        let hsrc = gst_app::AppSrc::builder().format(gst::Format::Time).caps(&h264_caps).build();
+        let parse = make("h264parse")?;
+        let mux = make("mp4mux")?;
+        let file = make("filesink")?;
+        file.set_property("location", r.path.to_string_lossy().to_string());
+        mux_pipe.add_many([hsrc.upcast_ref::<gst::Element>(), &parse, &mux, &file]).map_err(|e| e.to_string())?;
+        gst::Element::link_many([hsrc.upcast_ref::<gst::Element>(), &parse, &mux]).map_err(|e| e.to_string())?;
+        mux.link(&file).map_err(|e| e.to_string())?;
+        if r.audio {
+            add_audio_branch(&mux_pipe, &mux)?;
+        }
+
+        // Conversion pipeline: RGBA from the preview -> I420 -> appsink.
+        let conv_pipe = gst::Pipeline::new();
+        let caps = gst::Caps::builder("video/x-raw").field("format", "RGBA").field("width", w as i32).field("height", h as i32).build();
+        let src_el = gst_app::AppSrc::builder().format(gst::Format::Time).caps(&caps).build();
+        src_el.set_property("max-buffers", 3u64);
+        src_el.set_property_from_str("leaky-type", "downstream");
+        let src = src_el.clone();
+        let q1 = make("queue")?;
+        q1.set_property_from_str("leaky", "downstream");
+        q1.set_property("max-size-buffers", 2u32);
+        let conv = make("videoconvert")?;
+        if conv.find_property("n-threads").is_some() {
+            conv.set_property("n-threads", 4u32);
+        }
+        let i420 = make("capsfilter")?;
+        i420.set_property("caps", gst::Caps::builder("video/x-raw").field("format", "I420").build());
+        let q2 = make("queue")?;
+        q2.set_property_from_str("leaky", "downstream");
+        q2.set_property("max-size-buffers", 2u32);
+        let sink = gst_app::AppSink::builder()
+            .caps(&gst::Caps::builder("video/x-raw").field("format", "I420").build())
+            .max_buffers(1)
+            .drop(true)
+            .sync(false)
+            .build();
+        let (enc_tx0, enc_rx) = std::sync::mpsc::sync_channel::<EncFrame>(2);
+        let enc_tx = Arc::new(Mutex::new(Some(enc_tx0)));
+        let enc_tx_cb = enc_tx.clone();
+        let rec_start = Instant::now();
+        sink.set_callbacks(
+            gst_app::AppSinkCallbacks::builder()
+                .new_sample(move |s| {
+                    let sample = s.pull_sample().map_err(|_| gst::FlowError::Eos)?;
+                    if let Some((sw, sh, data)) = sample_i420(&sample) {
+                        if sw == w && sh == h {
+                            let buf = sample.buffer();
+                            let pts = buf.and_then(|b| b.pts()).unwrap_or_else(|| {
+                                gst::ClockTime::from_nseconds(rec_start.elapsed().as_nanos().min(u64::MAX as u128) as u64)
+                            });
+                            let dur = buf.and_then(|b| b.duration()).unwrap_or(duration);
+                            if let Ok(g) = enc_tx_cb.lock() {
+                                if let Some(tx) = g.as_ref() {
+                                    let _ = tx.try_send(EncFrame { data, pts, duration: dur });
+                                }
+                            }
+                        }
+                    }
+                    Ok(gst::FlowSuccess::Ok)
+                })
+                .build(),
+        );
+        conv_pipe.add_many([src_el.upcast_ref::<gst::Element>(), &q1, &conv, &i420, &q2, sink.upcast_ref()]).map_err(|e| e.to_string())?;
+        gst::Element::link_many([src_el.upcast_ref::<gst::Element>(), &q1, &conv, &i420, &q2, sink.upcast_ref()]).map_err(|e| e.to_string())?;
+
+        // Start both pipelines only after everything is linked; on failure
+        // stop the first pipeline before returning so the software fallback
+        // never opens the same path/audio device twice.
+        mux_pipe.set_state(gst::State::Playing).map_err(|e| format!("recording did not start: {e}"))?;
+        if let Err(e) = conv_pipe.set_state(gst::State::Playing) {
+            let _ = mux_pipe.set_state(gst::State::Null);
+            return Err(format!("recording did not start: {e}"));
+        }
+
+        let err: Arc<Mutex<Option<String>>> = Arc::new(Mutex::new(None));
+        let enc_err = err.clone();
+        let child = guard.0.take().ok_or("t800-venc: no child")?;
+        let hsrc_thr = hsrc.clone();
+        let enc_thread = std::thread::spawn(move || {
+            let mut child: Child = child;
+            let mut stdin: ChildStdin = stdin;
+            let mut stdout: ChildStdout = stdout;
+            let in_fd = stdin.as_raw_fd();
+            let out_fd = stdout.as_raw_fd();
+            let record_err = |msg: String| {
+                if let Ok(mut g) = enc_err.lock() {
+                    if g.is_none() {
+                        *g = Some(msg);
+                    }
+                }
+            };
+            eprintln!("camera: hardware VENC {}x{}@{}", w, h, fps);
+            let mut failed = false;
+            for frame in enc_rx {
+                if let Err(e) = write_all_deadline(in_fd, &frame.data, 2000) {
+                    record_err(format!("t800-venc write: {e}"));
+                    failed = true;
+                    break;
+                }
+                let mut lb = [0u8; 4];
+                if let Err(e) = read_exact_deadline(out_fd, &mut lb, 2000) {
+                    record_err(format!("t800-venc read: {e}"));
+                    failed = true;
+                    break;
+                }
+                let len = u32::from_le_bytes(lb) as usize;
+                if len == 0 {
+                    continue;
+                }
+                if len > 4 * 1024 * 1024 {
+                    record_err(format!("t800-venc invalid frame size {len}"));
+                    failed = true;
+                    break;
+                }
+                let mut data = vec![0u8; len];
+                if let Err(e) = read_exact_deadline(out_fd, &mut data, 2000) {
+                    record_err(format!("t800-venc read: {e}"));
+                    failed = true;
+                    break;
+                }
+                let mut buf = gst::Buffer::from_slice(data);
+                if let Some(b) = buf.get_mut() {
+                    b.set_pts(frame.pts);
+                    b.set_duration(frame.duration);
+                }
+                if hsrc_thr.push_buffer(buf).is_err() {
+                    record_err("t800-venc mux push failed".into());
+                    failed = true;
+                    break;
+                }
+            }
+            drop(stdin);
+            drop(stdout);
+            match wait_child_status_timeout(&mut child, if failed { 200 } else { 1000 }) {
+                Some(status) => {
+                    if !status.success() && !failed {
+                        record_err(format!("t800-venc exited: {status}"));
+                    }
+                }
+                None => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    if !failed {
+                        record_err("t800-venc did not exit".into());
+                    }
+                }
+            }
+            let _ = hsrc_thr.end_of_stream();
+        });
+
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Arc<Vec<u8>>>(2);
+        let thread = spawn_rgba_pump(src, rx, duration);
+        Ok(RawRec {
+            pipe: mux_pipe,
+            conv_pipe: Some(conv_pipe),
+            tx: Arc::new(Mutex::new(Some(tx))),
+            thread: Some(thread),
+            hw: Some(HwEncState { enc_tx, enc_thread: Some(enc_thread), err }),
+            done: false,
+        })
+    }
+
+    /// Software fallback, used when the hardware encoder is unavailable or
+    /// the frame is larger than the VENC's H.264 level 4.1 limit.
+    fn start_raw_recorder_sw(r: &super::Rec, w: u32, h: u32) -> Result<RawRec, String> {
+        let duration = frame_duration(recording_fps(w, h));
         let pipe = gst::Pipeline::new();
         let caps = gst::Caps::builder("video/x-raw").field("format", "RGBA").field("width", w as i32).field("height", h as i32).build();
         let src_el = gst_app::AppSrc::builder().format(gst::Format::Time).caps(&caps).build();
@@ -2120,34 +2564,25 @@ mod real {
         gst::Element::link_many([src_el.upcast_ref::<gst::Element>(), &q1, &conv, &i420, &q2, &enc, &parse, &mux]).map_err(|e| e.to_string())?;
         mux.link(&file).map_err(|e| e.to_string())?;
         if r.audio {
-            let asrc = make("alsasrc")?;
-            let aconv = make("audioconvert")?;
-            let ares = make("audioresample")?;
-            let acaps = make("capsfilter")?;
-            acaps.set_property("caps", gst::Caps::builder("audio/x-raw").field("rate", 48000i32).field("channels", 1i32).build());
-            let aq = make("queue")?;
-            let aenc = make("fdkaacenc").or_else(|_| make("avenc_aac"))?;
-            pipe.add_many([&asrc, &aconv, &ares, &acaps, &aq, &aenc]).map_err(|e| e.to_string())?;
-            gst::Element::link_many([&asrc, &aconv, &ares, &acaps, &aq, &aenc, &mux]).map_err(|e| e.to_string())?;
+            add_audio_branch(&pipe, &mux)?;
         }
         pipe.set_state(gst::State::Playing).map_err(|e| format!("recording did not start: {e}"))?;
         let (tx, rx) = std::sync::mpsc::sync_channel::<Arc<Vec<u8>>>(2);
-        let start = Instant::now();
-        let thread = std::thread::spawn(move || {
-            while let Ok(data) = rx.recv() {
-                let pts = start.elapsed().as_nanos().min(u64::MAX as u128) as u64;
-                let mut buf = gst::Buffer::from_slice(RawFrame(data));
-                if let Some(b) = buf.get_mut() {
-                    b.set_pts(gst::ClockTime::from_nseconds(pts));
-                    b.set_duration(gst::ClockTime::from_mseconds(33));
-                }
-                if src.push_buffer(buf).is_err() {
-                    break;
-                }
+        let thread = spawn_rgba_pump(src, rx, duration);
+        Ok(RawRec { pipe, conv_pipe: None, tx: Arc::new(Mutex::new(Some(tx))), thread: Some(thread), hw: None, done: false })
+    }
+
+    /// Recording of the decoded, already upright RGBA frames from the raw
+    /// Bayer preview pipeline (shared with the viewfinder by Arc, so the
+    /// callback does not copy the frame). Video is never mirrored.
+    fn start_raw_recorder(r: &super::Rec, w: u32, h: u32) -> Result<RawRec, String> {
+        if hw_venc_available() && hw_venc_supports(w, h) {
+            match start_raw_recorder_hw(r, w, h) {
+                Ok(rec) => return Ok(rec),
+                Err(e) => eprintln!("camera: hardware VENC unavailable ({e}), falling back to software"),
             }
-            let _ = src.end_of_stream();
-        });
-        Ok(RawRec { pipe, tx: Arc::new(Mutex::new(Some(tx))), thread: Some(thread), done: false })
+        }
+        start_raw_recorder_sw(r, w, h)
     }
 
     fn rgba_caps(w: u32, h: u32) -> gst::Caps {
@@ -2375,7 +2810,7 @@ mod real {
 
         /// The first error on the bus, if any
         pub fn error(&self) -> Option<String> {
-            for pipe in std::iter::once(&self.pipe).chain(self.raw_rec.as_ref().map(|r| &r.pipe)) {
+            for pipe in std::iter::once(&self.pipe) {
                 let Some(bus) = pipe.bus() else { continue };
                 while let Some(msg) = bus.pop() {
                     if let gst::MessageView::Error(e) = msg.view() {
@@ -2383,7 +2818,7 @@ mod real {
                     }
                 }
             }
-            None
+            self.raw_rec.as_ref().and_then(|r| r.error())
         }
 
         /// End the file cleanly (the muxer writes its index on EOS), then stop

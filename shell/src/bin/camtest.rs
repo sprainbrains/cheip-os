@@ -8,11 +8,21 @@ use std::time::{Duration, Instant};
 
 fn main() {
     let out = std::path::PathBuf::from(std::env::args().nth(1).unwrap_or_else(|| "/tmp".into()));
+    if let Some((w, h)) = std::env::var("CHEIP_CAMTEST_SIZE").ok().and_then(|s| {
+        let (a, b) = s.split_once('x')?;
+        Some((a.parse::<u32>().ok()?, b.parse::<u32>().ok()?))
+    }) {
+        camera::set_capture_size(w, h);
+    }
+    let video_only = std::env::var("CHEIP_CAMTEST_VIDEO_ONLY").is_ok_and(|v| v == "1");
     let cams = camera::list();
     for c in &cams {
         println!("cam {} {} {} rot {} max {:?} lens {}", c.id, c.model, if c.front { "front" } else { "rear" }, c.rotation, c.max, c.lens_label());
     }
     for (i, cam) in cams.iter().enumerate() {
+        if video_only {
+            break;
+        }
         let n = Arc::new(AtomicU32::new(0));
         let last: Arc<Mutex<Option<(u32, u32, Arc<Vec<u8>>)>>> = Arc::new(Mutex::new(None));
         let (n2, l2) = (n.clone(), last.clone());
@@ -51,7 +61,8 @@ fn main() {
             Err(e) => println!("cam{i} still failed: {e}"),
         }
     }
-    let Some(cam) = cams.first() else { return };
+    let front_video = std::env::var("CHEIP_CAMTEST_FRONT").is_ok_and(|v| v == "1");
+    let Some(cam) = (if front_video { cams.iter().find(|c| c.front) } else { cams.first() }) else { return };
     for audio in [true, false] {
         let path = out.join(format!("camtest-{}.mp4", if audio { "av" } else { "v" }));
         let n = Arc::new(AtomicU32::new(0));

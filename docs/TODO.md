@@ -47,10 +47,13 @@ The live list is on the site and in [devices/](../devices/). Requests and votes:
 - [ ] Real photos of the Cheip 735 (Founder and VIP) for the shop
 
 ## 7. Fplus T800 camera
-- [ ] 4K and 1080p60 hardware video encoding: bring up the MT6771 hardware
-  encoder / reverse-engineer the stock VENC/encoder path as a separate task.
-  Today video is software H.264 from the half-resolution preview branch
-  (1080p in 4K mode, 540p in 1080p mode).
+- [x] Hardware H.264 video encoding: MT6771 VENC (`t800_venc.ko` +
+  `/dev/Vcodec` + stock 32-bit `libvcodecdrv.so` through the bionic helper
+  `t800-venc-enc`) encodes the half-resolution preview branch (1080p30 from
+  4K mode, 540p60 from 1080p mode, front 2M/8M; openh264enc fallback above
+  H.264 level 4.1). The VENC itself accepts 1920x1080@60, 1080x1920 (1088-padded)
+  and 1632x1224 but not 3840x2160; true 4K/1080p60 camera recording still needs
+  a full-resolution demosaic preview branch.
 - [ ] Camera limitations to keep in mind: IMX214 stills/preview work up to
   4208×3120 with 1080p at 3840×2160 analog window + 2×2 BAYER binning (no
   digital/TG crop); OV8858 front only has 1632×1224 and 3264×2448 2-lane

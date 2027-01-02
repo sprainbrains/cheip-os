@@ -32,11 +32,19 @@ for l in $FP_LIBS; do
 	[ -f "$B/fingerprint/lib64/$l" ] || { echo "missing blobs/fingerprint/lib64/$l" >&2; exit 1; }
 done
 
+VENC_FILES="linker libc.so libm.so libdl.so libc++.so libvcodecdrv.so
+	libvcodec_utility.so libvcodec_oal.so libmp4enc_sa.ca7.so
+	libvp8dec_sa.ca7.so libvc1dec_sa.ca7.so"
+for f in $VENC_FILES; do
+	[ -f "$B/venc/$f" ] || { echo "missing blobs/venc/$f" >&2; exit 1; }
+done
+
 rm -rf "$P"; mkdir -p "$P"
 cp "$B"/modules/*.ko "$B"/firmware/* "$B"/silead/gsl1680.fw "$P"/
 for f in linker64 sh; do cp "$B/fingerprint/bin/$f" "$P/fp-$f"; done
 for f in fingerprint.default.so ff_ta.elf halcfg.bin; do cp "$B/fingerprint/$f" "$P/fp-$f"; done
 for l in $FP_LIBS; do cp "$B/fingerprint/lib64/$l" "$P/fp-$l"; done
+for f in $VENC_FILES; do cp "$B/venc/$f" "$P/venc-$f"; done
 
 cat > "$P/APKBUILD" <<'EOF'
 # Maintainer: sprainbrains <sprainbrains@users.noreply.github.com>
@@ -44,7 +52,7 @@ cat > "$P/APKBUILD" <<'EOF'
 pkgname=fplus-t800-firmware
 pkgver=1
 pkgrel=1
-pkgdesc="Fplus T800 MT6631 Wi-Fi/BT/GPS/FM firmware, Silead touch firmware, FocalTech fingerprint runtime and WMT modules"
+pkgdesc="Fplus T800 MT6631 Wi-Fi/BT/GPS/FM firmware, Silead touch firmware, FocalTech fingerprint runtime, MT6771 VENC runtime and WMT modules"
 url="https://github.com/sprainbrains/cheip-os"
 arch="aarch64"
 license="proprietary"
@@ -59,7 +67,10 @@ source="wmt_drv.ko wlan_drv_gen3.ko mtk_btif_drv.ko t1100_bt.ko gps_drv.ko stk33
 	fp-ld-android.so fp-libbase.so fp-libbinder.so fp-libc.so fp-libc++.so
 	fp-libcgrouprc.so fp-libcutils.so fp-libdl_android.so fp-libdl.so fp-liblog.so
 	fp-liblzma.so fp-libm.so fp-libprocessgroup.so fp-libutils.so
-	fp-libvndksupport.so fp-libz.so"
+	fp-libvndksupport.so fp-libz.so
+	venc-linker venc-libc.so venc-libm.so venc-libdl.so venc-libc++.so
+	venc-libvcodecdrv.so venc-libvcodec_utility.so venc-libvcodec_oal.so
+	venc-libmp4enc_sa.ca7.so venc-libvp8dec_sa.ca7.so venc-libvc1dec_sa.ca7.so"
 build() { :; }
 package() {
 	mkdir -p "$pkgdir"/lib/firmware "$pkgdir"/lib/modules/7.3.6-wifi1/updates/wifi
@@ -85,6 +96,14 @@ package() {
 	install -Dm755 "$srcdir/fp-fingerprint.default.so" "$pkgdir/usr/lib/fplus-t800-fp/fingerprint.default.so"
 	install -Dm755 "$srcdir/fp-ff_ta.elf" "$pkgdir/usr/lib/fplus-t800-fp/ff_ta.elf"
 	install -Dm644 "$srcdir/fp-halcfg.bin" "$pkgdir/usr/lib/fplus-t800-fp/halcfg.bin"
+	# MT6771 VENC runtime: 32-bit bionic linker + stock H.264 encoder HAL
+	mkdir -p "$pkgdir"/usr/lib/fplus-t800-venc
+	install -Dm755 "$srcdir/venc-linker" "$pkgdir/usr/lib/fplus-t800-venc/linker"
+	for l in libc.so libm.so libdl.so libc++.so libvcodecdrv.so \
+		libvcodec_utility.so libvcodec_oal.so libmp4enc_sa.ca7.so \
+		libvp8dec_sa.ca7.so libvc1dec_sa.ca7.so; do
+		install -Dm644 "$srcdir/venc-$l" "$pkgdir/usr/lib/fplus-t800-venc/$l"
+	done
 }
 sha512sums="SKIP"
 EOF

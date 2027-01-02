@@ -75,6 +75,8 @@ source="https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-$pkgver.tar.xz
 	t800_camrx.c
 	t800-cam-Kbuild
 	t800-camrx-Kbuild
+	t800_venc.c
+	t800-venc-Kbuild
 	t800-fm-Kbuild
 	fm_cmd.c
 	fm_cmd.h
@@ -137,6 +139,9 @@ prepare() {
 	mkdir -p "$srcdir/t800-camrx-src"
 	cp "$srcdir"/t800_camrx.c "$srcdir/t800-camrx-src/"
 	cp "$srcdir"/t800-camrx-Kbuild "$srcdir/t800-camrx-src/Kbuild"
+	mkdir -p "$srcdir/t800-venc-src"
+	cp "$srcdir"/t800_venc.c "$srcdir/t800-venc-src/"
+	cp "$srcdir"/t800-venc-Kbuild "$srcdir/t800-venc-src/Kbuild"
 	mkdir -p "$srcdir/t800-fm-src"
 	for f in fm_*.c fm_*.h mt6631_*.c mt6631_*.h osal_typedef.h stp_exp.h wmt_exp.h mtk_wcn_cmb_stub.h; do
 		cp "$srcdir/$f" "$srcdir/t800-fm-src/"
@@ -158,6 +163,8 @@ build() {
 		M="$srcdir/t800-cam-src" CONFIG_FUNCTION_ALIGNMENT=0 modules
 	make -j"$(nproc)" ARCH="$_carch" CC="${CC:-gcc}" \
 		M="$srcdir/t800-camrx-src" CONFIG_FUNCTION_ALIGNMENT=0 modules
+	make -j"$(nproc)" ARCH="$_carch" CC="${CC:-gcc}" \
+		M="$srcdir/t800-venc-src" CONFIG_FUNCTION_ALIGNMENT=0 modules
 	make -j"$(nproc)" ARCH="$_carch" CC="${CC:-gcc}" \
 		M="$srcdir/t800-fm-src" CONFIG_FUNCTION_ALIGNMENT=0 \
 		KBUILD_MODPOST_WARN=1 modules
@@ -196,6 +203,9 @@ package() {
 		M="$srcdir/t800-camrx-src" CONFIG_FUNCTION_ALIGNMENT=0 \
 		INSTALL_MOD_PATH="$pkgdir" INSTALL_MOD_STRIP=1 modules_install
 	make -C "$builddir" ARCH="$_carch" CC="${CC:-gcc}" \
+		M="$srcdir/t800-venc-src" CONFIG_FUNCTION_ALIGNMENT=0 \
+		INSTALL_MOD_PATH="$pkgdir" INSTALL_MOD_STRIP=1 modules_install
+	make -C "$builddir" ARCH="$_carch" CC="${CC:-gcc}" \
 		M="$srcdir/t800-fm-src" CONFIG_FUNCTION_ALIGNMENT=0 \
 		INSTALL_MOD_DIR=updates INSTALL_MOD_PATH="$pkgdir" \
 		INSTALL_MOD_STRIP=1 modules_install
@@ -232,7 +242,7 @@ a648f2ec071d4ec330c065477290e3d65615c9f124d4b2d81d5de7aee7b2c4ac94519fd8fa59a78d
 e91738a47e3e8e12ba71cdeab03fef8ce315b067fe83d2bd5cf49346b3caac6645eecf8a9053eada8e69202919ff6fe0fcd693dc70c45f5da98517266ea337be  0024-phy-mediatek-mipi-csi-rx-add-mt6771.patch
 bbb4a15b82b2837a0c1b64d992167bc03c880091bac9de846fdf66c80bc44a1a4e9de9d3c86980cacd1e8e7012d7c5534b80d07a313dd37c7bc66e9ef3158f10  0025-misc-t800-camera-builtins.patch
 63d82758d97940800ade7e7125f6e648fc6e5f52bcf0c3584ffe6310ee61eec9209c6adb70b7533e77c81d70cfb37f7dc7776c2535ae013422e90a07bcb3d544  0026-thermal-mediatek-reinit-banks-on-resume.patch
-04eed3b16d9113efff4554e243f3b03748930f34e6fc9dd177f63581e13bb101df3ec4766fa7b8c776fcd3e68da3b36d2f9c504f696e9bac85299e18b6921c30  mt6771-fplus-t800.dts
+b51d37c041c1955afa7956b60e94c854e94d2526ae2ec3fae92952bae30f0f5ff1e5b164f9bc1e5932cba7a93c37cf3a7bc4174640b29733b0aa260691da2dbe  mt6771-fplus-t800.dts
 622468a8d813988cd1ba50f17e9aa1041417151122cd2f8b8aebad652af1c478b2920218c6e9da75e0cb9dda24812961ad58aa392bdfc167aebdbe43c79c14ef  t800-modem.dtsi
 095be835d9e1de1e02d12b2766bb7b4a54d21235c8e57f7544c3a5bdaeacb5517a2e49df5cf7e71b702475b3ac3e146cb2e82ad1848c81a79100cb82dd838823  t800-camera.dtsi
 adb327c889c4d183ba062977370e3a1f30cca799270535b063407133d510874c52fd4981527cb7199d04ac0861ef684511812962ab7a98b4533245b5637e12f7  config-fplus-t800.aarch64
@@ -298,4 +308,6 @@ a3f88df2e48aa6869adaf7dff60fa7a220af8670618d8a1c9ff6ebbdd747587d33bf4680c20ef123
 d23ffd6b14e096d490dec2cede9850bab81170604b4a5572426c04b53a8a2364e248b522b1957b4999aef2fa47c319b8af17a80e7cd3e71ba92ff7bbcc4b064d  t800-accdet.c
 90ca95edf05be629ca6941588bcadf73323d379a152420d1b6dc16faf4efbf71c28b865ef9f728492ae9830b5b55b44bc1e65b0d72c00f22d0b2d72c18fcf930  t800-accdet-Makefile
 9d6c61918b99dd97c8c27694c015ea83818d20ddfa75f3a226361ac069f641ebdd6b60d2243a5eb480d97a9aea714648f79b60e5da6b96f2b9e50464a2188e9a  0028-media-imx214-camera-modes.patch
+2c178840c59e64bd81a1b79e094b8f6393ca9a2a880180742f13a1cb0c8f8a4541fe738577755f062ce619eb52df230f5c2938c5d564fb2d932d499402a80672  t800_venc.c
+a591ec07175d3b01afdd22d9b7108f85caf526083fc6fd8c1ab1e688a0d4d81a3aa88fd5dd1bbd60699ecea1c236fa4f5743162aad3a131ea36f7d0fbbd2c28c  t800-venc-Kbuild
 "

@@ -63,7 +63,13 @@ source="deviceinfo
 	fplus-t800-led
 	fplus-t800-led.initd
 	fplus-t800-led.local
-	cheip-sleep"
+	cheip-sleep
+	t800_venc_abi.h
+	t800_venc_stubs.c
+	t800_venc_helper.c
+	t800_venc_crt.c
+	t800_venc_liblog.map
+	t800_venc_dummy.c"
 
 build() {
 	devicepkg_build $startdir $pkgname
@@ -92,6 +98,36 @@ build() {
 			-o "$srcdir"/prop_shim.o
 		ld.lld -m armelf_linux_eabi -shared --soname=libprop_shim.so \
 			"$srcdir"/prop_shim.o -o "$srcdir"/libprop_shim.so
+		# 32-bit bionic shim + hardware VENC helper (freestanding; the
+		# vendor bionic/HAL libraries come from the optional firmware package).
+		mkdir -p "$srcdir"/venc-linklib
+		venc_cc() {
+			clang --target=armv7-linux-androideabi21 -fPIC -O2 -fno-builtin \
+				-fno-stack-protector -nostdlib -I"$srcdir" "$@"
+		}
+		venc_ld() {
+			ld.lld -m armelf_linux_eabi "$@"
+		}
+		venc_cc -c "$srcdir"/t800_venc_stubs.c -o "$srcdir"/venc_stub.o
+		venc_cc -c "$srcdir"/t800_venc_dummy.c -o "$srcdir"/venc_dummy.o
+		for l in libcutils.so libbwc.so libmtk_drvb.so \
+			libpowerhalwrap_vendor.so libmtkperf_client_vendor.so \
+			libion.so libion_mtk.so; do
+			venc_ld -shared --soname=$l -o "$srcdir/$l" "$srcdir"/venc_stub.o
+		done
+		venc_ld -shared --soname=liblog.so \
+			--version-script="$srcdir"/t800_venc_liblog.map \
+			-o "$srcdir"/liblog.so "$srcdir"/venc_stub.o
+		venc_ld -shared --soname=libc.so -o "$srcdir"/venc-linklib/libc.so \
+			"$srcdir"/venc_dummy.o
+		venc_ld -shared --soname=libdl.so -o "$srcdir"/venc-linklib/libdl.so \
+			"$srcdir"/venc_dummy.o
+		venc_cc -c "$srcdir"/t800_venc_crt.c -o "$srcdir"/venc_crt.o
+		venc_cc -c "$srcdir"/t800_venc_helper.c -o "$srcdir"/venc_helper.o
+		venc_ld -pie --dynamic-linker=/usr/lib/fplus-t800-venc/linker \
+			--unresolved-symbols=ignore-all --no-as-needed \
+			-o "$srcdir"/t800-venc-enc "$srcdir"/venc_crt.o \
+			"$srcdir"/venc_helper.o -L"$srcdir"/venc-linklib -lc -ldl
 	fi
 }
 
@@ -180,6 +216,16 @@ package() {
 		install -Dm644 "$srcdir"/libprop_shim.so \
 			"$pkgdir"/usr/lib/fplus-t800-modem/lib/libprop_shim.so
 	fi
+	if [ -f "$srcdir"/t800-venc-enc ]; then
+		mkdir -p "$pkgdir"/usr/lib/fplus-t800-venc
+		for l in libcutils.so liblog.so libbwc.so libmtk_drvb.so \
+			libpowerhalwrap_vendor.so libmtkperf_client_vendor.so \
+			libion.so libion_mtk.so; do
+			install -Dm755 "$srcdir/$l" "$pkgdir/usr/lib/fplus-t800-venc/$l"
+		done
+		install -Dm755 "$srcdir"/t800-venc-enc \
+			"$pkgdir"/usr/lib/fplus-t800-venc/t800-venc-enc
+	fi
 	mkdir -p "$pkgdir"/etc/runlevels/default
 	ln -s /etc/init.d/fplus-t800-connectivity \
 		"$pkgdir"/etc/runlevels/default/fplus-t800-connectivity
@@ -206,7 +252,7 @@ cf83e1357eefb8bdf1542850d66d8007d620e4050b5715dc83f4a921d36ce9ce47d0d13c5d85f2b0
 454ddd166ed220960d28742394d02ea717992c45b9cb1027bf81da9a986bace0702462108342afeb7737c9050c73003ea6a432564c1c135058eadfc4dcb60f1e  shell.env
 6f65276f77ce9839dabc68316f982dd411a280a75ab2cc9032c78e1c3d94e6df149c60cb8315457fd776cb59538af0cf647e97b8802b37cb0183a7bf3e5bee8b  asound.conf
 f13436b4994c266d4323f388f421c4293312c40e707dc0ea2a4a7040064e6f8c4f39a4eb76c3e67206186de2d74b5c6a27102bcf3a440ddb40ebae8fd3c24b19  99-silead-calibration.rules
-0e89c1423ff53ddcd14fb1c0fa2918d7404d9607ed54f54380d29e72294573addaf79ecdbf079be9dcf0762d80824c853f59fd2f8055d452f042e95d409dcfb2  99-fplus-t800-camera.rules
+f1744a4024f572c2693e61a72cc3001820ed543f05aa51168c1b2836c02607bbd9c95b98a22b92722b2a28511bd78a6ebc9bf75c4f7bb0d892c33e5637e2ce0b  99-fplus-t800-camera.rules
 dd5ba25031241ee53754051b0ce100d5efcbf863642a7d935565bbccb2ed89187fb1555e21ca2c187a64dc55cd75c4821ad70f364a161779bf3e33021025132a  99-fplus-t800-nfc.rules
 61102e272d4ade359a5f2e8b964e42e2959c78fa3b4fa391e4f2320e5d3a91ad6c15182a612ef793e5d68520ac79a6d196802b5051d152396aa2a13c7edda8b7  99-t1100-wifi.conf
 bcb5dddeeb838912abf1364e3a17eeb253e5969f5b67080cea2acd231cb0103619769247db8721202f32f436d692412b973cff42807871fb38c1beb0245fc04b  fplus-t800-usb
@@ -251,4 +297,10 @@ d9a3a67f4adb61291b0907b96de2b0d2ca35d03b30d0519a22a70a70078e248e6829473f858dda47
 7e533320df09dc8054f021db343c6278b192cc6e0c238bbbbee3d60de5e5ce0c34a2bd1f9d98ad52644ce85b4b94a123c5cd772fdc025fa2a753cef195c993c0  fplus-t800-led.initd
 2ee2fe416d7fc678c670568fb137b852e630fddbd8135c0f320259c95ec42008d877508bb21a2a6a1161a15084c0f314e1d4c99c2009a0d8af76fb570e18f0a3  fplus-t800-led.local
 f1c7eb7082b0021a7c8b8f8c886414224d40881923fd2bcfff96fbea5e14c0ed63aec22292284a2d871db20ff16f5506019f916517ea368daeafb1754f66a4c7  fplus-t800-modem-restart
+2262192913d8e5364ecaeab38b0ccbe84d349505317ef93e867ebc125c81317c999835be010043f2d00f3c8ff0e2e884c608c833fb3496af0358da98e07392a6  t800_venc_abi.h
+752ba4ea53bfcf35359713251995a6ae6ad448da77a209ae09ca5e3146624e426e0ca108b31f62179bc52211d80f9ca8bad220cbf4be6e5d8a6d496b507c68f3  t800_venc_stubs.c
+0b7ab6ea6544884113771a11246fc3f6a48dc5f435aaf9659b58d08d23fa0955aec2d7554be14546e1a02a39f5a7de494c25949f81e711e517e05461174066ce  t800_venc_helper.c
+d9cf25c22d225a289a0f8f05796f2be2ee8c972ee9507977d4c280dc6d34e7628412cf4ce16431685507515caaadd7b6436e6467ce5557531a2a553b3d012a5f  t800_venc_crt.c
+0f8eac7c279e3b59aba76cbdb613da767abd47b8560ea57b205542578baf2f69d14e6cb9ae78ea50ad3e23cd26e18cfb02d08a611f7c60c7032bad4b0fb18dab  t800_venc_liblog.map
+f9f394a1317d973f2682a7ca39fa6666d74daf9d8e82f0f3e58d3c1cd0625122429552ca1ce36335396b994780eb1e501cb9d0646ece0f711b1a25ffe30006d9  t800_venc_dummy.c
 "

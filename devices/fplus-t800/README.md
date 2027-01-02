@@ -90,7 +90,14 @@ The web installer steps are in [`install.json`](install.json).
   3840×2160 4K and 4208×3120 13 MP; OV8858 1632×1224 and 3264×2448 8 MP.
   `t800_camrx_set_sensor_mode` (driven from `t800_cam` `S_FMT`) switches
   the sensor and TG geometry, with CMA raised to 192 MB for the larger raw
-  buffers. The 1920×1080 IMX214 mode uses the 3840×2160 analog window
+  buffers. Video recording from the raw Bayer preview uses the MT6771
+  hardware H.264 VENC (`t800_venc.ko` + `/dev/Vcodec`, stock 32-bit
+  `libvcodecdrv.so` through the 32-bit bionic helper built from
+  `device-fplus-t800/venc/`), with openh264enc as fallback for frames
+  beyond H.264 level 4.1. The VENC accepts 1920×1080@60, 1080×1920 (1088-padded) and
+  1632×1224 but not 3840×2160; the preview/demosaic branch stays
+  half-resolution (1080p30 from 4K mode, 540p60 from 1080p mode).
+  The 1920×1080 IMX214 mode uses the 3840×2160 analog window
   (`184..4023 × 480..2639`), 2×2 BAYER binning and zero digital crop
   offsets, preserving the full 16:9 field of view. The 1080p mode also uses
   the vendor 2×2-binning timing registers (`0x3A03=0x08`, `0x3A04=0x08`,
@@ -152,15 +159,24 @@ blobs/fingerprint/
                 bin/linker64 bin/sh
                 lib64/*.so        (Android bionic libs used by the vendor HAL)
                 fingerprint.default.so ff_ta.elf halcfg.bin
+blobs/venc/
+                linker libc.so libm.so libdl.so libc++.so
+                libvcodecdrv.so libvcodec_utility.so libvcodec_oal.so
+                libmp4enc_sa.ca7.so libvp8dec_sa.ca7.so libvc1dec_sa.ca7.so
+                (32-bit bionic runtime + stock MT6771 VENC HAL)
 ```
 
 The optional `fplus-t800-firmware` package (built locally from `blobs/`,
 not committed) installs all of them into `/lib/firmware` and
 `/lib/modules/7.3.6-wifi1/updates/wifi/` and runs `depmod`; it also
-installs the fingerprint runtime under `/usr/lib/fplus-t800-fp/`.
+installs the fingerprint runtime under `/usr/lib/fplus-t800-fp/` and the
+32-bit VENC runtime under `/usr/lib/fplus-t800-venc/`. The matching 32-bit
+shim libraries and `t800-venc-enc` helper are built from the GPL sources in
+`device-fplus-t800/venc/` by the `device-fplus-t800` package.
 Without it Cheip OS still boots; the touchscreen stays unconfigured (no
-firmware), and Wi-Fi/Bluetooth/GPS/fingerprint are unavailable until the
-package is installed.
+firmware), Wi-Fi/Bluetooth/GPS/fingerprint are unavailable, and camera
+recording falls back to software openh264enc (no hardware VENC runtime)
+until the package is installed.
 
 Fingerprint from a root shell (or through
 `doas /usr/libexec/cheip/cheip-helper fingerprint ...`):
