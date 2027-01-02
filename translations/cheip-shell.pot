@@ -7869,4 +7869,3 @@ msgstr ""
 #: shell/src/system.rs:2009
 msgid "This phone has a 32-bit processor"
 msgstr ""
-

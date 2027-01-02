@@ -2416,6 +2416,7 @@ mod real {
             if !media::gst_ready() {
                 return Err("GStreamer not available".into());
             }
+            let light = light && !cam.front;
             let (mw, mh) = if super::capture_size().is_some() { super::effective_size(cam) } else if cam.max.0 > 0 { cam.max } else { (1280, 960) };
             if let Some(pat) = bayer_pattern(cam) {
                 // raw Bayer: demosaic the full resolution ourselves so the
@@ -2479,6 +2480,8 @@ mod real {
                         super::set_torch(true);
                         lit = true;
                         n = 0;
+                        // this frame was exposed before the light came on
+                        continue;
                     }
                     n += 1;
                     got = Some(s);
@@ -2487,10 +2490,12 @@ mod real {
                     }
                 }
             }
-            let frame = got.as_ref().and_then(sample_bayer).and_then(|(fw, fh, raw)| {
+            let sampled = got.as_ref().and_then(sample_bayer);
+            // the pipeline and the LED are done before the full demosaic
+            stop(&pipe);
+            let frame = sampled.and_then(|(fw, fh, raw)| {
                 process_bayer_full(&raw, fw, fh, pat, cam.front, &super::tuning())
             });
-            stop(&pipe);
             frame.ok_or_else(|| format!("{w}x{h}: no frame"))
         }
 

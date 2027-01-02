@@ -7869,4 +7869,3 @@ msgstr "fones de ouvido e um número de telefone"
 #: shell/src/system.rs:2009
 msgid "This phone has a 32-bit processor"
 msgstr "Este celular tem um processador de 32 bits"
-

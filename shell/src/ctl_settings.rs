@@ -880,9 +880,6 @@ fn build(ui: &AppWindow, st: &State, page: &str) -> (String, Vec<SRow>) {
                 if st.modem_ok { sw("t:hotspot", "Modem mode", "Share mobile data over USB", pb(st, "t_hotspot", false)) } else { off("Modem mode", "Needs a modem driver") },
                 sw("t:airplane", "Airplane mode", "Turns off all radios", t("airplane")),
             ]);
-            if sys::sim_slots().map_or(true, |slots| slots.len() < 2) {
-                v.push(h("SIM"));
-            }
             v.extend(sim_rows(ui, &carrier, &signal, &state));
             v.extend([
                 val("", "Voice network", &cs_label),
