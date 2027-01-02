@@ -2420,7 +2420,7 @@ mod real {
             if let Some(pat) = bayer_pattern(cam) {
                 // raw Bayer: demosaic the full resolution ourselves so the
                 // photo has the same colour and gamma as the viewfinder
-                return Self::grab_bayer(cam, pat, mw & !1, mh & !1, settle.min(2));
+                return Self::grab_bayer(cam, pat, mw & !1, mh & !1, settle.min(2), light);
             }
             if cam.dev.is_some() {
                 // a camera with its own ISP gives its full size as it is
@@ -2438,7 +2438,7 @@ mod real {
             Err(last_err)
         }
 
-        fn grab_bayer(cam: &CamInfo, pat: BayerPattern, w: u32, h: u32, settle: u32) -> Result<(u32, u32, Vec<u8>), String> {
+        fn grab_bayer(cam: &CamInfo, pat: BayerPattern, w: u32, h: u32, settle: u32, light: bool) -> Result<(u32, u32, Vec<u8>), String> {
             let pipe = gst::Pipeline::new();
             let src = raw_source(cam, pat, w, h)?;
             let caps = make("capsfilter")?;
@@ -2453,6 +2453,9 @@ mod real {
             gst::Element::link_many([&src, &caps, sink.upcast_ref()]).map_err(|e| e.to_string())?;
             let stop = |p: &gst::Pipeline| {
                 let _ = p.set_state(gst::State::Null);
+                if light {
+                    super::set_torch(false);
+                }
             };
             if pipe.set_state(gst::State::Playing).is_err() {
                 stop(&pipe);
@@ -2461,6 +2464,7 @@ mod real {
             let t0 = Instant::now();
             let mut n = 0;
             let mut got = None;
+            let mut lit = false;
             while t0.elapsed() < Duration::from_secs(4) {
                 if let Some(bus) = pipe.bus() {
                     while let Some(msg) = bus.pop() {
@@ -2471,6 +2475,11 @@ mod real {
                     }
                 }
                 if let Some(s) = sink.try_pull_sample(gst::ClockTime::from_mseconds(200)) {
+                    if light && !lit {
+                        super::set_torch(true);
+                        lit = true;
+                        n = 0;
+                    }
                     n += 1;
                     got = Some(s);
                     if n > settle {
