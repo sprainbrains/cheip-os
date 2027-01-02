@@ -13,6 +13,8 @@
  */
 
 #include <linux/module.h>
+#include <linux/dma-mapping.h>
+#include <linux/smp.h>
 #include <linux/kernel.h>
 #include <linux/slab.h>
 #include <linux/videodev2.h>
@@ -133,9 +135,81 @@ static int cam_q_setup(struct vb2_queue *q, unsigned int *nbuffers,
 	return 0;
 }
 
+/*
+ * Cacheable non-coherent MMAP buffers.
+ *
+ * The queue uses dma_alloc_noncontiguous() so that the mmap VMA is cacheable
+ * and CPU access to frames is fast (uncached CMA buffers starve the 60 fps
+ * preview).  vb2 runs its cache syncs on the CPU that calls QBUF and in the
+ * CAM_A interrupt handler, but cache maintenance on this SoC is not broadcast
+ * to other CPUs: the buffer may have been touched (or zeroed by the allocator)
+ * on a different CPU, and it may be consumed by a different thread/CPU after
+ * DQBUF.
+ *
+ * Also note that DC IVAC on a dirty line performs a clean before invalidating
+ * on this CPU, so stale dirty lines must be cleaned before the DMA engine
+ * writes the frame.  Clean and invalidate on every CPU from buf_prepare() (in
+ * process context, after vb2 validated the buffer and before it is handed to
+ * the hardware), and invalidate on every CPU from buf_finish() (before the
+ * dequeued buffer is returned to userspace).  A line that is clean when
+ * invalidated is simply dropped without writeback, so the freshly
+ * DMA-written frame stays intact.
+ */
+struct cam_cache_range {
+	void *addr;
+	size_t size;
+	unsigned long line;
+};
+
+static void cam_cache_clean_cpu(void *data)
+{
+	struct cam_cache_range *r = data;
+	unsigned long a = (unsigned long)r->addr & ~(r->line - 1);
+	unsigned long end = (unsigned long)r->addr + r->size;
+
+	end = (end + r->line - 1) & ~(r->line - 1);
+	for (; a < end; a += r->line)
+		asm volatile("dc civac, %0" :: "r"(a) : "memory");
+	asm volatile("dsb sy" ::: "memory");
+}
+
+static void cam_cache_inval_cpu(void *data)
+{
+	struct cam_cache_range *r = data;
+	unsigned long a = (unsigned long)r->addr & ~(r->line - 1);
+	unsigned long end = (unsigned long)r->addr + r->size;
+
+	end = (end + r->line - 1) & ~(r->line - 1);
+	for (; a < end; a += r->line)
+		asm volatile("dc ivac, %0" :: "r"(a) : "memory");
+	asm volatile("dsb sy" ::: "memory");
+}
+
+static bool cam_cache_range_init(struct t800_cam_node *node,
+				 struct vb2_buffer *vb,
+				 struct cam_cache_range *r)
+{
+	void *addr;
+
+	if (vb->memory != VB2_MEMORY_MMAP || node->cap_size == 0)
+		return false;
+
+	addr = vb2_plane_vaddr(vb, 0);
+	if (!addr)
+		return false;
+
+	r->addr = addr;
+	r->size = node->cap_size;
+	r->line = dma_get_cache_alignment();
+	if (!r->line)
+		return false;
+	return true;
+}
+
 static int cam_q_buf_prepare(struct vb2_buffer *vb)
 {
 	struct t800_cam_node *node = vb2_get_drv_priv(vb->vb2_queue);
+	struct cam_cache_range r;
 
 	if (vb2_plane_size(vb, 0) < node->cap_size) {
 		dev_err(node->cam->dev, "%s: buffer too small (%lu < %u)\n",
@@ -144,8 +218,19 @@ static int cam_q_buf_prepare(struct vb2_buffer *vb)
 	}
 
 	vb2_set_plane_payload(vb, 0, node->cap_size);
+	if (cam_cache_range_init(node, vb, &r))
+		on_each_cpu(cam_cache_clean_cpu, &r, 1);
 
 	return 0;
+}
+
+static void cam_q_buf_finish(struct vb2_buffer *vb)
+{
+	struct t800_cam_node *node = vb2_get_drv_priv(vb->vb2_queue);
+	struct cam_cache_range r;
+
+	if (cam_cache_range_init(node, vb, &r))
+		on_each_cpu(cam_cache_inval_cpu, &r, 1);
 }
 
 static int cam_q_buf_init(struct vb2_buffer *vb)
@@ -205,6 +290,7 @@ static int cam_q_start(struct vb2_queue *q, unsigned int state)
 
 	t800_cam_hw_ungate(cam);
 	t800_cam_hw_reset(cam);
+	WRITE_ONCE(node->discard_first, true);
 	t800_cam_hw_arm(cam, node, buf->dma);
 
 	node->sequence = 0;
@@ -250,6 +336,7 @@ static const struct vb2_ops cam_qops = {
 	.queue_setup		= cam_q_setup,
 	.buf_init		= cam_q_buf_init,
 	.buf_prepare		= cam_q_buf_prepare,
+	.buf_finish		= cam_q_buf_finish,
 	.buf_queue		= cam_q_buf_queue,
 	.start_streaming	= cam_q_start,
 	.stop_streaming		= cam_q_stop,
@@ -260,11 +347,11 @@ static const struct vb2_ops cam_qops = {
 /* ------------------------------------------------------------------ */
 
 /*
- * Called from the CAM_A interrupt handler.  A "pass 1 done" means the DMA
- * wrote the whole frame; hand the buffer to userspace and point the engine at
- * the next queued buffer.  If the queue is empty IMGO is redirected to the
- * scratch buffer so frames are dropped without corrupting the frame just
- * handed to userspace.
+ * Called from the CAM_A interrupt handler.  HW pass 1 done means the IMGO DMA
+ * wrote the whole frame (unlike VS, which fires at the start of the frame);
+ * hand the buffer to userspace and point the engine at the next queued
+ * buffer.  If the queue is empty IMGO is redirected to the scratch buffer so
+ * frames are dropped without corrupting the frame just handed to userspace.
  */
 void t800_cam_v4l2_isr(struct t800_cam_node *node, u32 status)
 {
@@ -272,8 +359,14 @@ void t800_cam_v4l2_isr(struct t800_cam_node *node, u32 status)
 	struct cam_buffer *done, *next = NULL;
 	unsigned long flags;
 
-	if (!(status & CAM_INT_VS))
+	if (!(status & CAM_INT_HW_PASS1_DONE))
 		return;
+
+	/* STREAMON can start mid-frame; drop the first partial frame. */
+	if (READ_ONCE(node->discard_first)) {
+		WRITE_ONCE(node->discard_first, false);
+		return;
+	}
 
 	spin_lock_irqsave(&node->qlock, flags);
 	done = node->active;
@@ -435,7 +528,7 @@ static int cam_vidioc_s_fmt(struct file *file, void *priv,
 	u32 mode_w, mode_h;
 	int ret;
 
-	if (vb2_is_streaming(&node->vbq))
+	if (vb2_is_busy(&node->vbq))
 		return -EBUSY;
 
 	cam_choose_mode(node, req_w, req_h, &mode_w, &mode_h);
@@ -510,8 +603,6 @@ int t800_cam_v4l2_register(struct t800_cam *cam)
 	for (i = 0; i < T800_CAM_SENSORS; i++) {
 		struct t800_cam_node *node = &cam->nodes[i];
 		struct vb2_queue *q = &node->vbq;
-		u32 w = cam_node_info[i].width;
-		u32 h = cam_node_info[i].height;
 
 		node->cam = cam;
 		node->sensor = i;

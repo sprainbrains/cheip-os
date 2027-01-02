@@ -92,8 +92,14 @@ The web installer steps are in [`install.json`](install.json).
   the sensor and TG geometry, with CMA raised to 192 MB for the larger raw
   buffers. The 1920×1080 IMX214 mode uses the 3840×2160 analog window
   (`184..4023 × 480..2639`), 2×2 BAYER binning and zero digital crop
-  offsets, preserving the full 16:9 field of view. The rear IMX214 has a
-  DW9714 VCM (`i2c-14`, `0x0c`): tap the preview picture to run contrast
+  offsets, preserving the full 16:9 field of view. The 1080p mode also uses
+  the vendor 2×2-binning timing registers (`0x3A03=0x08`, `0x3A04=0x08`,
+  `0x3A05=0x04`), fixing the duplicated right 192 columns of every second
+  row. Frames complete on `HW_PASS1_DONE` (the first partial frame after
+  STREAMON/resume is dropped) and the cacheable non-coherent V4L2 buffers
+  are cleaned/invalidated on all online CPUs in buf_prepare()/buf_finish() so
+  photos and previews stay complete.
+  The rear IMX214 has a DW9714 VCM (`i2c-14`, `0x0c`): tap the preview picture to run contrast
   autofocus over that region (a focus ring marks the tap); the front OV8858
   is fixed-focus and the UI says so.  Classic FM
   radio uses the out-of-tree MT6631 `fmradio_drv` module, the kernel's

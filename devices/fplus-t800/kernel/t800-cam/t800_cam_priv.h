@@ -203,6 +203,7 @@ struct t800_cam_node {
 	struct cam_buffer	*active;	/* buffer DMA writes now */
 	bool			streaming;
 	u32			sequence;
+	bool			discard_first;
 
 	/* Fixed sensor mode and current crop in it. */
 	u32			sensor_w;

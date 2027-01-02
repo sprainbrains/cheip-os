@@ -147,7 +147,25 @@
  	{ CCI_REG8(0x3000), 0x35 },
  	{ CCI_REG8(0x3054), 0x01 },
  	{ CCI_REG8(0x305C), 0x11 },
-@@ -506,6 +612,20 @@
+@@ -357,9 +463,14 @@
+ 	{ IMX214_REG_DIG_CROP_WIDTH, 1920 },
+ 	{ IMX214_REG_DIG_CROP_HEIGHT, 1080 },
+ 
+-	{ CCI_REG8(0x3A03), 0x04 },
+-	{ CCI_REG8(0x3A04), 0xF8 },
+-	{ CCI_REG8(0x3A05), 0x02 },
++	/*
++	 * 2x2 binning timing block: the vendor 2048x1152 binning
++	 * mode uses these values (the all-pixel 0x04/0xF8/0x02 values
++	 * corrupt the last 192 columns of every second row).
++	 */
++	{ CCI_REG8(0x3A03), 0x08 },
++	{ CCI_REG8(0x3A04), 0x08 },
++	{ CCI_REG8(0x3A05), 0x04 },
+ 
+ 	{ IMX214_REG_SING_DEF_CORR_EN, IMX214_SING_DEF_CORR_ON },
+ 	{ IMX214_REG_NML_NR_EN, IMX214_NML_NR_OFF },
+@@ -506,6 +617,20 @@
  	const struct cci_reg_sequence *reg_table;
  } imx214_modes[] = {
  	{
@@ -168,7 +186,7 @@
  		.width = 4096,
  		.height = 2304,
  		.vts_def = 3194,
-@@ -513,11 +633,11 @@
+@@ -513,11 +638,11 @@
  		.reg_table = mode_4096x2304,
  	},
  	{

@@ -755,6 +755,8 @@ static int t800_cam_resume(struct device *dev)
 						  node->active->dma :
 						  cam->starve_dma;
 
+				/* The restarted engine may begin mid-frame. */
+				WRITE_ONCE(node->discard_first, true);
 				t800_cam_hw_reset(cam);
 				t800_cam_hw_arm(cam, node, base);
 				t800_cam_hw_start(cam);
