@@ -3,7 +3,7 @@
   "codename": "nokia-martini",
   "arch": "armv7",
   "pmos_device": "nokia-martini",
-  "status": "port",
+  "status": "ready",
   "maintainer": "Tetovsk1",
   "works": [
     "display",

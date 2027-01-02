@@ -77,6 +77,11 @@ export global Sys {
     in property <int> cell-bars: 0;
     in property <string> cell-tech: "";
     in property <string> operator-name: "";
+    // second SIM slot (Dual SIM): a second, smaller bar group in the status
+    // bar, only when that slot reports signal (cell2-has); 0/"" otherwise
+    in property <bool> cell2-has: false;
+    in property <int> cell2-bars: 0;
+    in property <string> cell2-tech: "";
     // status bar icons: Do Not Disturb on, a Bluetooth device connected
     in property <bool> dnd-on: false;
     in property <bool> bt-connected: false;

@@ -13,7 +13,7 @@
           "Redmi 4A (rolex). Not the Redmi 5A (riva) or other MSM8917 phones",
           "The bootloader unlocked (Mi Unlock)",
           "A USB data cable and fastboot on the computer",
-          "lk2nd.img for msm8952 (it covers MSM8917) from the lk2nd releases",
+          "xiaomi-rolex-boot.img (that is lk2nd) and xiaomi-rolex.img.xz, unpacked to xiaomi-rolex.img",
           "Battery charged to at least 50%",
           "A backup: everything on the phone is erased"
         ]
@@ -25,7 +25,7 @@
         },
         {
           "title": { "en": "Write lk2nd to boot" },
-          "body": { "en": "`fastboot flash boot lk2nd.img`. Only the boot partition: never write to aboot, sbl1, rpm, tz or modem." }
+          "body": { "en": "`fastboot flash boot xiaomi-rolex-boot.img`. Only the boot partition: never write to aboot, sbl1, rpm, tz or modem." }
         },
         {
           "title": { "en": "Start lk2nd fastboot" },
@@ -39,6 +39,10 @@
           "title": { "en": "Restart" },
           "body": { "en": "`fastboot reboot`. The first start takes longer." }
         }
+      ],
+      "flash": [
+        { "partition": "boot", "file": "boot.img" },
+        { "partition": "userdata", "file": "xiaomi-rolex.img" }
       ],
       "revert": {
         "en": "Start fastboot (Volume Down + Power) and flash a stock MIUI fastboot ROM with Mi Flash, or a custom recovery and ROM."

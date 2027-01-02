@@ -5,7 +5,7 @@
   "chip": "Snapdragon 810 (MSM8994)",
   "ram": "3 GB",
   "pmos_device": "microsoft-cityman",
-  "status": "port",
+  "status": "ready",
   "maintainer": "Pathansan",
   "works": [
     "display",

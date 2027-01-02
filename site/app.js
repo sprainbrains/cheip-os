@@ -853,7 +853,8 @@ window.cheipPortInstall = async (dv, ui) => {
     await connectRetry(d);
     const product = (await d.getVariable("product").catch(() => "")) || "";
     const unlocked = (await d.getVariable("unlocked").catch(() => "")) || "";
-    if (unlocked && unlocked !== "yes") return say(L("The bootloader is locked: unlock it first, then try again."), "error");
+    // only "no" means locked: the Redmi 4A does not know this name and answers its serial number
+    if (unlocked === "no") return say(L("The bootloader is locked: unlock it first, then try again."), "error");
     const ask = document.documentElement.lang === "it"
       ? `Telefono trovato (${product || "fastboot"}). Cheip OS ${m.version} viene scritto su ${dv.name}: Android e tutti i dati vengono cancellati. Continuare?`
       : `Phone found (${product || "fastboot"}). Cheip OS ${m.version} goes onto the ${dv.name}: Android and all your data are erased. Continue?`;

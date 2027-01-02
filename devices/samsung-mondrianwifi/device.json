@@ -3,7 +3,7 @@
   "codename": "samsung-mondrianwifi",
   "arch": "armv7",
   "pmos_device": "samsung-mondrianwifi",
-  "status": "port",
+  "status": "ready",
   "maintainer": "koenieee",
   "tested": "0.6.46",
   "works": [
